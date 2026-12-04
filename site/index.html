@@ -8,6 +8,8 @@
 <meta name="author" content="ASQAL90">
 <meta name="theme-color" content="#0e9f6e">
 <link rel="canonical" href="https://asqal90.github.io/PrayerAutomation/">
+<link rel="icon" type="image/png" href="icon-256.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:title" content="Ayo Jama'ah! — jadwal sholat, kalender, dan widget untuk Windows">
 <meta property="og:description" content="Jadwal sholat, kalender Hijriyah, widget, dan pengingat teks tanpa suara. Perhitungan dilakukan lokal.">
 <meta property="og:type" content="website">
@@ -15,6 +17,7 @@
 <meta property="og:site_name" content="ASQAL90">
 <meta property="og:locale" content="id_ID">
 <meta property="og:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Ayo Jama'ah! — jadwal sholat dan pengingat untuk Windows">
@@ -22,9 +25,10 @@
 <meta name="twitter:title" content="Ayo Jama'ah! — jadwal sholat untuk Windows">
 <meta name="twitter:description" content="Jadwal sholat, kalender Hijriyah, widget, dan pengingat teks tanpa suara. Perhitungan dilakukan lokal.">
 <meta name="twitter:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta name="twitter:image:alt" content="Ayo Jama'ah! — jadwal sholat dan pengingat untuk Windows">
 <style>
-  :root { color-scheme: light dark; --bg:#0b1220; --card:#121d33; --fg:#e9eefb; --muted:#a2b2cd; --accent:#0e9f6e; --border:#233350; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f5f8fc; --card:#ffffff; --fg:#0d1a2b; --muted:#4e6076; --border:#dbe4f0; } }
+  :root { color-scheme: light dark; --bg:#0b1220; --card:#121d33; --fg:#e9eefb; --muted:#a2b2cd; --accent:#0e9f6e; --link:#0e9f6e; --btn:#0a6b4a; --border:#233350; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f5f8fc; --card:#ffffff; --fg:#0d1a2b; --muted:#4e6076; --border:#dbe4f0; --link:#0a6b4a; --btn:#0a6b4a; } }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.65; }
   .wrap { max-width: 980px; margin: 0 auto; padding: 48px 20px 64px; }
@@ -33,7 +37,7 @@
   .tagline { color: var(--muted); font-size: 1.08rem; margin: 0 auto 28px; max-width: 660px; }
   .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--fg); background: var(--card); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary { background: var(--btn); border-color: var(--btn); color: #fff; }
   .meta { margin-top: 14px; color: var(--muted); font-size: .9rem; }
   .notice { margin: 18px auto 0; max-width: 720px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--muted); font-size: .92rem; }
   img.hero { display: block; width: 100%; max-width: 960px; margin: 18px auto 0; border-radius: 12px; border: 1px solid var(--border); }
@@ -50,7 +54,7 @@
   h2 { font-size: 1.3rem; margin: 0 0 12px; }
   ul { padding-left: 1.2rem; color: var(--muted); }
   li { margin: 4px 0; }
-  a { color: var(--accent); }
+  a { color: var(--link); }
   footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
   footer a { color: inherit; }
 </style>
@@ -71,6 +75,13 @@
       "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest",
       "screenshot": "https://asqal90.github.io/PrayerAutomation/screenshot-main.png",
       "license": "https://github.com/asqal90/PrayerAutomation/blob/master/LICENSE",
+      "sameAs": "https://github.com/ASQAL90/PrayerAutomation",
+      "featureList": [
+        "Jadwal sholat dihitung lokal dengan core Rust",
+        "Kalender Masehi dan Hijriyah",
+        "Widget desktop dan pengingat teks tanpa suara",
+        "Pemilih lokasi lewat peta"
+      ],
       "offers": { "@type": "Offer", "price": 0, "priceCurrency": "IDR" },
       "author": {
         "@type": "Person",
@@ -104,19 +115,19 @@
   </header>
 
   <p class="tag">Ayo Jama'ah! — jadwal sholat, kalender, dzikir, pengingat, dan pemilih lokasi lewat peta untuk Windows. Versi terbaru 2.7.1.</p>
-  <img class="hero" src="screenshot.webp" width="1600" height="1000" alt="Halaman utama Ayo Jama'ah!" fetchpriority="high" decoding="async">
+  <img class="hero" src="screenshot.webp" srcset="screenshot-800.webp 800w, screenshot-1200.webp 1200w, screenshot.webp 1600w" sizes="(max-width: 1000px) 100vw, 960px" width="1600" height="1000" alt="Halaman utama Ayo Jama'ah!" fetchpriority="high" decoding="async">
 
   <section>
     <h2>Tangkapan layar</h2>
     <p class="shots-meta"><em>Tangkapan layar dari build 2.6.0; pemilih peta 2.7.0 belum termasuk.</em></p>
     <div class="shots">
-      <figure><img src="screenshot-main.png" width="1462" height="1015" alt="Pengaturan ringkasan, standar perhitungan, dan lokasi" loading="lazy" decoding="async"><figcaption>Ringkasan, standar perhitungan, dan lokasi.</figcaption></figure>
-      <figure><img src="screenshot-settings.webp" width="1464" height="1019" alt="Tema, pengingat, dan widget" loading="lazy" decoding="async"><figcaption>Tema, pengingat, dan widget.</figcaption></figure>
-      <figure><img src="screenshot-advanced.webp" width="1460" height="1024" alt="Pengaturan tambahan" loading="lazy" decoding="async"><figcaption>Pengaturan tambahan.</figcaption></figure>
-      <figure><img src="screenshot-calendar-masehi.webp" width="1600" height="1000" alt="Kalender Masehi" loading="lazy" decoding="async"><figcaption>Kalender Masehi.</figcaption></figure>
-      <figure><img src="screenshot-calendar-hijriyah.webp" width="1600" height="1000" alt="Kalender Hijriyah" loading="lazy" decoding="async"><figcaption>Kalender Hijriyah.</figcaption></figure>
-      <figure><img src="screenshot-desktop.webp" width="1600" height="1000" alt="Berbagai widget di desktop" loading="lazy" decoding="async"><figcaption>Berbagai widget di desktop.</figcaption></figure>
-      <figure><img src="screenshot-reminder.webp" width="866" height="288" alt="Pengingat sebelum waktu sholat" loading="lazy" decoding="async"><figcaption>Pengingat sebelum waktu sholat. Teks saja, tanpa suara.</figcaption></figure>
+      <figure><img src="screenshot-main.png" srcset="screenshot-main-800.webp 800w, screenshot-main.png 1462w" sizes="(max-width: 700px) 100vw, 310px" width="1462" height="1015" alt="Pengaturan ringkasan, standar perhitungan, dan lokasi" loading="lazy" decoding="async"><figcaption>Ringkasan, standar perhitungan, dan lokasi.</figcaption></figure>
+      <figure><img src="screenshot-settings.webp" srcset="screenshot-settings-800.webp 800w, screenshot-settings.webp 1464w" sizes="(max-width: 700px) 100vw, 310px" width="1464" height="1019" alt="Tema, pengingat, dan widget" loading="lazy" decoding="async"><figcaption>Tema, pengingat, dan widget.</figcaption></figure>
+      <figure><img src="screenshot-advanced.webp" srcset="screenshot-advanced-800.webp 800w, screenshot-advanced.webp 1460w" sizes="(max-width: 700px) 100vw, 310px" width="1460" height="1024" alt="Pengaturan tambahan" loading="lazy" decoding="async"><figcaption>Pengaturan tambahan.</figcaption></figure>
+      <figure><img src="screenshot-calendar-masehi.webp" srcset="screenshot-calendar-masehi-800.webp 800w, screenshot-calendar-masehi-1200.webp 1200w, screenshot-calendar-masehi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Kalender Masehi" loading="lazy" decoding="async"><figcaption>Kalender Masehi.</figcaption></figure>
+      <figure><img src="screenshot-calendar-hijriyah.webp" srcset="screenshot-calendar-hijriyah-800.webp 800w, screenshot-calendar-hijriyah-1200.webp 1200w, screenshot-calendar-hijriyah.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Kalender Hijriyah" loading="lazy" decoding="async"><figcaption>Kalender Hijriyah.</figcaption></figure>
+      <figure><img src="screenshot-desktop.webp" srcset="screenshot-desktop-800.webp 800w, screenshot-desktop-1200.webp 1200w, screenshot-desktop.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Berbagai widget di desktop" loading="lazy" decoding="async"><figcaption>Berbagai widget di desktop.</figcaption></figure>
+      <figure><img src="screenshot-reminder.webp" srcset="screenshot-reminder-600.webp 600w, screenshot-reminder.webp 866w" sizes="(max-width: 700px) 100vw, 310px" width="866" height="288" alt="Pengingat sebelum waktu sholat" loading="lazy" decoding="async"><figcaption>Pengingat sebelum waktu sholat. Teks saja, tanpa suara.</figcaption></figure>
     </div>
   </section>
 
