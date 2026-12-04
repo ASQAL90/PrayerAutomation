@@ -42,13 +42,13 @@ Tangkapan layar dari build 2.6.0; pemilih peta 2.7.0 belum termasuk:
 
 | | |
 |---|---|
-| ![Halaman utama Ayo Jama'ah!](site/screenshot.png) | ![Pengaturan ringkasan, standar perhitungan, dan lokasi](site/screenshot-main.png) |
+| ![Halaman utama Ayo Jama'ah!](site/screenshot.webp) | ![Pengaturan ringkasan, standar perhitungan, dan lokasi](site/screenshot-main.png) |
 | Halaman utama | Ringkasan, standar perhitungan, dan lokasi |
-| ![Tema, pengingat, dan widget](site/screenshot-settings.png) | ![Pengaturan tambahan](site/screenshot-advanced.png) |
+| ![Tema, pengingat, dan widget](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
 | Tema, pengingat, dan widget | Pengaturan tambahan |
-| ![Kalender Masehi](site/screenshot-calendar-masehi.png) | ![Kalender Hijriyah](site/screenshot-calendar-hijriyah.png) |
+| ![Kalender Masehi](site/screenshot-calendar-masehi.webp) | ![Kalender Hijriyah](site/screenshot-calendar-hijriyah.webp) |
 | Kalender Masehi | Kalender Hijriyah |
-| ![Berbagai widget di desktop](site/screenshot-desktop.png) | ![Pengingat sebelum waktu sholat](site/screenshot-reminder.png) |
+| ![Berbagai widget di desktop](site/screenshot-desktop.webp) | ![Pengingat sebelum waktu sholat](site/screenshot-reminder.webp) |
 | Berbagai widget di desktop | Pengingat sebelum waktu sholat |
 
 Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar. Teks saja, tanpa suara, dan hilang sendiri setelah 12 detik. Jumlah menit serta isi pesannya bisa diatur sendiri.
