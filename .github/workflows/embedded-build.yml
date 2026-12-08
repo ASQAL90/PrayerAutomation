@@ -37,10 +37,10 @@ jobs:
       # Embedded properties are deliberately enabled only here. Local Linux builds
       # keep the normal projection and never have to execute cswinrt.exe.
       - name: Publish embedded portable x64
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 "-p:CsWinRTIncludes=Windows.Devices.Geolocation;Windows.Storage;Windows.System.UserProfile;Windows.Foundation" -o out/portable-x64
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x64
 
       - name: Publish embedded portable x86
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 "-p:CsWinRTIncludes=Windows.Devices.Geolocation;Windows.Storage;Windows.System.UserProfile;Windows.Foundation" -o out/portable-x86
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x86
 
       - name: Prune portable x64
         run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --report out/prune-x64.json
