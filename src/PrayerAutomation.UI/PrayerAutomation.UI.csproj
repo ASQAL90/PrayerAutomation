@@ -38,8 +38,6 @@
     <PackageReference Include="TimeZoneConverter" Version="8.0.1" />
     <!-- Used only when CI explicitly enables CsWinRTEmbedded; local Linux builds do not run cswinrt. -->
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.2.0" />
-    <!-- WinMD metadata for the embedded generator; runtime projection is excluded on CI. -->
-    <PackageReference Include="Microsoft.Windows.SDK.NET.Ref" Version="10.0.26100.57" />
   </ItemGroup>
 
   <ItemGroup>
