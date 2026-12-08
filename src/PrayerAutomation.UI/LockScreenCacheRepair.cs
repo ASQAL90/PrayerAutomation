@@ -1,0 +1,475 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+
+namespace PrayerAutomation.UI;
+
+/// <summary>Creates a correctly encoded image for one derived cache target.</summary>
+internal interface ILockScreenCacheImageEncoder
+{
+    /// <summary>Writes a new image without overwriting an existing file.</summary>
+    void Encode(string sourcePath, string destinationPath, int width, int height);
+}
+
+/// <summary>Repairs access to the current user's derived cache after explicit UAC consent.</summary>
+internal interface ILockScreenCachePermission
+{
+    /// <summary>Requests the narrowly scoped permission repair.</summary>
+    void EnsureAccess();
+}
+
+/// <summary>Application-owned derived-cache apply, recovery, and cleanup boundary.</summary>
+internal interface ILockScreenCacheRepair
+{
+    /// <summary>Replaces derived cache files and journals every original before each write.</summary>
+    void Apply(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
+        CancellationToken cancellationToken);
+    /// <summary>Restores only cache generations still owned by this snapshot.</summary>
+    void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
+    void Cleanup(LockScreenRestoreSnapshot snapshot);
+}
+
+/// <summary>
+/// Optional SystemData cache repair. This is deliberately separate from the public WinRT
+/// personalization path and is never invoked unless the user enables the advanced option.
+/// </summary>
+internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
+{
+    private const string MainImageName = "LockScreen.jpg";
+    private const string VariantSuffix = "_notdimmed.jpg";
+    private readonly string _managedDirectory;
+    private readonly string _cacheRoot;
+    private readonly ILockScreenCachePermission _permission;
+    private readonly ILockScreenCacheImageEncoder _encoder;
+    private readonly Action<string, string>? _trace;
+
+    /// <summary>Initializes the cache repair with injectable boundaries for isolated tests.</summary>
+    internal WindowsLockScreenCacheRepair(
+        string managedDirectory,
+        string? cacheRoot = null,
+        ILockScreenCachePermission? permission = null,
+        ILockScreenCacheImageEncoder? encoder = null,
+        Action<string, string>? trace = null)
+    {
+        _managedDirectory = Path.GetFullPath(managedDirectory);
+        _cacheRoot = LockScreenCacheAccess.NormalizeCacheRoot(
+            cacheRoot ?? LockScreenCacheAccess.CurrentUserCacheRoot());
+        _permission = permission ?? new WindowsLockScreenCachePermission();
+        _encoder = encoder ?? new WpfLockScreenCacheImageEncoder();
+        _trace = trace;
+    }
+
+    /// <inheritdoc/>
+    public void Apply(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(persist);
+        Directory.CreateDirectory(_managedDirectory);
+        string[] targets = EnumerateTargetsWithRetry(cancellationToken);
+
+        Trace("apply-start", $"targets={targets.Length} existingBackups={snapshot.CacheBackups.Count} visual=unverified");
+        foreach (string target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WithAccess(() =>
+            {
+                ApplyOne(snapshot, target, persist, cancellationToken);
+                return true;
+            });
+        }
+        Trace("apply-result", $"targets={targets.Length} backups={snapshot.CacheBackups.Count} verification=file-only visual=unverified");
+    }
+
+    /// <inheritdoc/>
+    public void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (snapshot.CacheBackups.Count == 0) return;
+        Trace("restore-start", $"backups={snapshot.CacheBackups.Count} visual=unverified");
+        for (int index = snapshot.CacheBackups.Count - 1; index >= 0; index--)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            LockScreenCacheBackup backup = snapshot.CacheBackups[index];
+            WithAccess(() =>
+            {
+                RestoreOne(backup, cancellationToken);
+                return true;
+            });
+        }
+        Trace("restore-result", $"backups={snapshot.CacheBackups.Count} verification=file-only visual=unverified");
+    }
+
+    /// <inheritdoc/>
+    public void Cleanup(LockScreenRestoreSnapshot snapshot)
+    {
+        foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
+        {
+            if (!LockScreenStatePaths.IsManagedFile(backup.BackupPath, LockScreenStatePaths.CacheBackupPrefix, _managedDirectory)) continue;
+            try
+            {
+                if (File.Exists(backup.BackupPath)) File.Delete(backup.BackupPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace("cleanup-error", $"category={ex.GetType().Name}");
+            }
+        }
+    }
+
+    /// <summary>Allows a short bounded settling period for derivatives created by the first WinRT apply.</summary>
+    private string[] EnumerateTargetsWithRetry(CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                string[] targets = WithAccess(EnumerateTargets);
+                if (targets.Length > 0) return targets;
+            }
+            catch (DirectoryNotFoundException) when (attempt < 9)
+            {
+                // The first setter may not have created the user's cache root yet.
+            }
+            if (attempt == 9) break;
+            Trace("cache-settling", $"attempt={attempt + 1} delayMs=500");
+            Thread.Sleep(500);
+        }
+        throw new FileNotFoundException("No existing derived lock-screen cache images were found.");
+    }
+
+    /// <summary>Enumerates only existing cache derivatives; new slots or resolutions are never invented.</summary>
+    private string[] EnumerateTargets()
+    {
+        if (!Directory.Exists(_cacheRoot))
+            throw new DirectoryNotFoundException("The current user's derived lock-screen cache is unavailable.");
+        var targets = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*", SearchOption.TopDirectoryOnly))
+        {
+            string main = Path.Combine(directory, MainImageName);
+            // Validate the slot before following it for any content enumeration.
+            LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
+            if (File.Exists(main)) targets.Add(main);
+            foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix, SearchOption.TopDirectoryOnly))
+            {
+                LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
+                targets.Add(variant);
+            }
+        }
+        return targets.ToArray();
+    }
+
+    /// <summary>Backs up and replaces one target, preserving its original generation across retries.</summary>
+    private void ApplyOne(LockScreenRestoreSnapshot snapshot, string target,
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
+    {
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, target);
+        LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
+            string.Equals(item.TargetPath, target, StringComparison.OrdinalIgnoreCase));
+        if (backup is null)
+        {
+            string backupPath = Path.Combine(_managedDirectory, LockScreenStatePaths.CacheBackupPrefix + Guid.NewGuid().ToString("N") + ".jpg");
+            File.Copy(target, backupPath, overwrite: false);
+            string originalHash = ComputeSha256(backupPath);
+            if (!string.Equals(ComputeSha256(target), originalHash, StringComparison.OrdinalIgnoreCase))
+            {
+                TryDelete(backupPath);
+                throw new IOException("The derived cache changed while its original was being backed up.");
+            }
+            backup = new LockScreenCacheBackup(target, backupPath, originalHash, "",
+                (int)File.GetAttributes(target), PendingSha256: "",
+                OwnerToken: Guid.NewGuid().ToString("N"));
+            snapshot.CacheBackups.Add(backup);
+            persist(snapshot);
+        }
+        else
+        {
+            ValidateBackup(backup);
+        }
+
+        void Save(LockScreenCacheBackup updated)
+        {
+            int index = snapshot.CacheBackups.IndexOf(backup);
+            if (index < 0) throw new InvalidOperationException("The cache recovery record disappeared during apply.");
+            backup = updated;
+            snapshot.CacheBackups[index] = updated;
+            persist(snapshot);
+        }
+
+        (int width, int height) = CacheDimensions(target);
+        string staged = Path.Combine(Path.GetDirectoryName(target)!,
+            "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".ayojamaah.tmp");
+        try
+        {
+            _encoder.Encode(snapshot.TemporaryImagePath, staged, width, height);
+            string desiredHash = ComputeSha256(staged);
+            string currentHash = ComputeSha256(target);
+
+            // A pending hash from an interrupted earlier attempt is committed only after
+            // the same bytes are observed on disk. The previous committed hash remains valid.
+            if (backup.PendingSha256.Length != 0 &&
+                string.Equals(currentHash, backup.PendingSha256, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(currentHash, backup.AppliedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                Save(backup with { AppliedSha256 = backup.PendingSha256, PendingSha256 = "" });
+                currentHash = ComputeSha256(target);
+            }
+
+            if (string.Equals(currentHash, desiredHash, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.Equals(backup.AppliedSha256, desiredHash, StringComparison.OrdinalIgnoreCase) ||
+                    backup.PendingSha256.Length != 0)
+                    Save(backup with { AppliedSha256 = desiredHash, PendingSha256 = "" });
+                return;
+            }
+            if (!MatchesGeneration(currentHash, backup.OriginalSha256, backup.AppliedSha256, backup.PendingSha256))
+                throw new IOException("The derived cache changed after its original backup; the write was refused.");
+
+            string expectedReplacedHash = currentHash;
+            Save(backup with { PendingSha256 = desiredHash });
+            // Persistence is also a race boundary: never replace a generation different
+            // from the one that was checked before the pending journal write.
+            if (!string.Equals(ComputeSha256(target), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("The derived cache changed while the pending write was journaled.");
+            ReplaceVerified(staged, target, backup, desiredHash, expectedReplacedHash, cancellationToken);
+            Save(backup with { AppliedSha256 = desiredHash, PendingSha256 = "" });
+        }
+        finally
+        {
+            TryDelete(staged);
+        }
+    }
+
+    /// <summary>Restores one original only when the target is absent, original, or still application-owned.</summary>
+    private void RestoreOne(LockScreenCacheBackup backup, CancellationToken cancellationToken)
+    {
+        ValidateBackup(backup);
+        if (!string.Equals(ComputeSha256(backup.BackupPath), backup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A derived-cache original backup failed its hash validation.");
+        if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
+
+        string expectedReplacedHash = "";
+        if (File.Exists(backup.TargetPath))
+        {
+            string currentHash = ComputeSha256(backup.TargetPath);
+            if (string.Equals(currentHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase)) return;
+            if (!MatchesGeneration(currentHash, backup.AppliedSha256, backup.PendingSha256))
+            {
+                // Windows or the user produced a newer generation; do not overwrite it.
+                Trace("restore-external-preserved", "target=changed-by-external-writer visual=unverified");
+                return;
+            }
+            expectedReplacedHash = currentHash;
+        }
+
+        string staged = Path.Combine(Path.GetDirectoryName(backup.TargetPath)!,
+            "." + Path.GetFileName(backup.TargetPath) + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-restore.tmp");
+        try
+        {
+            File.Copy(backup.BackupPath, staged, overwrite: false);
+            if (File.Exists(backup.TargetPath))
+            {
+                if (!string.Equals(ComputeSha256(backup.TargetPath), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The derived cache changed before its original could be restored.");
+                ReplaceVerified(staged, backup.TargetPath, backup, backup.OriginalSha256,
+                    expectedReplacedHash, cancellationToken);
+            }
+            else
+            {
+                File.Move(staged, backup.TargetPath);
+                File.SetAttributes(backup.TargetPath, (FileAttributes)backup.OriginalAttributes);
+            }
+        }
+        finally
+        {
+            TryDelete(staged);
+        }
+    }
+
+    /// <summary>Recovers a newer displaced generation left by an interrupted replace rollback.</summary>
+    private bool TryRestoreDisplacedGeneration(LockScreenCacheBackup backup, CancellationToken cancellationToken)
+    {
+        string directory = Path.GetDirectoryName(backup.TargetPath)!;
+        string owner = backup.OwnerToken.Length == 0 ? "unowned" : backup.OwnerToken;
+        string pattern = "." + Path.GetFileName(backup.TargetPath) + "." + owner + ".*.ayojamaah-replaced.tmp";
+        string[] artifacts = Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, pattern, SearchOption.TopDirectoryOnly)
+                .OrderByDescending(path => File.GetLastWriteTimeUtc(path)).ToArray()
+            : [];
+        if (artifacts.Length == 0) return false;
+        foreach (string artifact in artifacts) LockScreenCacheAccess.ValidateReplacedArtifact(_cacheRoot, artifact);
+        string[] externalArtifacts = artifacts.Where(artifact =>
+            !MatchesGeneration(ComputeSha256(artifact), backup.OriginalSha256,
+                backup.AppliedSha256, backup.PendingSha256)).ToArray();
+        if (externalArtifacts.Length == 0)
+        {
+            // Application/original artifacts are redundant with the verified backup.
+            // Never use them to replace an absent or already-original target.
+            foreach (string artifact in artifacts) TryDelete(artifact);
+            return false;
+        }
+        foreach (string artifact in artifacts.Except(externalArtifacts)) TryDelete(artifact);
+        artifacts = externalArtifacts;
+        string newest = artifacts[0];
+        string newestHash = ComputeSha256(newest);
+
+        if (File.Exists(backup.TargetPath))
+        {
+            string currentHash = ComputeSha256(backup.TargetPath);
+            if (string.Equals(currentHash, newestHash, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string artifact in artifacts) TryDelete(artifact);
+                return true;
+            }
+            if (!MatchesGeneration(currentHash, backup.OriginalSha256, backup.AppliedSha256, backup.PendingSha256))
+            {
+                // A still newer external target wins. Keep the displaced artifact on disk
+                // rather than deleting the only remaining copy of the earlier generation.
+                return true;
+            }
+            string staged = Path.Combine(directory,
+                "." + Path.GetFileName(newest) + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-displaced.tmp");
+            try
+            {
+                File.Copy(newest, staged, overwrite: false);
+                if (!string.Equals(ComputeSha256(backup.TargetPath), currentHash, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The target changed before a displaced generation could be restored.");
+                ReplaceVerified(staged, backup.TargetPath, backup, newestHash, currentHash, cancellationToken);
+                if (string.Equals(ComputeSha256(backup.TargetPath), newestHash, StringComparison.OrdinalIgnoreCase))
+                    foreach (string artifact in artifacts) TryDelete(artifact);
+                return true;
+            }
+            finally
+            {
+                TryDelete(staged);
+            }
+        }
+
+        string restored = Path.Combine(directory,
+            "." + Path.GetFileName(newest) + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-displaced.tmp");
+        try
+        {
+            File.Copy(newest, restored, overwrite: false);
+            File.Move(restored, backup.TargetPath);
+            File.SetAttributes(backup.TargetPath, (FileAttributes)backup.OriginalAttributes);
+            foreach (string artifact in artifacts) TryDelete(artifact);
+            return true;
+        }
+        finally
+        {
+            TryDelete(restored);
+        }
+    }
+
+    /// <summary>Atomically replaces a target, reconciles the actual replaced generation, and verifies the result.</summary>
+    private static void ReplaceVerified(string staged, string target, LockScreenCacheBackup backup,
+        string expectedHash, string expectedReplacedHash, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        FileAttributes originalAttributes = (FileAttributes)backup.OriginalAttributes;
+        FileAttributes before = File.GetAttributes(target);
+        string owner = backup.OwnerToken.Length == 0 ? "unowned" : backup.OwnerToken;
+        string replaced = Path.Combine(Path.GetDirectoryName(target)!,
+            "." + Path.GetFileName(target) + "." + owner + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-replaced.tmp");
+        bool committed = false;
+        try
+        {
+            if ((before & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(target, before & ~FileAttributes.ReadOnly);
+            File.Replace(staged, target, replaced);
+            if (!string.Equals(ComputeSha256(replaced), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("A newer external cache generation was replaced unexpectedly; rollback is required.");
+            if (!string.Equals(ComputeSha256(target), expectedHash, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("A derived lock-screen cache replacement failed verification.");
+            committed = true;
+        }
+        finally
+        {
+            if (!committed && File.Exists(replaced))
+            {
+                // Restore the actual replaced generation only while the target still has
+                // our expected new bytes. A newer external target is never overwritten.
+                try
+                {
+                    if (File.Exists(target) &&
+                        string.Equals(ComputeSha256(target), expectedHash, StringComparison.OrdinalIgnoreCase))
+                        File.Replace(replaced, target, destinationBackupFileName: null);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            if (committed || !File.Exists(replaced)) TryDelete(replaced);
+            try
+            {
+                if (File.Exists(target)) File.SetAttributes(target, originalAttributes);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Returns true when a hash belongs to one of the non-empty known generations.</summary>
+    private static bool MatchesGeneration(string currentHash, params string[] expectedHashes) =>
+        expectedHashes.Any(expected => expected.Length != 0 &&
+            string.Equals(currentHash, expected, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Checks managed backup identity and the current-user cache target.</summary>
+    private void ValidateBackup(LockScreenCacheBackup backup)
+    {
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, backup.TargetPath);
+        if (!LockScreenStatePaths.IsManagedFile(backup.BackupPath, LockScreenStatePaths.CacheBackupPrefix, _managedDirectory) ||
+            backup.OriginalSha256.Length != 64 || !File.Exists(backup.BackupPath))
+            throw new InvalidDataException("A derived-cache recovery record is invalid.");
+    }
+
+    /// <summary>Retries an operation only after the explicit permission helper succeeds.</summary>
+    private T WithAccess<T>(Func<T> action)
+    {
+        try { return action(); }
+        catch (Exception ex) when (LockScreenCacheAccess.IsAccessDenied(ex))
+        {
+            Trace("permission-request", "scope=current-user-cache");
+            _permission.EnsureAccess();
+            return action();
+        }
+    }
+
+    /// <summary>Reads dimensions encoded in a derivative name; zero means the source dimensions.</summary>
+    private static (int Width, int Height) CacheDimensions(string path)
+    {
+        string name = Path.GetFileName(path);
+        const string prefix = "LockScreen___";
+        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+            !name.EndsWith(VariantSuffix, StringComparison.OrdinalIgnoreCase)) return (0, 0);
+        string dimensions = name.Substring(prefix.Length, name.Length - prefix.Length - VariantSuffix.Length);
+        string[] parts = dimensions.Split('_');
+        return parts.Length == 2 &&
+               int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int width) && width > 0 &&
+               int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int height) && height > 0
+            ? (width, height)
+            : (0, 0);
+    }
+
+    /// <summary>Computes a SHA-256 while denying concurrent writes to that file generation.</summary>
+    private static string ComputeSha256(string path)
+    {
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    /// <summary>Best-effort removal of a staging file.</summary>
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Emits path-free diagnostic details.</summary>
+    private void Trace(string action, string detail)
+    {
+        try { _trace?.Invoke("lock-screen.cache." + action, $"utc={DateTimeOffset.UtcNow:O} {detail}"); }
+        catch (Exception) { }
+    }
+}

@@ -73,6 +73,7 @@ public partial class MainWindow : Window
     private bool _settingAutoElevation;
     private bool _resolvingUnsavedChanges;
     private bool _savingSettings;
+    private readonly List<NumericInputBehavior> _numericInputs = [];
     private WindowState _lastNonMinimizedWindowState = WindowState.Normal;
     private Func<bool, UnsavedChangesChoice> _promptUnsavedChanges;
     private int _selectedGregorianYear;
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
         _locationSearchTimer.Tick += LocationSearchTimer_Tick;
         _loadingSettings = true;
         InitializeComponent();
+        InitializeNumericValidation();
         MoveCalendarCorrectionEditorsBesideDates();
         LoadLockScreenPreview();
         RefreshStorageSummary();
@@ -1321,7 +1323,7 @@ public partial class MainWindow : Window
             CorrectionMaghribBox.Text = Correction("Maghrib");
             CorrectionIshaBox.Text = Correction("Isha");
             ReminderEnabledCheckBox.IsChecked = _settings.RemindersEnabled;
-            ReminderMinutesBox.Text = _settings.ReminderMinutes.ToString(CultureInfo.InvariantCulture);
+            SelectNumericComboValue(ReminderMinutesBox, _settings.ReminderMinutes, "menit");
             ReminderMessageBox.Text = _settings.ReminderMessage;
             DownloadFullDataCheckBox.IsChecked = _settings.FullOfflineDataEnabled;
             DownloadFullDataButton.IsEnabled = _settings.FullOfflineDataEnabled;
@@ -1338,7 +1340,7 @@ public partial class MainWindow : Window
             SetTimePicker(MorningDzikirTimeBox, MorningDzikirMinuteBox, _settings.MorningDzikirReminderTime);
             SetTimePicker(EveningDzikirTimeBox, EveningDzikirMinuteBox, _settings.EveningDzikirReminderTime);
             ReminderRepeatSecondsBox.Text = _settings.ReminderRepeatSeconds.ToString(CultureInfo.InvariantCulture);
-            ReminderRepeatCountBox.Text = _settings.ReminderRepeatCount.ToString(CultureInfo.InvariantCulture);
+            SelectNumericComboValue(ReminderRepeatCountBox, _settings.ReminderRepeatCount, "kali");
             WidgetEnabledCheckBox.IsChecked = _settings.WidgetEnabled;
             WidgetModeBox.SelectedItem = WidgetModeBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => string.Equals(item.Tag as string, _settings.WidgetMode, StringComparison.OrdinalIgnoreCase));
@@ -1366,7 +1368,7 @@ public partial class MainWindow : Window
 
             AutoLockEnabledCheckBox.IsChecked = _settings.AutoLockEnabled;
             LockScreenCheckBox.IsChecked = _settings.LockScreenEnabled && _settings.LockScreenOptIn;
-            LockScreenDurationBox.Text = _settings.LockScreenDurationMinutes.ToString(CultureInfo.InvariantCulture);
+            SelectNumericComboValue(LockScreenDurationBox, _settings.LockScreenDurationMinutes, "menit");
             UpdateAutoCheckCheckBox.IsChecked = _settings.UpdateAutoCheck;
             InstalledVersionText.Text = AppBranding.VersionLabel;
             RefreshLockScreenSafety();
@@ -1576,6 +1578,38 @@ public partial class MainWindow : Window
             StartHiddenCheckBox.IsEnabled = true;
     }
 
+    /// <summary>Attaches shared numeric validation and overlay errors to free-form numeric fields.</summary>
+    private void InitializeNumericValidation()
+    {
+        _numericInputs.Add(new NumericInputBehavior(LatitudeBox, LatitudeErrorText, -90, 90,
+            allowDecimal: true, allowNegative: true, "Gunakan angka desimal −90 sampai 90.", LatitudeErrorPopup));
+        _numericInputs.Add(new NumericInputBehavior(LongitudeBox, LongitudeErrorText, -180, 180,
+            allowDecimal: true, allowNegative: true, "Gunakan angka desimal −180 sampai 180.", LongitudeErrorPopup));
+        _numericInputs.Add(new NumericInputBehavior(ElevationBox, ElevationErrorText, 0, 9000,
+            allowDecimal: false, allowNegative: false, "Gunakan bilangan bulat 0–9000 mdpl.", ElevationErrorPopup));
+        _numericInputs.Add(new NumericInputBehavior(ReminderRepeatSecondsBox, ReminderRepeatSecondsErrorText, 30, 3600,
+            allowDecimal: false, allowNegative: false, "Gunakan bilangan bulat 30–3600 detik.", ReminderRepeatSecondsErrorPopup));
+        foreach (NumericInputBehavior behavior in _numericInputs)
+            behavior.ValidationChanged += UpdateSaveButtonState;
+        UpdateSaveButtonState();
+    }
+
+    /// <summary>Enables Save only while all free-form numeric fields are valid and no save is running.</summary>
+    private void UpdateSaveButtonState()
+    {
+        if (SaveSettingsButton is not null)
+            SaveSettingsButton.IsEnabled = !_savingSettings && _numericInputs.All(input => input.IsValid);
+    }
+
+    /// <summary>Selects a combo value and preserves a valid custom value from an older configuration.</summary>
+    private static void SelectNumericComboValue(ComboBox box, int value, string unit)
+    {
+        string tag = value.ToString(CultureInfo.InvariantCulture);
+        if (!box.Items.OfType<ComboBoxItem>().Any(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal)))
+            box.Items.Add(new ComboBoxItem { Content = $"{value} {unit}", Tag = tag });
+        box.SelectedValue = tag;
+    }
+
     /// <summary>Loads the lock-screen preview image and safety text into the settings tab.</summary>
     private void LoadLockScreenPreview()
     {
@@ -1643,6 +1677,13 @@ public partial class MainWindow : Window
                 LockScreenStatus.Text = "Gambar uji terpasang. Mengunci layar dalam dua detik…";
                 await Task.Delay(TimeSpan.FromSeconds(2));
                 screenLocked = WorkstationLockService.TryLock();
+                // A UAC consent desktop can still be closing right after approval.
+                // Retry briefly before telling the user to lock manually.
+                for (int attempt = 0; attempt < 5 && !screenLocked; attempt++)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500));
+                    screenLocked = WorkstationLockService.TryLock();
+                }
                 LockScreenStatus.Text = screenLocked
                     ? "Layar dikunci. Setelah masuk kembali, gambar dipulihkan otomatis dalam satu menit."
                     : "Gambar uji terpasang, tetapi layar tidak dapat dikunci. Kunci Windows secara manual untuk melihatnya; gambar dipulihkan otomatis setelah satu menit.";
@@ -2273,14 +2314,24 @@ public partial class MainWindow : Window
     {
         if (!LocationSuggestionsList.Items.Contains(suggestion)) return;
         string timezone;
-        try
+        if (LocationDefaults.TryGetUsableTimeZoneId(suggestion.TimeZoneId, out string datasetTimeZone))
         {
-            timezone = LocationDefaults.ResolveTimeZoneForCoordinates(suggestion.Latitude, suggestion.Longitude);
+            // The dataset zone was computed with the same border-accurate lookup when the
+            // dataset was built, so a selected city resolves even without the optional
+            // polygon package. Arbitrary coordinates still use the live polygon lookup.
+            timezone = datasetTimeZone;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
+        else
         {
-            OfflineReverseGeocodeStatus.Text = "Zona waktu lokasi ini belum dapat dicocokkan. Koordinat dan nama belum diubah; isi secara manual.";
-            return;
+            try
+            {
+                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(suggestion.Latitude, suggestion.Longitude);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                OfflineReverseGeocodeStatus.Text = "Zona waktu lokasi ini belum dapat dicocokkan. Koordinat dan nama belum diubah; isi secara manual.";
+                return;
+            }
         }
         _locationRequestVersion++;
         CloseLocationSuggestions();
@@ -2573,7 +2624,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            DownloadFullDataStatus.Text = "Cache data lengkap tidak dapat dibaca; memakai data bawaan.";
+            DownloadFullDataStatus.Text = "Cache paket akurasi global tidak dapat dibaca; memakai data bawaan.";
             _logSettingsError("Membaca cache data offline", ex);
         }
     }
@@ -2665,7 +2716,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _logSettingsError("settings.full-offline-data", ex);
-            SettingsStatusLabel.Text = "Pilihan paket data lengkap belum dapat disimpan; periksa izin penyimpanan.";
+            SettingsStatusLabel.Text = "Pilihan paket akurasi global belum dapat disimpan; periksa izin penyimpanan.";
         }
     }
 
@@ -2724,7 +2775,7 @@ public partial class MainWindow : Window
         {
             _offlineDataDownloadCancellation.Dispose();
             _offlineDataDownloadCancellation = null;
-            DownloadFullDataButton.Content = "Unduh paket data lengkap";
+            DownloadFullDataButton.Content = "Unduh paket akurasi global";
             DownloadFullDataButton.IsEnabled = DownloadFullDataCheckBox.IsChecked == true;
             DownloadFullDataProgress.Visibility = Visibility.Collapsed;
         }
@@ -2753,21 +2804,6 @@ public partial class MainWindow : Window
 
             string providerName = CombineLocationName(result.IpApi, result.IpWho);
             (double latitude, double longitude) = LocationDetectionService.Midpoint(result.IpApi, result.IpWho);
-            string coordinateTimeZone = result.IpApi.TimeZoneId ?? _settings.TimeZoneId;
-            try { coordinateTimeZone = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude); }
-            catch (Exception) { /* Keep the provider zone when coordinates cannot be resolved. */ }
-            bool wasLoading = _loadingSettings;
-            _loadingSettings = true;
-            try
-            {
-                SetAutoLocationName(providerName);
-                _locationNameAutoFilled = true;
-                LatitudeBox.Text = latitude.ToString("G", CultureInfo.InvariantCulture);
-                LongitudeBox.Text = longitude.ToString("G", CultureInfo.InvariantCulture);
-                TimeZoneBox.Text = coordinateTimeZone;
-                ApplyAutoCalculationMethod(result.IpApi.CountryCode, coordinateTimeZone);
-            }
-            finally { _loadingSettings = wasLoading; }
 
             OfflineLocationResult? offlinePlace = null;
             bool offlineLookupFailed = false;
@@ -2782,6 +2818,36 @@ public partial class MainWindow : Window
             }
 
             if (requestVersion != _locationRequestVersion) return;
+
+            // Prefer the polygon lookup, then the provider's own zone, then the zone of the
+            // nearest offline place. Never reuse the previous location's zone.
+            string? coordinateTimeZone = null;
+            try
+            {
+                coordinateTimeZone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                    latitude, longitude, result.IpApi.TimeZoneId ?? offlinePlace?.TimeZoneId);
+            }
+            catch (Exception) { /* Fall back to a provider or dataset hint below. */ }
+            coordinateTimeZone ??= result.IpApi.TimeZoneId;
+            if (string.IsNullOrWhiteSpace(coordinateTimeZone))
+            {
+                NetworkLocationStatus.Text = "Lokasi perkiraan didapat, tetapi zona waktunya belum dapat dicocokkan. Isi zona dan nama secara manual.";
+                return;
+            }
+
+            bool wasLoading = _loadingSettings;
+            _loadingSettings = true;
+            try
+            {
+                SetAutoLocationName(providerName);
+                _locationNameAutoFilled = true;
+                LatitudeBox.Text = latitude.ToString("G", CultureInfo.InvariantCulture);
+                LongitudeBox.Text = longitude.ToString("G", CultureInfo.InvariantCulture);
+                TimeZoneBox.Text = coordinateTimeZone;
+                ApplyAutoCalculationMethod(result.IpApi.CountryCode, coordinateTimeZone);
+            }
+            finally { _loadingSettings = wasLoading; }
+
             if (offlinePlace is not null)
             {
                 SetAutoLocationName(offlinePlace.DisplayName);
@@ -2850,23 +2916,6 @@ public partial class MainWindow : Window
                 return;
             }
 
-            bool wasLoading = _loadingSettings;
-            _loadingSettings = true;
-            try
-            {
-                TimeZoneBox.Text = LocationDefaults.ResolveTimeZoneForCoordinates(
-                    result.Latitude!.Value, result.Longitude!.Value);
-                SetAutoLocationName(DeviceLocationLogic.FormatLocalLocationName(
-                    result.Source, result.Latitude!.Value, result.Longitude!.Value));
-                _locationNameAutoFilled = true;
-                LatitudeBox.Text = result.Latitude!.Value.ToString("G", CultureInfo.InvariantCulture);
-                LongitudeBox.Text = result.Longitude!.Value.ToString("G", CultureInfo.InvariantCulture);
-                ApplyAutoCalculationMethod(null, TimeZoneBox.Text);
-            }
-            finally { _loadingSettings = wasLoading; }
-            RefreshSettingsSchedulePreview();
-
-            GpsLocationStatus.Text = $"Lokasi perangkat diisi ({DeviceLocationLogic.SourceLabel(result.Source)}); belum disimpan.";
             OfflineLocationResult? offlinePlace = null;
             bool offlineLookupFailed = false;
             try
@@ -2880,6 +2929,42 @@ public partial class MainWindow : Window
             }
 
             if (requestVersion != _locationRequestVersion) return;
+
+            string? timezone = null;
+            try
+            {
+                // Use the zone stored with the nearest place; never reuse the previous
+                // location's zone, which would be wrong after the device has moved.
+                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                    result.Latitude!.Value, result.Longitude!.Value, offlinePlace?.TimeZoneId);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                // Coordinates are still useful; keep the existing zone and ask for a manual entry.
+            }
+
+            bool wasLoading = _loadingSettings;
+            _loadingSettings = true;
+            try
+            {
+                if (timezone is not null) TimeZoneBox.Text = timezone;
+                SetAutoLocationName(DeviceLocationLogic.FormatLocalLocationName(
+                    result.Source, result.Latitude!.Value, result.Longitude!.Value));
+                _locationNameAutoFilled = true;
+                LatitudeBox.Text = result.Latitude!.Value.ToString("G", CultureInfo.InvariantCulture);
+                LongitudeBox.Text = result.Longitude!.Value.ToString("G", CultureInfo.InvariantCulture);
+                if (timezone is not null) ApplyAutoCalculationMethod(null, TimeZoneBox.Text);
+            }
+            finally { _loadingSettings = wasLoading; }
+            RefreshSettingsSchedulePreview();
+
+            if (timezone is null)
+            {
+                GpsLocationStatus.Text = "Lokasi perangkat diisi, tetapi zona waktunya belum dapat dicocokkan. Isi zona dan nama secara manual.";
+                return;
+            }
+
+            GpsLocationStatus.Text = $"Lokasi perangkat diisi ({DeviceLocationLogic.SourceLabel(result.Source)}); belum disimpan.";
             if (offlinePlace is not null)
             {
                 SetAutoLocationName(offlinePlace.DisplayName);
@@ -2961,6 +3046,7 @@ public partial class MainWindow : Window
     {
         if (_savingSettings) return false;
         _savingSettings = true;
+        UpdateSaveButtonState();
         try
         {
             if (!TryReadSettings(out AppSettings? candidate, out string error))
@@ -3000,7 +3086,11 @@ public partial class MainWindow : Window
                 return false;
             }
         }
-        finally { _savingSettings = false; }
+        finally
+        {
+            _savingSettings = false;
+            UpdateSaveButtonState();
+        }
     }
 
     /// <summary>Reads and validates the full settings form.</summary>
@@ -3011,6 +3101,13 @@ public partial class MainWindow : Window
     {
         candidate = null;
         error = "";
+        NumericInputBehavior? invalidNumeric = _numericInputs.FirstOrDefault(input => !input.IsValid);
+        if (invalidNumeric is not null)
+        {
+            invalidNumeric.FocusInput();
+            error = "Periksa kembali nilai numerik yang ditandai merah.";
+            return false;
+        }
         var method = MethodBox.SelectedItem as CalculationMethod;
         if (method is null)
         {
@@ -3040,9 +3137,9 @@ public partial class MainWindow : Window
             error = "Timezone tidak dikenal. Masukkan ID timezone yang valid, misalnya Asia/Jakarta.";
             return false;
         }
-        if (!TryInt(ReminderMinutesBox.Text, 0, 120, out int reminderMinutes))
+        if (!TryInt(ReminderMinutesBox.SelectedValue?.ToString() ?? "", 0, 30, out int reminderMinutes))
         {
-            error = "Waktu pengingat harus berupa bilangan bulat 0–120 menit.";
+            error = "Waktu pengingat harus dipilih antara 0–30 menit.";
             return false;
         }
         if (!TryReminderTime(SunnahFastingTimeBox, SunnahFastingMinuteBox, "puasa sunnah", ref error, out string sunnahFastingTime) ||
@@ -3060,7 +3157,7 @@ public partial class MainWindow : Window
             error = "Jeda pengulangan harus berupa bilangan bulat 30–3600 detik.";
             return false;
         }
-        if (!TryInt(ReminderRepeatCountBox.Text, 0, 10, out int reminderRepeatCount))
+        if (!TryInt(ReminderRepeatCountBox.SelectedValue?.ToString() ?? "", 0, 10, out int reminderRepeatCount))
         {
             error = "Maksimal pengulangan harus berupa bilangan bulat 0–10 kali.";
             return false;
@@ -3071,7 +3168,7 @@ public partial class MainWindow : Window
             error = $"Pesan pengingat maksimal {AppSettings.MaxReminderMessageLength} karakter.";
             return false;
         }
-        if (!TryInt(LockScreenDurationBox.Text, 1, 60, out int lockScreenDurationMinutes))
+        if (!TryInt(LockScreenDurationBox.SelectedValue?.ToString() ?? "", 1, 60, out int lockScreenDurationMinutes))
         {
             error = "Lama tampil gambar lock screen harus berupa bilangan bulat 1–60 menit.";
             return false;
@@ -3407,21 +3504,21 @@ public partial class MainWindow : Window
         DhuhaAfterSunriseBox.Text, HijriDateCorrectionBox.Text,
         (CalendarSourceBox.SelectedItem as ComboBoxItem)?.Tag,
         DownloadFullDataCheckBox.IsChecked,
-        ReminderEnabledCheckBox.IsChecked, ReminderMinutesBox.Text, ReminderMessageBox.Text,
+        ReminderEnabledCheckBox.IsChecked, ReminderMinutesBox.SelectedValue, ReminderMessageBox.Text,
         SunnahFastingReminderCheckBox.IsChecked, TimePickerText(SunnahFastingTimeBox, SunnahFastingMinuteBox),
         PublicHolidayReminderCheckBox.IsChecked, TimePickerText(PublicHolidayTimeBox, PublicHolidayMinuteBox),
         IslamicHolidayReminderCheckBox.IsChecked, TimePickerText(IslamicHolidayTimeBox, IslamicHolidayMinuteBox),
         LaranganPuasaReminderCheckBox.IsChecked, TimePickerText(LaranganPuasaTimeBox, LaranganPuasaMinuteBox),
         MorningDzikirReminderCheckBox.IsChecked, TimePickerText(MorningDzikirTimeBox, MorningDzikirMinuteBox),
         EveningDzikirReminderCheckBox.IsChecked, TimePickerText(EveningDzikirTimeBox, EveningDzikirMinuteBox),
-        ReminderRepeatSecondsBox.Text, ReminderRepeatCountBox.Text,
+        ReminderRepeatSecondsBox.Text, ReminderRepeatCountBox.SelectedValue,
         WidgetEnabledCheckBox.IsChecked, (WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag,
         (WidgetMotionBox.SelectedItem as ComboBoxItem)?.Tag, (WidgetPositionBox.SelectedItem as ComboBoxItem)?.Tag,
         WidgetAlwaysOnTopCheckBox.IsChecked, WidgetClickThroughCheckBox.IsChecked,
         WidgetAutoHideCheckBox.IsChecked, TaskbarWidgetEnabledCheckBox.IsChecked,
         (ThemeBox.SelectedItem as ComboBoxItem)?.Tag,
         StartupEnabledCheckBox.IsChecked, StartHiddenCheckBox.IsChecked, AutoLockEnabledCheckBox.IsChecked,
-        LockScreenCheckBox.IsChecked, LockScreenDurationBox.Text
+        LockScreenCheckBox.IsChecked, LockScreenDurationBox.SelectedValue
     ];
 
     /// <summary>Returns true when the form differs from the saved baseline.</summary>

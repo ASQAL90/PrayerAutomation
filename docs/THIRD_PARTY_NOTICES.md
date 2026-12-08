@@ -1,6 +1,6 @@
-# Third-party notices — Ayo Jama'ah! 2.7.1
+# Third-party notices — Ayo Jama'ah! 2.9.0
 
-Inventaris komponen pihak ketiga yang dipakai source 2.7.1 dan paket rilis 2.7.1. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
+Inventaris komponen pihak ketiga yang dipakai source dan build lokal 2.9.0. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
 
 Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lisensinya dan tidak dicantumkan lagi di repository.
 
@@ -25,6 +25,7 @@ Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lise
 - Boundary berasal dari OpenStreetMap melalui [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder) oleh Evan Siroky. DataBuilder 7.0.0 meminta TBB `2026f`.
 - DLL 7.0.0 membawa resource `GeoTimeZoneData.zip` sekitar 26,35 MB (`TZIndex.dat` dan `TZGeometry.dat`). Data inilah yang membuat `GeoTimeZone.dll` naik dari 3,5 MB di 6.1.0 menjadi 26,4 MB.
 - [LICENSE lengkap](third-party/licenses/GeoTimeZone-7.0.0-LICENSE.txt), [teks ODbL 1.0](third-party/licenses/ODbL-1.0.txt), dan [penjelasan ODbL](GEOTIMEZONE_LICENSE_ID.md), termasuk hash resource dan batas provenance.
+- Sejak 2.9.0, `tools/geonames/TimezoneEnricher` memakai paket GeoTimeZone yang sama saat build untuk mengisi `timezone_id` kota. Alat itu tidak menambah data pihak ketiga baru ke paket aplikasi; data poligon tetap berasal dari resource GeoTimeZone yang sudah tercatat di atas. Kolom `timezone_id` yang dihasilkan adalah nilai zona dari data yang sama, dan notice ODbL juga dicantumkan pada `Data/geonames/NOTICE.txt`.
 - Exact input TBB `2026f/timezones.shapefile.zip` dan tanggal snapshot OSM belum dibuktikan; review kewajiban ODbL sebelum publikasi tetap diperlukan.
 
 ### TimeZoneConverter dan data mapping

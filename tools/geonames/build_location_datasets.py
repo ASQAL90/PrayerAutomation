@@ -9,15 +9,19 @@ Hybrid sources:
 
 Output schema (UTF-8, tab separated, gzip):
 
-cities500.tsv.gz -- 13 columns
+cities500.tsv.gz -- 14 columns
   name, admin1, country, latitude, longitude, country_code,
   dem, sampled_elevation, feature_code, population, aliases,
-  elevation_source, elevation_quality
+  elevation_source, elevation_quality, timezone_id
 
-indonesia.tsv.gz -- 15 columns, backward-compatible prefix with the old 6 columns
+indonesia.tsv.gz -- 16 columns, backward-compatible prefix with the old 6 columns
   name, regency, province, latitude, longitude, dem, sampled_elevation,
   feature_code, population, aliases, district, region_code, official_match,
-  elevation_source, elevation_quality
+  elevation_source, elevation_quality, timezone_id
+
+The timezone_id column starts as the GeoNames timezone so the dataset is usable
+immediately. tools/geonames/TimezoneEnricher recomputes it with GeoTimeZone 7
+during release so border fixes from the polygon data are included.
 
 Usage:
   python3 build_location_datasets.py --sources DIR --work DIR --output DIR
@@ -215,6 +219,7 @@ def build_global(
             alias_text,
             "",  # elevation_source
             "",  # elevation_quality
+            clean(fields[17]) if len(fields) > 17 else "",  # timezone_id
         ))
     rows.sort(key=lambda row: (row[5], row[2], row[1], row[0]))
     write_gzip(output, rows)
@@ -267,6 +272,7 @@ def build_indonesia(
             official_match,
             "",  # elevation_source
             "",  # elevation_quality
+            clean(fields[17]) if len(fields) > 17 else "",  # timezone_id
         ))
         if official_match == "1":
             matched += 1

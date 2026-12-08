@@ -728,7 +728,7 @@ internal static class CopyHumanizeSmoke
             MainWindow.Show();
             Field<TabControl>("MainTabs").SelectedIndex = 3;
             Pump(application, this);
-            string durationDefault = Field<TextBox>("LockScreenDurationBox").Text;
+            string durationDefault = Field<ComboBox>("LockScreenDurationBox").SelectedValue?.ToString() ?? "";
             string offlineNotice = Field<TextBlock>("OfflineReverseGeocodeStatus").Text;
             Assert(durationDefault == "15",
                 "Fail closed: actual lock-screen duration default must stay 15; actual=" + durationDefault + ".");

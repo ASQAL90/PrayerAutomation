@@ -10,6 +10,7 @@ internal static class LockScreenStatePaths
 {
     internal const string TemporaryImagePrefix = "PrayerAutomation-LockScreen-Temporary-";
     internal const string RestoreImagePrefix = "PrayerAutomation-Restore-Original-";
+    internal const string CacheBackupPrefix = "PrayerAutomation-Cache-Original-";
     // Windows keys its derived lock-screen image cache by the source path. A reused
     // path can keep a stale (or empty) cache slot and render black or an old picture,
     // so each transaction gets a fresh managed name. The prefix still keeps
@@ -19,6 +20,7 @@ internal static class LockScreenStatePaths
     internal static string NewRestoreImageName(string extension) =>
         RestoreImagePrefix + Guid.NewGuid().ToString("N") + extension;
     internal const string JournalFileName = "lock-screen-restore.json";
+    internal const string UpdateRecoveryFileName = "pending-update-cache-recovery.json";
 
     /// <summary>Default per-user directory used to store lock-screen restore state.</summary>
     internal static string DefaultDirectory => Path.Combine(
@@ -55,6 +57,7 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false };
     private readonly string _directory;
     private readonly string _journalPath;
+    private readonly string _updateRecoveryPath;
     private readonly object _sync = new();
 
     /// <summary>Initializes the store rooted at the given directory, or the default per-user directory.</summary>
@@ -63,6 +66,7 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
     {
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _journalPath = Path.Combine(_directory, LockScreenStatePaths.JournalFileName);
+        _updateRecoveryPath = Path.Combine(_directory, LockScreenStatePaths.UpdateRecoveryFileName);
     }
 
     /// <summary>Loads and validates the restore snapshot, or null when no journal exists.</summary>
@@ -73,6 +77,8 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         lock (_sync)
         {
             ThrowIfRecoveryBlocked();
+            if (!File.Exists(_journalPath) && File.Exists(_updateRecoveryPath))
+                File.Move(_updateRecoveryPath, _journalPath);
             if (!File.Exists(_journalPath)) return null;
             try
             {
@@ -129,12 +135,26 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         }
     }
 
+    /// <inheritdoc/>
+    public void QuarantineForUpdate()
+    {
+        lock (_sync)
+        {
+            if (!File.Exists(_journalPath)) return;
+            if (File.Exists(_updateRecoveryPath))
+                throw new IOException("A previous update recovery journal is still pending.");
+            File.Move(_journalPath, _updateRecoveryPath);
+        }
+    }
+
     /// <summary>Deletes the restore journal and every quarantined variant; used for explicit user cancellation.</summary>
     public void ClearAll()
     {
         lock (_sync)
         {
             try { if (File.Exists(_journalPath)) File.Delete(_journalPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            try { if (File.Exists(_updateRecoveryPath)) File.Delete(_updateRecoveryPath); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (!Directory.Exists(_directory)) return;
             foreach (string path in Directory.EnumerateFiles(_directory,
@@ -191,7 +211,23 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         {
             throw new InvalidDataException("A Spotlight/slideshow journal must not contain a Picture-mode image backup.");
         }
+        if (snapshot.CacheBackups is null)
+            throw new InvalidDataException("The derived-cache recovery list is missing.");
+        foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
+        {
+            if (backup is null || !LockScreenStatePaths.IsManagedFile(backup.BackupPath, LockScreenStatePaths.CacheBackupPrefix, _directory) ||
+                string.IsNullOrWhiteSpace(backup.TargetPath) || !IsSha256(backup.OriginalSha256) ||
+                backup.AppliedSha256 is null || backup.PendingSha256 is null ||
+                (backup.AppliedSha256.Length != 0 && !IsSha256(backup.AppliedSha256)) ||
+                (backup.PendingSha256.Length != 0 && !IsSha256(backup.PendingSha256)) ||
+                !IsOwnerToken(backup.OwnerToken))
+                throw new InvalidDataException("A derived-cache recovery record is invalid.");
+        }
     }
+
+    /// <summary>Validates the optional transaction identity used by displaced cache artifacts.</summary>
+    private static bool IsOwnerToken(string? value) => value is not null &&
+        (value.Length == 0 || value.Length == 32 && value.All(Uri.IsHexDigit));
 
     /// <summary>Returns true when the value is a 64-character hex string, i.e. a SHA-256 hash.</summary>
     private static bool IsSha256(string? value)
