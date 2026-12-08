@@ -154,10 +154,11 @@ internal static class LockScreenNativeBoundarySmoke
             "Picture mode must persist a separately copied original image and its exact content hash.");
         Require(await transaction.RecoverAsync(false, start.AddMinutes(1), CancellationToken.None)
                 == LockScreenTransactionResult.Restored && native.ModeFlags == (0, 0) &&
-                native.CurrentImagePath == captured.PreviousImagePath &&
+                native.CurrentImagePath != captured.PreviousImagePath &&
+                Path.GetFileName(native.CurrentImagePath!).StartsWith(LockScreenStatePaths.RestoreImagePrefix, StringComparison.Ordinal) &&
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == originalHash &&
-                native.ImageWriteCalls == 2 && store.Load() is null,
-            "Picture restoration must return its verified original image and mode, not only mode flags.");
+                native.ImageWriteCalls == 3 && store.Load() is null,
+            "Picture restoration returns the verified original through a fresh managed restore name.");
         Require(File.Exists(native.CurrentImagePath!), "Cleanup must retain the restoration image while Windows still uses its path.");
         Console.WriteLine("PASS: production Picture capture/restore copies and verifies the original image; active restore files survive cleanup.");
     }

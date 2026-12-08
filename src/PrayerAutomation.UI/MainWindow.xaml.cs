@@ -2067,7 +2067,11 @@ public partial class MainWindow : Window
         {
             int requestVersion = _locationRequestVersion;
             string timeZoneId = _settings.TimeZoneId;
-            try { timeZoneId = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude); }
+            try
+            {
+                timeZoneId = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
+            }
             catch (Exception) { /* Keep the configured zone for ocean or unresolvable coordinates. */ }
             _loadingSettings = true;
             try
@@ -2325,7 +2329,9 @@ public partial class MainWindow : Window
         {
             try
             {
-                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(suggestion.Latitude, suggestion.Longitude);
+                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                    suggestion.Latitude, suggestion.Longitude,
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(suggestion.Latitude, suggestion.Longitude));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
             {
@@ -2391,10 +2397,15 @@ public partial class MainWindow : Window
         }
         finally { _loadingSettings = false; }
 
+        // A map point must still work without the optional polygon pack. Supply the
+        // nearest dataset zone as a fallback instead of aborting the whole update.
+        OfflineLocationResult? nearestPlace = await Task.Run(
+            () => OfflineReverseGeocoder.Current.FindNearest(latitude, longitude));
         string timezone;
         try
         {
-            timezone = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude);
+            timezone = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
+                OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
         {
@@ -2619,8 +2630,10 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (_offlineDataDownloadService.TryLoadCached(out string snapshot))
-                DownloadFullDataStatus.Text = OfflineDataDownloadService.InstalledStatus(snapshot);
+            if (_offlineDataDownloadService.TryLoadCached(out string snapshot, out bool hasPolygon))
+                DownloadFullDataStatus.Text = hasPolygon
+                    ? OfflineDataDownloadService.InstalledStatus(snapshot)
+                    : OfflineDataDownloadService.InstalledLocationOnlyStatus(snapshot);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -2825,7 +2838,8 @@ public partial class MainWindow : Window
             try
             {
                 coordinateTimeZone = LocationDefaults.ResolveTimeZoneForCoordinates(
-                    latitude, longitude, result.IpApi.TimeZoneId ?? offlinePlace?.TimeZoneId);
+                    latitude, longitude, result.IpApi.TimeZoneId ??
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
             }
             catch (Exception) { /* Fall back to a provider or dataset hint below. */ }
             coordinateTimeZone ??= result.IpApi.TimeZoneId;
@@ -2936,7 +2950,9 @@ public partial class MainWindow : Window
                 // Use the zone stored with the nearest place; never reuse the previous
                 // location's zone, which would be wrong after the device has moved.
                 timezone = LocationDefaults.ResolveTimeZoneForCoordinates(
-                    result.Latitude!.Value, result.Longitude!.Value, offlinePlace?.TimeZoneId);
+                    result.Latitude!.Value, result.Longitude!.Value,
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(
+                        result.Latitude!.Value, result.Longitude!.Value));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
             {

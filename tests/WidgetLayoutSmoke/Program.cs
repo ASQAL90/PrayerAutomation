@@ -33,6 +33,30 @@ internal static class Program
             Directory.CreateDirectory(scratch);
             Environment.SetEnvironmentVariable("SMOKE_SCRATCH", scratch);
 
+            string? polygonData = Environment.GetEnvironmentVariable("GEOTIMEZONE_TEST_DATA");
+            if (!string.IsNullOrWhiteSpace(polygonData) && File.Exists(polygonData))
+            {
+                string packDirectory = Path.Combine(scratch, "geotimezone-pack");
+                Directory.CreateDirectory(packDirectory);
+                File.Copy(polygonData, Path.Combine(packDirectory, GeoTimeZoneDataService.DataFileName), overwrite: true);
+
+                // Initialize the service inside the product assembly used by MainWindow.
+                Type productService = typeof(ProductUi::PrayerAutomation.UI.App).Assembly
+                    .GetType("PrayerAutomation.UI.GeoTimeZoneDataService", throwOnError: true)!;
+                const BindingFlags StaticMembers = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+                productService.GetMethod("SetDataDirectoryForTests", StaticMembers)!
+                    .Invoke(null, [packDirectory]);
+                bool productReady = (bool)productService.GetMethod("TryInitializeFromDirectory", StaticMembers)!
+                    .Invoke(null, [packDirectory])!;
+                if (!productReady)
+                    throw new InvalidOperationException("GEOTIMEZONE_TEST_DATA failed the product archive validation.");
+
+                // The test host also compiles LocationDefaults for its own helper probes.
+                GeoTimeZoneDataService.SetDataDirectoryForTests(packDirectory);
+                if (!GeoTimeZoneDataService.TryInitializeFromDirectory(packDirectory))
+                    throw new InvalidOperationException("GEOTIMEZONE_TEST_DATA failed the test-host archive validation.");
+            }
+
             var application = WpfApplicationIsolation.Create();
             application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Dispatcher dispatcher = Dispatcher.CurrentDispatcher;

@@ -835,7 +835,8 @@ public partial class App : Application
                 // The timezone lookup can still succeed without the offline name layer.
                 AppLogger.Write("location.first-run-offline", ex);
             }
-            string tz = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude, place?.TimeZoneId);
+            string tz = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
+                place?.TimeZoneId ?? OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
             Settings.Latitude = latitude;
             Settings.Longitude = longitude;
             Settings.TimeZoneId = tz;

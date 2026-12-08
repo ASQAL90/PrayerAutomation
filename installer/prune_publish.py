@@ -54,6 +54,12 @@ DENY_GLOBS = {
     "*.pdb",
 }
 
+# Polygon data belongs to the optional accuracy pack, never the default payload.
+FORBIDDEN_FILES = {
+    "GeoTimeZoneData.zip",
+    "geonames/GeoTimeZoneData.zip",
+}
+
 REQUIRED_FILES = {
     "AyoJamaah.exe",
     "AyoJamaah.dll",
@@ -203,6 +209,9 @@ def main() -> int:
         raise SystemExit("File wajib hilang setelah prune: " + ", ".join(missing))
     if (source / "System.Windows.Forms.dll").exists():
         raise SystemExit("System.Windows.Forms.dll masih ada; UseWindowsForms belum dimatikan?")
+    forbidden = sorted(rel for rel in FORBIDDEN_FILES if (source / rel).exists())
+    if forbidden:
+        raise SystemExit("Data poligon tidak boleh ada di payload default: " + ", ".join(forbidden))
 
     after = sum(p.stat().st_size for p in source.rglob("*") if p.is_file())
     if args.check_only:

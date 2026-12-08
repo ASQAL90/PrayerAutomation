@@ -44,7 +44,8 @@ Changes made
 - The optional `timezone_id` column starts from the GeoNames time zone field.
   Release builds may refresh it with GeoTimeZone 7.0.0 boundary data so a city
   row matches the coordinate lookup used by the application. Rows without the
-  column remain valid and are resolved with the bundled lookup instead.
+  column remain valid; arbitrary-coordinate polygon lookup requires the optional
+  accuracy pack containing GeoTimeZoneData.zip.
 - `indonesia.boundary.bin`: derived from Natural Earth 1:10m Admin 0 Countries,
   Indonesia feature (public domain). Only exterior rings are kept. The file is
   used to choose between the Indonesian and global layers; it is not a legal,

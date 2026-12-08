@@ -463,11 +463,16 @@ internal sealed class LockScreenImageTransaction
             return LockScreenTransactionResult.PendingVerification;
         pending = pending with { RestoreRequested = true };
         _store.Save(pending);
+        // Restore derived cache bytes before the final native image/mode operation.
+        // This gives Windows a chance to reread the original generation instead of
+        // leaving LockApp on the temporary cached image. The journal stays in place
+        // until native verification completes, so a failure is retryable.
+        await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
         await _backend.RestoreAsync(pending, cancellationToken).ConfigureAwait(false);
         if (!_backend.IsRestored(pending))
             throw new InvalidOperationException("Windows did not confirm restoration of the previous lock-screen state.");
 
-        ClearPending(pending);
+        ClearPending(pending, cacheAlreadyRestored: true);
         return LockScreenTransactionResult.Restored;
     }
 
@@ -485,6 +490,7 @@ internal sealed class LockScreenImageTransaction
         {
             snapshot = snapshot with { RestoreRequested = true };
             _store.Save(snapshot);
+            await Task.Run(() => _backend.CompleteRecovery(snapshot), CancellationToken.None).ConfigureAwait(false);
             await _backend.RestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
             if (!_backend.IsRestored(snapshot))
                 return;
@@ -495,15 +501,16 @@ internal sealed class LockScreenImageTransaction
             return;
         }
 
-        ClearPending(snapshot);
+        ClearPending(snapshot, cacheAlreadyRestored: ownership == LockScreenImageOwnership.TemporaryImage);
     }
 
     /// <summary>Restores application-owned cache entries, deletes the journal, then cleans up managed files.</summary>
     /// <param name="snapshot">The snapshot to clear.</param>
-    private void ClearPending(LockScreenRestoreSnapshot snapshot)
+    /// <param name="cacheAlreadyRestored">True when this restore sequence already recovered the cache.</param>
+    private void ClearPending(LockScreenRestoreSnapshot snapshot, bool cacheAlreadyRestored = false)
     {
         // The journal must survive a failed cache restore so a later tick can retry.
-        _backend.CompleteRecovery(snapshot);
+        if (!cacheAlreadyRestored) _backend.CompleteRecovery(snapshot);
         _store.Delete();
         _backend.Cleanup(snapshot);
     }

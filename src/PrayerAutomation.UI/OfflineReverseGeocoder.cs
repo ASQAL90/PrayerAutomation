@@ -69,6 +69,22 @@ internal sealed class OfflineReverseGeocoder
     /// <summary>Removes the downloaded dataset after a failed or obsolete cache check.</summary>
     internal static void ClearDownloaded() => Volatile.Write(ref _downloaded, null);
 
+    /// <summary>Returns the timezone hint from the bundled enriched dataset, never an older download.</summary>
+    /// <param name="latitude">Latitude in degrees.</param>
+    /// <param name="longitude">Longitude in degrees.</param>
+    /// <returns>A usable dataset zone when a nearby bundled place has one, otherwise null.</returns>
+    internal static string? FindBundledTimeZoneId(double latitude, double longitude)
+    {
+        try
+        {
+            return Bundled.FindNearest(latitude, longitude)?.TimeZoneId;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Loads an offline dataset from tab-separated text.</summary>
     /// <param name="reader">Reader for the TSV dataset (legacy 6/7 columns, schema v2, or v2 plus timezone_id).</param>
     /// <param name="indonesiaReader">Optional Indonesian layer reader.</param>

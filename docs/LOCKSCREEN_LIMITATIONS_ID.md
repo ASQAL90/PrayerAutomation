@@ -25,6 +25,19 @@ dan fitur tetap aktif sampai percobaan apply berikutnya. Prompt UAC tetap terjad
 persetujuan disimpan bila helper belum pernah disetujui. Perilaku ini masih harus diuji pada Windows nyata;
 keberhasilan `ping` bukan bukti visual LockApp.
 
+## Kandidat invalidasi dengan nama file baru pada 2.9.0
+
+Dokumentasi `UserProfilePersonalizationSettings.TrySetLockScreenImageAsync` menyebut bahwa penggantian
+gambar berulang membutuhkan nama file yang berbeda. Pemulihan sekarang membuat salinan managed dengan
+nama baru, mencatatnya di jurnal, lalu memakai `TrySetLockScreenImageAsync`. Guard memakai identitas lama
+sebelum setter dan identitas baru setelahnya, sehingga kegagalan tetap dapat dipulihkan. Ini adalah kandidat
+untuk LockApp yang sudah aktif, bukan jaminan repaint. Pengujian harus tetap pada permukaan terkunci yang
+sama sampai deadline; `Restored` dan hash yang cocok bukan bukti piksel.
+
+Pembuatan embedded projection CsWinRT untuk mengecilkan payload tidak dapat dilakukan di proot Linux karena
+`cswinrt.exe` adalah executable Windows (`Exec format error`). Konfigurasi embedded harus dibangun dan diuji
+di Windows/CI, bukan diklaim dari build lokal.
+
 ## Koreksi open-mode pipe pada 2.9.0
 
 Uji PC menunjukkan helper mengulang `IOException: The parameter is incorrect` dari `CreateNamedPipe`.

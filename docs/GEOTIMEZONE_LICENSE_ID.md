@@ -29,6 +29,13 @@ Isi resource tersebut:
 
 Archive `GeoTimeZoneData.zip` di repo upstream pada tag yang sama memiliki `TZIndex.dat` identik, tetapi byte `TZGeometry.dat` berbeda. Karena itu hash di tabel diambil dari resource DLL yang benar-benar dikirim, bukan dari archive repo. Data dibaca secara statis dari PE/CLR dan ZIP; DLL tidak dijalankan untuk memeriksa isinya.
 
+## 2A. Code-only dan paket `data-v3`
+
+- `src/GeoTimeZone` menyalin source pada pin yang sama dan hanya menghilangkan `EmbeddedResource GeoTimeZoneData.zip`. Lisensi MIT upstream tetap disertakan; tidak ada downgrade atau modifikasi biner DLL resmi.
+- `GeoTimeZoneDataService` memverifikasi ukuran dan SHA-256 resource resmi di atas, lalu memanggil `TimeZoneLookup.Initialize(Stream)` sebelum lookup pertama. Tanpa paket, lookup poligon tidak dimulai; aplikasi memakai `timezone_id` dataset atau zona cadangan yang tersedia.
+- Paket `data-v3` memuat resource resmi yang sama (`26.348.089 byte`, hash `ff2d8a18…`) bersama dataset lokasi yang diperkaya. Aset dibentuk oleh `tools/geonames/build_offline_accuracy_pack.py`; `TimezoneEnricher --export-data` mengekspor resource dari NuGet resmi.
+- Dengan demikian resource poligon tidak lagi menjadi bagian payload default. Kewajiban notice/ODbL tetap berlaku untuk paket data dan untuk kolom `timezone_id` yang diturunkan dari data tersebut.
+
 ## 3. Provenance boundary
 
 Rantai yang dinyatakan upstream: **OpenStreetMap contributors → timezone-boundary-builder (Evan Siroky) → GeoTimeZone**.[4][8][10]
