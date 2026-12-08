@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,6 +60,16 @@ internal enum LockScreenTransactionResult
     ForcedRestored
 }
 
+/// <summary>One derived Windows cache file and its application-managed original backup.</summary>
+internal sealed record LockScreenCacheBackup(
+    string TargetPath,
+    string BackupPath,
+    string OriginalSha256,
+    string AppliedSha256,
+    int OriginalAttributes,
+    string PendingSha256 = "",
+    string OwnerToken = "");
+
 /// <summary>Journaled snapshot of the lock-screen state before a temporary image is applied.</summary>
 internal sealed record LockScreenRestoreSnapshot(
     int Version,
@@ -71,7 +82,11 @@ internal sealed record LockScreenRestoreSnapshot(
     string TemporaryImageSha256,
     DateTimeOffset RestoreAtUtc,
     bool IsApplied,
-    bool RestoreRequested = false);
+    bool RestoreRequested = false)
+{
+    /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
+    public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];
+}
 
 /// <summary>Backend abstraction for capturing, applying, and restoring the lock-screen image.</summary>
 internal interface ILockScreenImageBackend
@@ -91,6 +106,11 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous repair.</returns>
     Task MaintainTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    /// <summary>Refreshes application-owned derived state after sleep/resume without extending the lease.</summary>
+    /// <param name="snapshot">The active application-owned snapshot.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    Task RefreshTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
     /// <summary>Classifies ownership of the current lock-screen image against a snapshot.</summary>
     /// <param name="snapshot">The snapshot to check against.</param>
     /// <returns>The ownership classification; Unknown when verification fails.</returns>
@@ -104,6 +124,9 @@ internal interface ILockScreenImageBackend
     /// <param name="snapshot">The snapshot to verify against.</param>
     /// <returns>True when the previous mode and image are verified restored.</returns>
     bool IsRestored(LockScreenRestoreSnapshot snapshot);
+    /// <summary>Completes application-owned cache recovery before the journal can be deleted.</summary>
+    /// <param name="snapshot">The snapshot whose derived cache files may need restoration.</param>
+    void CompleteRecovery(LockScreenRestoreSnapshot snapshot) { }
     /// <summary>Deletes managed files associated with a snapshot.</summary>
     /// <param name="snapshot">The snapshot whose files are removed.</param>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
@@ -126,6 +149,8 @@ internal interface ILockScreenRestoreStore
     void Save(LockScreenRestoreSnapshot snapshot);
     /// <summary>Deletes the journaled snapshot.</summary>
     void Delete();
+    /// <summary>Moves an unfinished recovery aside for an update; the next app startup restores it.</summary>
+    void QuarantineForUpdate() { }
     /// <summary>Deletes the journal and every quarantined variant; used for explicit user cancellation.</summary>
     void ClearAll();
 }
@@ -291,7 +316,9 @@ internal sealed class LockScreenImageTransaction
         LockScreenRestoreSnapshot? pending = null;
         try { pending = _store.Load(); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
-        if (pending is not null) ClearPending(pending);
+        // Explicit cancellation deliberately leaves both the selected image and any
+        // derived Windows cache state as-is. Normal recovery uses ClearPending below.
+        if (pending is not null) _backend.Cleanup(pending);
         _store.ClearAll();
     }
 
@@ -323,15 +350,26 @@ internal sealed class LockScreenImageTransaction
             try { pending = _store.Load(); }
             catch (Exception) { pending = null; }
 
+            bool preserveForNextStartup = false;
             if (pending is not null)
             {
                 try { await _backend.ForceRestoreAsync(pending, cancellationToken).ConfigureAwait(false); }
                 catch (Exception) { }
                 try { ClearPending(pending); }
+                catch (Exception) { preserveForNextStartup = true; }
+            }
+            if (preserveForNextStartup)
+            {
+                // UpdateApplier only blocks the live journal. Moving it aside preserves
+                // enough state for the next application startup to finish cache recovery.
+                try { _store.QuarantineForUpdate(); }
                 catch (Exception) { }
             }
-            try { _store.ClearAll(); }
-            catch (Exception) { }
+            else
+            {
+                try { _store.ClearAll(); }
+                catch (Exception) { }
+            }
             return LockScreenTransactionResult.ForcedRestored;
         }
         finally
@@ -344,11 +382,13 @@ internal sealed class LockScreenImageTransaction
     /// <param name="isEnabled">Whether the feature is currently enabled.</param>
     /// <param name="nowUtc">Current UTC time.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <param name="refreshActiveAfterResume">Refresh application-owned derived state without changing the deadline.</param>
     /// <returns>The recovery outcome.</returns>
     internal async Task<LockScreenTransactionResult> RecoverAsync(
         bool isEnabled,
         DateTimeOffset nowUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool refreshActiveAfterResume = false)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -367,7 +407,11 @@ internal sealed class LockScreenImageTransaction
                 ownership = _backend.CheckTemporaryImage(pending);
             }
             if (ownership == LockScreenImageOwnership.TemporaryImage)
+            {
+                if (refreshActiveAfterResume)
+                    await _backend.RefreshTemporaryImageAsync(pending, cancellationToken).ConfigureAwait(false);
                 return LockScreenTransactionResult.Active;
+            }
             if (ownership == LockScreenImageOwnership.Unknown)
                 return LockScreenTransactionResult.PendingVerification;
 
@@ -454,10 +498,12 @@ internal sealed class LockScreenImageTransaction
         ClearPending(snapshot);
     }
 
-    /// <summary>Deletes the journal and cleans up managed files; caller must hold the gate.</summary>
+    /// <summary>Restores application-owned cache entries, deletes the journal, then cleans up managed files.</summary>
     /// <param name="snapshot">The snapshot to clear.</param>
     private void ClearPending(LockScreenRestoreSnapshot snapshot)
     {
+        // The journal must survive a failed cache restore so a later tick can retry.
+        _backend.CompleteRecovery(snapshot);
         _store.Delete();
         _backend.Cleanup(snapshot);
     }

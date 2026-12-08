@@ -1,5 +1,43 @@
 # Riwayat perubahan
 
+## v2.9.0 (build lokal, belum dirilis)
+- Dataset lokasi menerima kolom `timezone_id` opsional; baris lama tetap kompatibel.
+- Pilihan kota memakai zona waktu dari baris dataset, sehingga kota utama tidak bergantung pada paket poligon opsional.
+- Pipeline rilis menghitung ulang `timezone_id` dengan GeoTimeZone 7 sebelum publish.
+- Resolusi koordinat memakai zona dataset sebagai cadangan hanya ketika pencarian poligon gagal.
+- Label paket opsional menjadi **Paket akurasi lokasi & zona waktu global**; klaim ukuran tetap dihapus dari UI.
+- Deteksi jaringan dan GPS memakai zona poligon, lalu zona provider atau kota terdekat sebagai cadangan; zona lokasi sebelumnya tidak dipakai ulang.
+- Peringatan validasi numerik kini tampil sebagai overlay/popup di bawah field, sehingga field dan tombol lain tidak bergeser atau terpotong saat pesan muncul.
+- Pilihan **Menit sebelum waktu sholat**, **Lama tampil gambar**, dan **Maksimal ulang** melebar sesuai isi sehingga teks tidak terpotong sebelum dropdown dibuka.
+- Helper izin cache lock screen memakai satu instance named pipe yang tetap hidup dan menjawab pemeriksaan `ping`; refresh atau pemulihan setelah persetujuan tidak lagi memicu prompt UAC baru atau menonaktifkan fitur.
+- Pembuatan pipe helper tidak lagi mengoper `PipeAccessRights.ReadWrite` sebagai `additionalAccessRights`. Nilai itu ikut masuk `dwOpenMode` `CreateNamedPipe` dan menyebabkan `ERROR_INVALID_PARAMETER` berulang, helper tidak pernah siap, UAC berulang, dan proses menumpuk.
+- Klien helper memantau proses elevated, gagal cepat bila helper keluar, dan tidak memulai helper kedua selama proses sebelumnya masih hidup. Permintaan `grant` setelah persetujuan tidak lagi membuka elevasi baru.
+- Klien tidak lagi memasang `ReadTimeout`/`WriteTimeout` pada `PipeStream`. Properti tersebut tidak didukung dan menyebabkan `InvalidOperationException` setelah koneksi berhasil, sehingga persetujuan tampak gagal dan checkbox lock screen kembali nonaktif.
+- Perbaikan cache berjalan di luar thread UI, sehingga tombol uji, pemulihan, dan Keluar tetap responsif ketika helper lambat atau gagal.
+- Overlay validasi numerik menutup saat fokus keluar atau klik di luar popup. Saat ScrollViewer bergerak, overlay diposisikan ulang agar tetap di field yang sama dan ditutup bila field keluar viewport; overlay muncul kembali saat field invalid difokuskan. Border merah dan tooltip tetap menandai nilai invalid.
+- Uji **Coba gambar sholat (1 menit)** mencoba mengunci layar beberapa kali setelah UAC ditutup, dan status izin cache tidak lagi muncul bila persetujuan sudah diberikan.
+- Payload belum mengecil pada tahap ini; pemisahan data GeoTimeZone dan proyeksi WinRT masih menunggu uji Windows.
+
+## v2.8.4 (build lokal, belum dirilis)
+- Gambar dan turunan cache lock screen kini berada dalam satu persetujuan; checkbox cache tambahan dihapus.
+- Helper elevated per sesi disiapkan saat startup atau Simpan, dapat dipakai ulang, dan berhenti bersama aplikasi. Tidak ada Scheduled Task/service.
+- Named pipe dibatasi ACL untuk SID pengguna dan hanya menerima grant terbatas dengan pengawasan PID induk.
+- Menit pengingat, durasi gambar, dan maksimal ulang menjadi pilihan terbatas dengan nilai lama valid tetap dipertahankan.
+- Koordinat, mdpl, dan jeda mendapat validasi karakter/paste/rentang, border merah, pesan inline, dan tombol Simpan yang mengikuti validitas.
+
+## v2.8.1 (build lokal, belum dirilis)
+- Memperbaiki Win32 error 5 pada helper cache dengan mengaktifkan `SeRestorePrivilege` sebelum `CreateFile`.
+- `WRITE_DAC` kini diperoleh melalui privilege yang didokumentasikan, tanpa perubahan ownership sementara maupun permanen.
+- Status privilege sebelumnya dipulihkan setelah operasi ACL, dan tahap privilege dicatat pada log.
+
+## v2.8.0 (build lokal, belum dirilis)
+- Lock screen dievaluasi ulang setelah sleep/hibernasi tanpa mengubah deadline transaksi aktif.
+- Opsi lanjutan baru dapat memperbaiki turunan cache lock screen Windows yang lama; defaultnya nonaktif.
+- Setiap file turunan yang diubah dicadangkan dan dijurnal sebelum replace atomik, lalu dipulihkan dengan pemeriksaan hash.
+- Perubahan cache eksternal yang lebih baru dipertahankan. Restore yang gagal mempertahankan jurnal untuk dicoba kembali.
+- Helper UAC opsional memberi Modify hanya kepada SID pengguna pada subtree cache akun tersebut, tanpa `takeown`, akses `Everyone`, service, atau aplikasi utama elevated.
+- ACL tambahan dapat bertahan setelah transaksi; menonaktifkan opsi tidak menghapus ACL tersebut.
+
 ## v2.7.1
 - Pin di peta tampil dengan proporsi aslinya; kotak penampung kini mengikuti tinggi pin.
 - Titik putih di tengah pin disesuaikan agar sama dengan pin pada kursor peta.

@@ -70,7 +70,7 @@ internal sealed class OfflineReverseGeocoder
     internal static void ClearDownloaded() => Volatile.Write(ref _downloaded, null);
 
     /// <summary>Loads an offline dataset from tab-separated text.</summary>
-    /// <param name="reader">Reader for the TSV dataset (legacy 6/7 columns or schema v2).</param>
+    /// <param name="reader">Reader for the TSV dataset (legacy 6/7 columns, schema v2, or v2 plus timezone_id).</param>
     /// <param name="indonesiaReader">Optional Indonesian layer reader.</param>
     /// <param name="indonesiaBoundary">Optional Indonesia boundary used to select the Indonesian layer.</param>
     /// <returns>The loaded geocoder.</returns>
@@ -163,7 +163,8 @@ internal sealed class OfflineReverseGeocoder
                 elevation,
                 regency,
                 IsIndonesiaLayer: true,
-                ElevationSource: place.ElevationSource);
+                ElevationSource: place.ElevationSource,
+                TimeZoneId: place.TimeZoneId);
         }
 
         OfflineCity? nearest = null;
@@ -207,7 +208,8 @@ internal sealed class OfflineReverseGeocoder
             globalDisplayName,
             nearestDistanceKm,
             nearest.ElevationMeters,
-            ElevationSource: nearest.ElevationSource);
+            ElevationSource: nearest.ElevationSource,
+            TimeZoneId: nearest.TimeZoneId);
     }
 
     // Settlement names only, not exhaustive street/village coverage. All query words
@@ -256,7 +258,8 @@ internal sealed class OfflineReverseGeocoder
                     place.Latitude,
                     place.Longitude,
                     elevation,
-                    place.ElevationSource)));
+                    place.ElevationSource,
+                    place.TimeZoneId)));
         }
 
         foreach (OfflineCity city in _cities)
@@ -280,7 +283,8 @@ internal sealed class OfflineReverseGeocoder
                     city.Latitude,
                     city.Longitude,
                     city.ElevationMeters,
-                    city.ElevationSource)));
+                    city.ElevationSource,
+                    city.TimeZoneId)));
         }
 
         return candidates
@@ -306,7 +310,7 @@ internal sealed class OfflineReverseGeocoder
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             string[] fields = line.Split('\t');
-            if (fields.Length is < 6 or > 13 ||
+            if (fields.Length is < 6 or > 14 ||
                 string.IsNullOrWhiteSpace(fields[0]) ||
                 !double.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude) ||
                 !double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude) ||
@@ -319,10 +323,11 @@ internal sealed class OfflineReverseGeocoder
 
             (int? elevation, string? source) = legacy
                 ? ParseLegacyElevation(fields.Length == 7 ? fields[6] : string.Empty)
-                : ParseElevation(fields[6], fields[7], fields.Length == 13 ? fields[11] : null);
+                : ParseElevation(fields[6], fields[7], fields.Length is 13 or 14 ? fields[11] : null);
             string featureCode = legacy ? string.Empty : Clean(fields[8]);
             long population = legacy ? 0 : ParsePopulation(fields[9]);
             string aliases = legacy ? string.Empty : fields[10];
+            string timeZoneId = legacy || fields.Length < 14 ? string.Empty : Clean(fields[13]);
 
             cities.Add(new OfflineCity(
                 Clean(fields[0]),
@@ -335,7 +340,8 @@ internal sealed class OfflineReverseGeocoder
                 source,
                 featureCode,
                 population,
-                BuildAliasSearchText(aliases)));
+                BuildAliasSearchText(aliases),
+                timeZoneId));
         }
 
         if (cities.Count == 0)
@@ -343,7 +349,7 @@ internal sealed class OfflineReverseGeocoder
         return cities;
     }
 
-    /// <summary>Parses the Indonesian layer, accepting legacy and schema-v2 rows.</summary>
+    /// <summary>Parses the Indonesian layer, accepting legacy, schema-v2, and timezone rows.</summary>
     /// <param name="reader">TSV reader.</param>
     /// <returns>The place array plus the regency and province string tables.</returns>
     private static (IndonesiaPlace[] Places, string[] Regencies, string[] Provinces) ParseIndonesia(TextReader reader)
@@ -359,7 +365,7 @@ internal sealed class OfflineReverseGeocoder
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             string[] fields = line.Split('\t');
-            if (fields.Length is < 6 or > 15 ||
+            if (fields.Length is < 6 or > 16 ||
                 string.IsNullOrWhiteSpace(fields[0]) ||
                 !double.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude) ||
                 !double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude) ||
@@ -379,6 +385,7 @@ internal sealed class OfflineReverseGeocoder
             string district = legacy ? string.Empty : Clean(fields[10]);
             string regionCode = legacy ? string.Empty : Clean(fields[11]);
             bool officialMatch = legacy || fields[12] == "1";
+            string timeZoneId = legacy || fields.Length < 16 ? string.Empty : Clean(fields[15]);
 
             string regencyName = Clean(fields[1]);
             string provinceName = Clean(fields[2]);
@@ -415,6 +422,7 @@ internal sealed class OfflineReverseGeocoder
                 District = district,
                 RegionCode = regionCode,
                 OfficialMatch = officialMatch,
+                TimeZoneId = timeZoneId,
                 SearchName = NormalizeSearchText(placeName),
                 AliasSearchText = aliasText,
                 SearchText = NormalizeSearchText(
@@ -674,7 +682,8 @@ internal sealed class OfflineReverseGeocoder
         string? ElevationSource,
         string FeatureCode,
         long Population,
-        string AliasSearchText)
+        string AliasSearchText,
+        string TimeZoneId)
     {
         internal string SearchName { get; } = NormalizeSearchText(CityName);
         internal string SearchText { get; } = NormalizeSearchText(
@@ -697,6 +706,7 @@ internal sealed class OfflineReverseGeocoder
         internal string District;
         internal string RegionCode;
         internal bool OfficialMatch;
+        internal string TimeZoneId;
         internal string SearchName;
         internal string AliasSearchText;
         internal string SearchText;
@@ -715,7 +725,8 @@ internal sealed record OfflineLocationSuggestion(
     double Latitude,
     double Longitude,
     int? ElevationMeters,
-    string? ElevationSource = null);
+    string? ElevationSource = null,
+    string? TimeZoneId = null);
 
 /// <summary>The result of a nearest-settlement lookup.</summary>
 internal sealed record OfflineLocationResult(
@@ -728,4 +739,5 @@ internal sealed record OfflineLocationResult(
     int? ElevationMeters,
     string? RegencyName = null,
     bool IsIndonesiaLayer = false,
-    string? ElevationSource = null);
+    string? ElevationSource = null,
+    string? TimeZoneId = null);

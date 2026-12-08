@@ -54,6 +54,7 @@ internal static class Program
                        args.SequenceEqual(new[] { "--ui-minor-selection-only" }) ||
                        args.SequenceEqual(new[] { "--ui-minor-size-only" }) ||
                        args.SequenceEqual(new[] { "--lockscreen-duration-only" }) ||
+                       args.SequenceEqual(new[] { "--numeric-input-only" }) ||
                        args.SequenceEqual(new[] { "--copy-safety-only" }) ||
                        args.SequenceEqual(new[] { "--copy-gps-only" }) ||
                        args.SequenceEqual(new[] { "--geocoding-only" }),
@@ -80,6 +81,8 @@ internal static class Program
                     VerifyMinimalistLayout(application);
                 else if (args.SequenceEqual(new[] { "--lockscreen-duration-only" }))
                     LockScreenDurationSettingsSmoke.Run(application);
+                else if (args.SequenceEqual(new[] { "--numeric-input-only" }))
+                    NumericInputSmoke.Run();
                 else if (args.SequenceEqual(new[] { "--widget-settings-only" }))
                     WidgetSettingsInteractionSmoke.Run(application);
                 else
@@ -95,6 +98,7 @@ internal static class Program
                     UiMinorSmoke.Run(application);
                     WidgetSettingsInteractionSmoke.Run(application);
                     StartupWidgetLifecycleSmoke.Run(application);
+                    NumericInputSmoke.Run();
                     VisualAcceptanceSmoke.Run(application);
                 }
                 dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));

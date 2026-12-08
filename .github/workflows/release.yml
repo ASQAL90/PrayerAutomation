@@ -43,6 +43,12 @@ jobs:
         shell: pwsh
         run: choco install nsis --no-progress -y
 
+      # Recompute city time zones with the same GeoTimeZone 7 polygon data used
+      # for custom coordinates. The app treats the column as optional, so local
+      # builds without this step still work.
+      - name: Enrich offline city time zones
+        run: dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz
+
       # Use the MSVC Rust targets so no MinGW cross-linker is needed.
       - name: Publish portable x64
         run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -o out/portable-x64

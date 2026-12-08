@@ -101,8 +101,8 @@ internal sealed class OfflineDataDownloadService
     /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
     /// <returns>Short Indonesian status text.</returns>
     internal static string InstalledStatus(string snapshot) => string.IsNullOrWhiteSpace(snapshot)
-        ? "Paket data lengkap terpasang dan siap dipakai tanpa internet."
-        : $"Paket data lengkap ({AppDateTimeFormat.Date(snapshot)}) terpasang dan siap dipakai tanpa internet.";
+        ? "Paket akurasi global terpasang dan siap dipakai tanpa internet."
+        : $"Paket akurasi global ({AppDateTimeFormat.Date(snapshot)}) terpasang dan siap dipakai tanpa internet.";
 
     /// <summary>Reads the snapshot date from verified-cache metadata.</summary>
     private static string ReadInstalledSnapshot(string directory)

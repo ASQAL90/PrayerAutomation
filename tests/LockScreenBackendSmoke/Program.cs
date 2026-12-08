@@ -65,6 +65,18 @@ try
     await LockScreenNativeBoundarySmoke.VerifyRestoreModeBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyApplyModeBoundaryPreservesUserImageAsync(root);
     await LockScreenModeValueWriteSmoke.VerifyModeOnlyActivationBoundariesAsync(root);
+    await LockScreenCacheRepairSmoke.VerifyApplyResumeAndRestoreAsync(root);
+    LockScreenCacheRepairSmoke.VerifyExternalCacheChangePreserved(root);
+    await LockScreenCacheRepairSmoke.VerifySecondFileFailureRollsBackAsync(root);
+    LockScreenCacheRepairSmoke.VerifyPendingGenerationCanRestore(root);
+    LockScreenCacheRepairSmoke.VerifyExternalWriteDuringJournalIsPreserved(root);
+    await LockScreenCacheRepairSmoke.VerifyForcedUpdatePreservesRecoveryAsync(root);
+    LockScreenCacheRepairSmoke.VerifyInterruptedRollbackArtifactRecovered(root);
+    LockScreenCacheRepairSmoke.VerifyApplicationArtifactCannotReplaceOriginal(root);
+    LockScreenCacheRepairSmoke.VerifyOtherTransactionArtifactIgnored(root);
+    LockScreenCacheRepairSmoke.VerifySameContentTransactionsHaveDifferentOwnerTokens(root);
+    LockScreenCacheRepairSmoke.VerifyTargetScope(root);
+    await LockScreenPermissionPipeSmoke.VerifyServerPipeAcceptsClientAsync();
     Console.WriteLine("PASS: production ownership classifier checks path+hash, unreadable sources, partial restore and mode overrides without native calls.");
 }
 finally

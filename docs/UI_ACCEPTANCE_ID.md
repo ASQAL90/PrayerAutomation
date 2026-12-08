@@ -76,6 +76,33 @@ Ini **mengubah pengaturan lock screen pengguna**. Lakukan hanya ketika Anda mene
 
 Ulangi satu mode per siklus; jangan mengganti mode di tengah restore normal. Jika Anda memang mengubah mode/gambar sendiri saat transaksi aktif, aplikasi seharusnya menghormati override; itu kasus uji terpisah, bukan restore normal yang gagal.
 
+### C2. Gambar dan cache lock screen — build lokal 2.9.0
+
+Lakukan setelah pencadangan pengguna siap. Fitur ini meminta UAC dan mengubah ACL cache Windows.
+
+1. Aktifkan **Saya setuju mengubah gambar dan turunan cache lock screen sementara**, lalu Simpan. Baca dan setujui UAC untuk menyiapkan helper per sesi.
+2. Restart aplikasi dan berikan persetujuan sekali lagi bila diminta. Setelah helper disetujui, refresh Pengaturan atau pemulihan setelah tes tidak boleh memunculkan prompt UAC baru maupun pesan `Izin cache belum diberikan` pada sesi yang sama.
+3. Jalankan **Coba gambar sholat (1 menit)** hanya sebagai pengujian visual, bukan aktivasi. Setelah UAC ditutup, layar harus terkunci otomatis; bila tidak, catat pesan dan waktunya. Selama pemasangan/pemulihan, tombol lain dan **Keluar** harus tetap responsif. Periksa gambar aktual setelah `Win+L`, bukan hanya status `Applied`. Ulangi pada Picture, Spotlight, dan Slideshow.
+4. Saat gambar aktif, lakukan sleep/hibernasi lalu bangunkan. Periksa gambar kembali dan pastikan deadline tidak berubah.
+5. Setelah satu menit atau **Kembalikan gambar semula**, periksa gambar/mode aktual dan pastikan jurnal serta backup terkelola dibersihkan. Status tidak boleh berubah menjadi izin cache belum diberikan bila persetujuan sudah diberikan.
+6. Uji perubahan gambar manual dari Settings saat transaksi aktif; perubahan pengguna tidak boleh ditimpa.
+7. Jika restore gagal, jangan gunakan **Hentikan pemulihan otomatis** kecuali tampilan sudah benar dan Anda menerima penghapusan catatan pemulihan.
+8. Tutup aplikasi dan pastikan helper per sesi ikut berhenti. Selama satu sesi hanya boleh ada satu proses aplikasi dan satu helper elevated; tidak boleh ada helper baru pada setiap apply/restore. Tidak boleh ada Scheduled Task/service baru. Proses yatim dari build gagal sebelumnya dapat dibersihkan sekali lewat Task Manager setelah aplikasi ditutup.
+9. ACL Modify tambahan dapat bertahan setelah pengujian; uninstall aplikasi tidak menghapusnya. Jangan mencoba memperbaiki ACL manual dengan rekursi dari akar `SystemData`.
+
+Catat versi Windows, hasil UAC, gambar sebelum/sesudah, dan entry `lock-screen.cache.*` dari log. Hash cache yang benar tetap bukan bukti visual.
+
+### C3. Validasi pengaturan numerik — build lokal 2.9.0
+
+1. Pada **Menit sebelum waktu sholat**, **Lama tampil gambar**, dan **Maksimal ulang**, pastikan pilihan menampilkan isi penuh tanpa terpotong sebelum dropdown dibuka. Nilai kustom lama yang valid harus tetap muncul sebagai opsi tambahan.
+2. Pada Lintang/Bujur, coba nilai desimal negatif dengan titik dan koma. Keduanya harus diterima selama masih dalam rentang.
+3. Pada Lintang/Bujur/Ketinggian/Jeda, coba huruf dan simbol yang tidak valid melalui ketik dan paste. Field harus menunjukkan border merah dan pesan overlay/popup di bawah field; field, label, dan tombol lain tidak boleh bergeser, mengecil, atau terpotong.
+4. Menolak karakter tidak boleh menggeser field ke kanan; border dan pesan peringatan harus tetap terlihat sampai nilai diperbaiki.
+5. Klik di luar field/popup dan pindahkan fokus ke kontrol lain. Overlay harus tertutup; border merah dan tooltip tetap menandai nilai invalid. Fokuskan kembali field invalid untuk menampilkan overlay lagi.
+6. Scroll halaman Pengaturan saat overlay terbuka. Overlay harus tetap menempel di bawah field yang sama, bukan berpindah ke area lain. Bila field keluar viewport, overlay harus tertutup dan tidak menutupi konten lain.
+7. Selama ada nilai invalid, **Simpan pengaturan** harus nonaktif. Jika penyimpanan dipanggil lewat aksi lain, nilai tidak boleh ditulis dan fokus harus menuju field bermasalah.
+8. Perbaiki nilai; error harus hilang, overlay tertutup, dan Simpan aktif kembali. Pastikan Batalkan tetap membuang draft dan nilai valid tersimpan setelah reopen.
+
 ## D. Recovery dan Exit — uji lanjutan, bukan syarat membuka UI
 
 | ID | Kasus | Yang perlu diamati pada Windows nyata | Hasil Anda |
@@ -89,16 +116,17 @@ Failure scheduler dan interruption sudah diuji memakai backend/native platform t
 
 ## E. Uji data lokasi 2.5.1 — belum dijalankan
 
-Bagian ini untuk build `2.5.1`. Kolom **Hasil Anda** belum diisi; menjalankan checklist ini tidak berarti rilis atau uji pembaruan `2.4.3` sudah diperintahkan.
+Bagian ini dimulai untuk build `2.5.1`; F01 dan F07 diperbarui untuk build `2.9.0`. Kolom **Hasil Anda** belum diisi; menjalankan checklist ini tidak berarti rilis atau uji pembaruan `2.4.3` sudah diperintahkan.
 
 | ID | Tindakan | Hasil yang diharapkan | Hasil Anda |
 |---|---|---|---|
-| F01 | Buka Pengaturan tanpa menyentuh opsi paket data. | Checkbox paket data lokasi lengkap tidak dicentang dan tombol unduh nonaktif. Tidak ada unduhan otomatis; data bawaan tetap dipakai. | Belum diuji |
+| F01 | Buka Pengaturan tanpa menyentuh opsi paket akurasi. | Checkbox **Paket akurasi lokasi & zona waktu global** tidak dicentang dan tombol **Unduh paket akurasi global** nonaktif. Tidak ada unduhan otomatis; data bawaan tetap dipakai. | Belum diuji |
 | F02 | Centang izin, klik unduh, lalu amati progres; klik **Batalkan unduhan** sebelum selesai. | Progres/status bergerak tanpa UI membeku; tombol berubah menjadi batal. Pembatalan menghentikan unduhan, membereskan berkas sementara, dan data bawaan tetap dipakai. | Belum diuji |
 | F03 | Centang lagi, unduh sampai selesai, tutup aplikasi, putuskan internet, lalu buka kembali. | Status menyebut paket tersedia dari cache; pencarian tetap memakai data terverifikasi tanpa internet. Bila hash tidak cocok, aplikasi kembali ke data bawaan dan status menjelaskannya. | Belum diuji |
 | F04 | Cari `Cibarusa`, `Cibarusah`, `Cileungsi`, `Cileungsir`, dan `Cicendo` satu per satu; pilih hasil yang sesuai. | Kelima nama tetap merupakan tempat berbeda, kabupaten/kota sesuai, dan tidak ada alias yang menimpa nama resmi. | Belum diuji |
-| F05 | Isi lokasi lewat koordinat manual, pilihan nama lokal, perkiraan jaringan, dan GPS. | Enam kolom — nama, mdpl, zona waktu, lintang, bujur, dan metode — terisi di semua jalur. Pilihan Muhammadiyah 99 di Indonesia tidak ditimpa. | Belum diuji |
+| F05 | Isi lokasi lewat koordinat manual, pilihan nama lokal, perkiraan jaringan, dan GPS. | Enam kolom — nama, mdpl, zona waktu, lintang, bujur, dan metode — terisi di semua jalur. Pilihan Muhammadiyah 99 di Indonesia tidak ditimpa. GPS dan jaringan tidak mewarisi zona lokasi sebelumnya; bila poligon tidak tersedia, zona diambil dari provider atau kota terdekat. | Belum diuji |
 | F06 | Gunakan titik `-6.4106170,107.0961768` dan `-6.23489335,106.98961635`. | GPS menghasilkan permukiman terdekat yang benar-benar dekat, bukan dipaksa menjadi `Cibarusa`; jaringan menghasilkan `Bekasi, Kota Bekasi`. Nilai mdpl tidak kosong dan sumber ketinggian tercatat pada data. | Belum diuji |
+| F07 | Pilih kota dari daftar lokasi pada build yang datasetnya sudah memuat `timezone_id`, lalu bandingkan dengan koordinat manual di titik yang sama. | Pilihan kota mengisi zona dari baris dataset; koordinat manual tetap memakai hasil poligon. Keduanya sama untuk kota besar, dan tidak ada pengecualian yang menghentikan pengisian form. | Belum diuji |
 
 Uji F02–F03 memakai jaringan yang tersedia di PC uji; jangan mengirim kredensial atau data pribadi. F05–F06 memakai koordinat contoh di atas, bukan lokasi nyata bila tidak diperlukan.
 

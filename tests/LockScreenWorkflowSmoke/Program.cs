@@ -184,7 +184,9 @@ foreach (LockScreenBackgroundMode mode in modes)
         var fileStore = new FileLockScreenRestoreStore(root);
         fileStore.Save(snapshot);
         LockScreenRestoreSnapshot loaded = fileStore.Load() ?? throw new InvalidOperationException("Persistent restore journal was not read back.");
-        Assert(loaded == snapshot, "Persistent restore journal must round-trip all restore data.");
+        Assert((loaded with { CacheBackups = snapshot.CacheBackups }) == snapshot &&
+               loaded.CacheBackups.SequenceEqual(snapshot.CacheBackups),
+            "Persistent restore journal must round-trip all restore data.");
         fileStore.Delete();
         Assert(fileStore.Load() is null, "Persistent restore journal must be removable after verified restoration.");
 

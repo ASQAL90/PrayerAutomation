@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -73,6 +74,18 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (LockScreenCachePermissionHelper.TryHandleCommandLine(e.Args, out int cacheHelperExitCode))
+        {
+            Environment.ExitCode = cacheHelperExitCode;
+            Shutdown();
+            return;
+        }
+        if (LockScreenCachePermissionHelper.IsServerCommand(e.Args))
+        {
+            Environment.ExitCode = await LockScreenCachePermissionHelper.RunServerAsync(e.Args);
+            Shutdown();
+            return;
+        }
 
         try
         {
@@ -111,6 +124,9 @@ public partial class App : Application
         _additionalReminders.Start();
         _autoLock = new AutoLockScheduler(Settings);
         _autoLock.Start();
+        var lockScreenStore = new FileLockScreenRestoreStore();
+        var lockScreenCacheRepair = new WindowsLockScreenCacheRepair(
+            LockScreenStatePaths.DefaultDirectory, trace: AppLogger.WriteInfo);
         _lockScreenScheduler = new LockScreenImageScheduler(
             () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
             date => PrayerScheduleService.ReminderEntries(PrayerScheduleService.ForDate(date, Settings))
@@ -118,8 +134,11 @@ public partial class App : Application
             () => PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId),
             Path.Combine(AppContext.BaseDirectory, "sedang_sholat.png"),
             new LockScreenImageTransaction(
-                new WindowsLockScreenImageBackend(AppLogger.Write, trace: AppLogger.WriteInfo),
-                new FileLockScreenRestoreStore(),
+                new WindowsLockScreenImageBackend(AppLogger.Write, trace: AppLogger.WriteInfo,
+                    cacheRepair: lockScreenCacheRepair,
+                    cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
+                    persistSnapshot: lockScreenStore.Save),
+                lockScreenStore,
                 () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
             AppLogger.Write,
             () => Settings.LockScreenDurationMinutes,
@@ -130,6 +149,8 @@ public partial class App : Application
         // Session events are only interesting while a temporary image is active;
         // outside a transaction they would flood the log on every lock/unlock.
         SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        await PrepareLockScreenPermissionAsync();
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);
@@ -479,6 +500,7 @@ public partial class App : Application
             // later cleanup failure leaving the window in hide-to-tray mode.
             _mainWindow?.AllowClose();
             SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _updateReminderTimer?.Stop();
             _lockScreenScheduler?.Dispose();
             _widget?.Close();
@@ -507,6 +529,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _updateReminderTimer?.Stop();
         _taskbarPanel?.Dispose();
         _taskbarPanel = null;
@@ -521,14 +544,50 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    /// <summary>Starts or reuses the approved session helper before any image apply.</summary>
+    private async Task PrepareLockScreenPermissionAsync()
+    {
+        if (_isShuttingDown || !Settings.LockScreenEnabled || !Settings.LockScreenOptIn) return;
+        bool alreadyGranted = LockScreenCachePermissionClient.HasGranted;
+        try
+        {
+            if (alreadyGranted)
+            {
+                // A refresh after a successful approval must never reopen the UAC prompt
+                // or disable the feature just because the helper missed one ping.
+                bool alive = await Task.Run(LockScreenCachePermissionClient.TryPingApprovedServer);
+                if (!alive)
+                    AppLogger.WriteInfo("lock-screen.permission-refresh",
+                        "helper-unavailable feature=unchanged action=retry-on-next-apply");
+                return;
+            }
+            await Task.Run(LockScreenCachePermissionClient.PrepareServer);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
+        {
+            AppLogger.Write("lock-screen.permission-startup", ex);
+            if (alreadyGranted) return;
+            Settings.LockScreenEnabled = false;
+            try { SettingsStore.Save(Settings); }
+            catch (Exception saveError) { AppLogger.Write("lock-screen.permission-save", saveError); }
+            // Reflect the disabled state in the form before showing the explanation;
+            // ReloadSettingsFromApp resets the status text, so set the message after it.
+            _mainWindow?.ReloadSettingsFromApp();
+            _mainWindow?.SetLockScreenStatus(
+                "Izin cache belum diberikan. Gambar lock screen tidak diubah; Anda dapat mengaktifkannya kembali dari Pengaturan.");
+        }
+    }
+
     /// <summary>Refreshes the lock-screen scheduler, surfacing failures as a status message.</summary>
     /// <returns>A task representing the asynchronous refresh.</returns>
     private async Task RefreshLockScreenSchedulerAsync()
     {
+        if (_isShuttingDown) return;
         try
         {
-            if (_lockScreenScheduler is not null)
-                await _lockScreenScheduler.RefreshAsync(DateTimeOffset.UtcNow);
+            await PrepareLockScreenPermissionAsync();
+            if (_isShuttingDown || _lockScreenScheduler is null) return;
+            await _lockScreenScheduler.RefreshAsync(DateTimeOffset.UtcNow);
         }
         catch (Exception ex)
         {
@@ -539,6 +598,27 @@ public partial class App : Application
 
     /// <summary>True when a pending lock-screen restore journal is blocking install/uninstall.</summary>
     internal bool HasPendingLockScreenRecovery => _lockScreenScheduler?.HasPendingRecovery == true;
+
+    /// <summary>Reconciles scheduling and application-owned derived cache state after power resume.</summary>
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume || _isShuttingDown || _lockScreenScheduler is null) return;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            if (_isShuttingDown || _lockScreenScheduler is null) return;
+            try
+            {
+                AppLogger.WriteInfo("lock-screen.power.resume",
+                    $"transaction={(_lockScreenScheduler.HasActiveImage ? "active" : "inactive")} visual=unverified");
+                await _lockScreenScheduler.HandlePowerResumeAsync(DateTimeOffset.UtcNow);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Write("lock-screen.power-resume", ex);
+                _mainWindow?.SetLockScreenStatus("Lock screen belum bisa dipastikan setelah perangkat aktif kembali; pemulihan akan dicoba lagi.");
+            }
+        });
+    }
 
     /// <summary>Logs session lock/unlock only while a temporary lock-screen image is active.</summary>
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -744,8 +824,18 @@ public partial class App : Application
     {
         try
         {
-            string tz = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude);
-            OfflineLocationResult? place = await Task.Run(() => OfflineReverseGeocoder.Current.FindNearest(latitude, longitude)).ConfigureAwait(false);
+            OfflineLocationResult? place = null;
+            try
+            {
+                place = await Task.Run(
+                    () => OfflineReverseGeocoder.Current.FindNearest(latitude, longitude)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // The timezone lookup can still succeed without the offline name layer.
+                AppLogger.Write("location.first-run-offline", ex);
+            }
+            string tz = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude, place?.TimeZoneId);
             Settings.Latitude = latitude;
             Settings.Longitude = longitude;
             Settings.TimeZoneId = tz;

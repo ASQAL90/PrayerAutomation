@@ -15,6 +15,9 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     private readonly string _directory;
     private readonly Action<string, Exception>? _log;
     private readonly Action<string, string>? _trace;
+    private readonly ILockScreenCacheRepair? _cacheRepair;
+    private readonly Func<bool> _cacheRepairEnabled;
+    private readonly Action<LockScreenRestoreSnapshot>? _persistSnapshot;
 
     /// <summary>Initializes the backend.</summary>
     /// <param name="log">Optional error log sink.</param>
@@ -22,11 +25,16 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <param name="native">Optional native interop override (for testing).</param>
     /// <param name="trace">Optional trace sink for timeline events.</param>
     internal WindowsLockScreenImageBackend(Action<string, Exception>? log = null, string? directory = null,
-        ILockScreenNativePlatform? native = null, Action<string, string>? trace = null)
+        ILockScreenNativePlatform? native = null, Action<string, string>? trace = null,
+        ILockScreenCacheRepair? cacheRepair = null, Func<bool>? cacheRepairEnabled = null,
+        Action<LockScreenRestoreSnapshot>? persistSnapshot = null)
     {
         _native = native ?? new WindowsLockScreenNativePlatform();
         _log = log;
         _trace = trace;
+        _cacheRepair = cacheRepair;
+        _cacheRepairEnabled = cacheRepairEnabled ?? (() => false);
+        _persistSnapshot = persistSnapshot;
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
     }
 
@@ -128,6 +136,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             throw new InvalidOperationException("Windows did not accept the temporary Picture mode for the lock screen.");
         if (CheckTemporaryImage(snapshot) != LockScreenImageOwnership.TemporaryImage)
             throw new InvalidOperationException("The temporary lock-screen image changed before verification completed.");
+        // ACL repair can prompt for elevation and wait on the helper pipe. Keep it off
+        // the dispatcher so the test/restore buttons and exit remain responsive.
+        await Task.Run(() => RepairDerivedCache(snapshot, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -194,6 +206,18 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         _native.WriteModeFlags(slideshowEnabled: 0, spotlightEnabled: 0, canWrite: StillOwned);
         if (CheckTemporaryImage(snapshot) != LockScreenImageOwnership.TemporaryImage)
             throw new InvalidOperationException("Windows did not confirm the maintained temporary Picture image.");
+        await Task.Run(() => RepairDerivedCache(snapshot, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public Task RefreshTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        ValidateSnapshotPaths(snapshot);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (CheckTemporaryImage(snapshot) != LockScreenImageOwnership.TemporaryImage)
+            throw new InvalidOperationException("Only a confirmed active application-owned image may be refreshed.");
+        return Task.Run(() => RepairDerivedCache(snapshot, cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -261,10 +285,26 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     }
 
     /// <inheritdoc/>
+    public void CompleteRecovery(LockScreenRestoreSnapshot snapshot)
+    {
+        ValidateSnapshotPaths(snapshot);
+        _cacheRepair?.Restore(snapshot, CancellationToken.None);
+    }
+
+    /// <inheritdoc/>
     public void Cleanup(LockScreenRestoreSnapshot snapshot)
     {
+        _cacheRepair?.Cleanup(snapshot);
         DeleteManagedFile(snapshot.TemporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
         DeleteManagedFile(snapshot.PreviousImagePath, LockScreenStatePaths.RestoreImagePrefix);
+    }
+
+    /// <summary>Runs the opt-in derived-cache repair after the public API transaction is confirmed.</summary>
+    private void RepairDerivedCache(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (_cacheRepair is null || !_cacheRepairEnabled()) return;
+        _cacheRepair.Apply(snapshot,
+            current => _persistSnapshot?.Invoke(current), cancellationToken);
     }
 
     /// <summary>Returns the current local image path via the native platform.</summary>
@@ -373,7 +413,8 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     {
         try
         {
-            foreach (string prefix in new[] { LockScreenStatePaths.TemporaryImagePrefix, LockScreenStatePaths.RestoreImagePrefix })
+            foreach (string prefix in new[] { LockScreenStatePaths.TemporaryImagePrefix,
+                         LockScreenStatePaths.RestoreImagePrefix, LockScreenStatePaths.CacheBackupPrefix })
             {
                 foreach (string file in Directory.EnumerateFiles(_directory, prefix + "*", SearchOption.TopDirectoryOnly))
                 {
@@ -431,6 +472,19 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                  snapshot.PreviousImagePath is not null || snapshot.PreviousImageSha256 is not null)
         {
             throw new InvalidDataException("The saved previous lock-screen mode or image backup is invalid.");
+        }
+        if (snapshot.CacheBackups is null)
+            throw new InvalidDataException("The derived-cache recovery list is missing.");
+        foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
+        {
+            if (backup is null || !LockScreenStatePaths.IsManagedFile(backup.BackupPath, LockScreenStatePaths.CacheBackupPrefix, _directory) ||
+                string.IsNullOrWhiteSpace(backup.TargetPath) || backup.OriginalSha256 is null || backup.OriginalSha256.Length != 64 ||
+                backup.AppliedSha256 is null || backup.PendingSha256 is null ||
+                (backup.AppliedSha256.Length != 0 && backup.AppliedSha256.Length != 64) ||
+                (backup.PendingSha256.Length != 0 && backup.PendingSha256.Length != 64) ||
+                backup.OwnerToken is null ||
+                (backup.OwnerToken.Length != 0 && (backup.OwnerToken.Length != 32 || !backup.OwnerToken.All(Uri.IsHexDigit))))
+                throw new InvalidDataException("A derived-cache recovery record is invalid.");
         }
     }
 

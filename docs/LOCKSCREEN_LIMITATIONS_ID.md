@@ -1,6 +1,78 @@
 # Batas pemulihan gambar lock screen
 
-## Keputusan untuk kebutuhan yang dilaporkan: SKIP
+## Perubahan default pada 2.8.4
+
+Fitur gambar lock screen kini selalu mencakup perbaikan turunan cache ketika pengguna memberi persetujuan;
+checkbox terpisah dihapus. Aktivasi helper dilakukan pada startup bila fitur sudah aktif atau ketika Simpan,
+bukan dari menu satu menit. Helper elevated per sesi dapat disetujui sekali, dipakai ulang melalui named pipe
+ber-ACL untuk SID pengguna, dan berhenti ketika parent keluar. Tidak ada Scheduled Task atau service.
+
+Jika persetujuan/setup gagal, `LockScreenEnabled` dinonaktifkan tanpa mematikan `LockScreenOptIn`, sehingga
+pengguna dapat mencoba lagi. Pengingat dan fungsi lain tetap berjalan. Cache masih tidak menjamin repaint
+pada sesi LockApp yang sama; hasil tersebut harus diuji terpisah dari keberhasilan ACL dan restore byte.
+
+## Perbaikan lifecycle helper pada 2.9.0
+
+Helper 2.8.4 memakai satu pipe instance yang dibuat ulang setiap selesai melayani koneksi. Pemeriksaan
+kesehatan lama hanya membuka lalu menutup koneksi; helper membaca permintaan kosong, menganggapnya tidak
+didukung, lalu berhenti. Akibatnya refresh berikutnya tidak menemukan helper dan dapat memunculkan prompt
+UAC baru atau pesan `Izin cache belum diberikan`.
+
+Build 2.9.0 mempertahankan satu instance named pipe selama helper hidup, menjawab permintaan `ping` sebagai
+pemeriksaan kesehatan, dan tidak menghentikan server ketika klien terputus di tengah permintaan. Setelah
+persetujuan berhasil, refresh atau pemulihan hanya melakukan `ping` tanpa elevasi; kegagalan `ping` dicatat
+dan fitur tetap aktif sampai percobaan apply berikutnya. Prompt UAC tetap terjadi pada startup atau saat
+persetujuan disimpan bila helper belum pernah disetujui. Perilaku ini masih harus diuji pada Windows nyata;
+keberhasilan `ping` bukan bukti visual LockApp.
+
+## Koreksi open-mode pipe pada 2.9.0
+
+Uji PC menunjukkan helper mengulang `IOException: The parameter is incorrect` dari `CreateNamedPipe`.
+Penyebabnya adalah `PipeAccessRights.ReadWrite` yang dioper sebagai `additionalAccessRights`; .NET meng-OR
+nilai itu ke `dwOpenMode`, termasuk bit atribut/extended-attribute yang tidak valid untuk pembuatan pipe.
+Helper akhirnya tidak pernah mendengarkan permintaan, klien menunggu sampai timeout, UAC dapat muncul lagi,
+dan proses helper dapat menumpuk. Pembuatan pipe sekarang memakai `additionalAccessRights` default melalui
+`CreateServerPipe`. Retry listen dibatasi tiga kali, klien memantau keluarnya proses helper, dan helper kedua
+tidak dimulai selama proses sebelumnya masih hidup. `grant` setelah persetujuan tidak membuka elevasi baru.
+Perbaikan cache juga dipindahkan dari thread UI ke `Task.Run` agar tombol uji, pemulihan, dan Keluar tetap
+responsif. `LockScreenPermissionPipeSmoke` membuat pipe produksi dan menghubungkan klien nyata di Windows;
+hasil eksekusinya tetap harus dicatat setelah dijalankan di PC.
+
+## Koreksi permission pada 2.8.1
+
+Uji 2.8.0 menunjukkan `SetSecurityInfo` gagal dengan Win32 error 5 pada root sebelum turunan cache
+ditulis. Run as administrator tidak mengubah hasil karena elevasi tidak otomatis memberi `WRITE_DAC`.
+Build 2.8.1 mengaktifkan `SeRestorePrivilege` **sebelum** `CreateFile`; privilege tersebut memberi
+`WRITE_DAC` pada objek terlindungi. Handle tetap memakai `MAXIMUM_ALLOWED` + `OPEN_REPARSE_POINT` dan
+status privilege sebelumnya dipulihkan dalam `finally`. Tidak ada pengambilan ownership sementara atau
+permanen. Hasil ACL dan visualnya masih harus diuji pada Windows.
+
+## Opsi perbaikan cache lanjutan pada 2.8.0 (lokal, belum acceptance Windows)
+
+Bagian di bawah dokumen ini mempertahankan bukti dan keputusan historis. Build lokal 2.8.0 menambahkan
+opsi **Perbaiki cache gambar Windows (lanjutan)**, nonaktif secara default. Mode standar tetap memakai
+`SetImageFileAsync`, path GUID, jurnal sumber, dan tanpa elevasi.
+
+Jika opsi dipilih, backend menjalankan WinRT setter terlebih dahulu, lalu mencadangkan dan mengganti
+`LockScreen.jpg` serta setiap `*_notdimmed.jpg` yang sudah ada di subtree `SystemData` milik SID pengguna.
+Setiap backup dan hash diteruskan ke jurnal **sebelum** replace. Restore hanya menimpa generasi yang masih
+cocok dengan hash aplikasi; generasi eksternal yang lebih baru dipertahankan. Resume memicu rekonsiliasi
+tanpa mengubah deadline. Ini verifikasi byte, bukan verifikasi piksel LockApp.
+
+Akses ditolak memicu helper executable yang sama melalui UAC. Aplikasi utama tetap `asInvoker`. Helper
+menambahkan Modify bagi SID pengguna pada subtree `ReadOnly` tersebut melalui `SetSecurityInfo`
+pada handle yang dipin, tanpa `takeown`, tanpa `Everyone`, dan tanpa menulis akar `SystemData`/SID lain.
+Setiap objek dibuka dengan `MAXIMUM_ALLOWED` untuk menekan propagasi DACL ke descendant, dengan
+`OPEN_REPARSE_POINT`, tanpa share-delete, serta pemeriksaan tipe dan hardlink. ACE inheritance hanya
+memberi hak pada staging file baru. Tidak ada recursive `icacls` yang dapat mengikuti pergantian junction.
+ACL tambahan dapat bertahan dan tidak dihapus ketika opsi dimatikan.
+Helper tidak dipasang sebagai service dan tidak berjalan terus-menerus.
+
+**Belum dibuktikan pada Windows nyata:** keberhasilan ACL berbasis handle pada semua konfigurasi default, tampilan
+yang benar setelah uptime panjang/sleep/hibernasi, restore visual semua mode, dan perilaku ketika LockApp
+menyimpan gambar hanya di memori. Hash sumber/cache yang benar tetap tidak boleh diklaim sebagai bukti visual.
+
+## Keputusan historis untuk kebutuhan yang dilaporkan: SKIP
 
 Pemulihan **gambar Spotlight yang sedang terlihat ketika sesi tetap terkunci**, tanpa unlock→lock, di-skip untuk finalisasi ini. Belum ada rute lengkap yang dapat dibuktikan dalam batas tanpa admin, tanpa private API/manipulasi sesi, dan tanpa mengganti Spotlight menjadi Picture permanen. Ini keputusan kelayakan dalam batas tersebut, bukan klaim bahwa semua versi Windows mustahil melakukannya.
 
@@ -26,11 +98,11 @@ Kontrak tersebut belum membuktikan kebutuhan pemulihan pixels Spotlight pada loc
 
 Keberhasilan setter/configuration berbeda dari bukti visual pada sesi locked yang terus sama. Tidak ada dasar untuk menyebut kegagalan ini pasti cache, menambah durasi sebagai solusi, atau memaksa LockApp restart.
 
-## Perilaku yang dipertahankan
+## Perilaku historis yang dipertahankan pada mode standar
 
 - Opt-in penggantian gambar, auto-lock, konfigurasi, Startup, journal recovery, dan mitigasi deadline yang sudah ada tidak dihapus atau diaktifkan ulang oleh keputusan SKIP.
 - Pengaturan mode asal tetap dicoba dipulihkan oleh alur yang ada; untuk Spotlight/Slideshow jangan menganggap status mode sebagai jaminan gambar aktif pulih tepat setelah durasi.
-- Tidak ada desktop-wallpaper fallback, elevasi, unlock→lock otomatis, perubahan power plan global, atau force-kill LockApp.
+- Mode standar tidak memakai desktop-wallpaper fallback, elevasi, unlock→lock otomatis, perubahan power plan global, atau force-kill LockApp. Opsi lanjutan 2.8.0 hanya menambahkan helper UAC dan replace cache terjurnal seperti dijelaskan di atas; force-kill dan unlock→lock otomatis tetap tidak dipakai.
 - Fitur Taskbar Window native merupakan opsi terpisah; keberhasilannya tidak mengubah penerimaan lock screen ini.
 
 ## Riwayat gambar di Windows (Recent pictures)
@@ -39,7 +111,7 @@ Gambar sholat dan cadangan Picture asal memakai **nama GUID baru per transaksi**
 
 Path + SHA256 tetap diverifikasi seperti sebelumnya. Berkas yang masih ditampilkan Windows dengan isi berbeda **tidak ditimpa**; transaksi gagal dengan aman daripada melemahkan restore. `SetImageFileAsync` dipertahankan karena `SetImageStreamAsync` dapat membuat `OriginalImageFile` tidak menyediakan path yang sama untuk verifikasi.
 
-Windows mengikat turunan gambar lock screen ke **path sumber**, bukan ke isi berkas. Memakai ulang satu path membuat Windows membuka slot cache lama yang bisa berisi turunan basi atau kosong. Bukti pengguna pada satu mesin yang sama: setelah isi `SystemData` dikosongkan, mode Picture/Spotlight/Slideshow normal, tetapi uji 2.4.0 dengan path stabil hanya menghasilkan hitam pekat; 2.3.1 dengan path GUID menghasilkan slot `LockScreen_D`/`LockScreen_E` dan gambar sholat yang benar. Path GUID memaksa Windows mengalokasikan slot baru tanpa UAC dan tanpa menyentuh cache sistem.
+Windows mengikat turunan gambar lock screen ke **path sumber**, bukan ke isi berkas. Memakai ulang satu path membuat Windows membuka slot cache lama yang bisa berisi turunan gambar lama atau kosong. Bukti pengguna pada satu mesin yang sama: setelah isi `SystemData` dikosongkan, mode Picture/Spotlight/Slideshow normal, tetapi uji 2.4.0 dengan path stabil hanya menghasilkan hitam pekat; 2.3.1 dengan path GUID menghasilkan slot `LockScreen_D`/`LockScreen_E` dan gambar sholat yang benar. Path GUID memaksa Windows mengalokasikan slot baru tanpa UAC dan tanpa menyentuh cache sistem.
 
 Konsekuensinya, entri `Recent pictures` dapat bertambah. Aplikasi tidak menghapus entri lama. Bila perlu, bersihkan manual lewat **Settings → Personalization → Lock screen → Browse/riwayat gambar**. Jangan mengubah Registry, menaikkan privilege, restart LockApp, atau menghapus paksa cache sistem untuk tujuan ini.
 
@@ -53,11 +125,11 @@ Updater 2.4.0 memanggil pemulihan paksa sebelum memasang. Ia menahan hingga **60
 
 Pengguna melaporkan: setelah gambar diganti ke Picture mana pun atau slideshow folder mana pun, layar yang dikunci tetap menampilkan gambar sholat. Pemulihan yang berhasil dijalankan bukan mengubah sumber, melainkan **merename cache turunan Windows** di `%ProgramData%\Microsoft\Windows\SystemData\<SID>\ReadOnly\LockScreen_A…G\LockScreen___<lebar>_<tinggi>_notdimmed.jpg` supaya Windows membuatnya ulang. Sumber `LockScreen.jpg` saat itu sudah benar. Ini bukti pengguna, bukan hasil uji aplikasi.
 
-Kasus ini masuk batas `visual=unverified`: path + SHA256 dan mode flag yang benar tidak membuktikan pixels LockApp berubah. Gejala serupa juga bisa muncul bila mode Picture masih mengarah ke berkas aplikasi setelah restore visual gagal; pada kasus ini bukti yang ada menunjukkan jalur cache turunan yang basi.
+Kasus ini masuk batas `visual=unverified`: path + SHA256 dan mode flag yang benar tidak membuktikan pixels LockApp berubah. Gejala serupa juga bisa muncul bila mode Picture masih mengarah ke berkas aplikasi setelah restore visual gagal; pada kasus ini bukti yang ada menunjukkan jalur cache turunan yang lama.
 
 Korelasinya dengan regresi awal 2.4.0: versi itu sempat mengganti path GUID dengan satu nama stabil per peran. Panduan paket pemulihan manual mencatat bahwa reset satu slot hanya sementara karena pemilihan gambar lain dapat memakai slot riwayat lain yang masih berisi cache lama. Uji A/B setelah cache dikosongkan mengonfirmasi bahwa path stabil menghasilkan hitam, sedangkan path GUID menghasilkan slot baru dan gambar yang benar. Kini perilaku GUID dikembalikan, dengan seluruh jaminan safety 2.4.0 dipertahankan.
 
-Batasnya tetap tegas: paket pemulihan itu tindakan manual satu kali untuk cache yang sudah basi, bukan bagian aplikasi. Ia tidak menghapus entri `Recent pictures`, tidak mengubah config/journal aplikasi, dan tidak mengubah perilaku aplikasi. Aplikasi tidak mengadopsi UAC, penghentian LockApp, rename cache sistem, atau penghapusan isi `SystemData`; penghapusan manual yang pernah dilakukan pengguna adalah pemulihan satu kali dan sebaiknya tidak diulang tanpa kebutuhan nyata. Entri lama tetap dibersihkan manual lewat Settings Windows.
+Batasnya tetap tegas: paket pemulihan itu tindakan manual satu kali untuk cache yang sudah lama, bukan bagian aplikasi. Ia tidak menghapus entri `Recent pictures`, tidak mengubah config/journal aplikasi, dan tidak mengubah perilaku aplikasi. Aplikasi tidak mengadopsi UAC, penghentian LockApp, rename cache sistem, atau penghapusan isi `SystemData`; penghapusan manual yang pernah dilakukan pengguna adalah pemulihan satu kali dan sebaiknya tidak diulang tanpa kebutuhan nyata. Entri lama tetap dibersihkan manual lewat Settings Windows.
 
 Riset lengkap, 10 sumber primer/14 kutipan literal, dan bukti transaksi disimpan dalam arsip finalisasi di luar repo. Dokumen ini tidak menyatakan uji visible lock screen baru telah dilakukan.
 

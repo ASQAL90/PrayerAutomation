@@ -1,5 +1,110 @@
 # Verifikasi Portable C# WPF + Rust
 
+### Build lokal 2.9.0 — 7–8 Desember 2026
+
+- Basis: worktree `lockscreen-accuracy-290`, branch `feat/offline-accuracy-290`, commit `faed53fc711dc03758e50fa21b9dd83598a20621` dengan perubahan 2.8.4 yang belum di-commit. Versi dinaikkan dari 2.8.4 ke 2.9.0.
+- Skema dataset global menerima 14 kolom dan Indonesia 16 kolom; kolom terakhir adalah `timezone_id` opsional. Baris 6/7, 13, dan 15 kolom tetap dibaca.
+- `LocationDefaults` memakai `timezone_id` dataset sebagai cadangan hanya ketika pencarian poligon GeoTimeZone gagal. Pilihan kota memakai zona baris dataset lebih dulu karena zona itu dihitung dengan lookup poligon yang sama saat dataset dibangun, sehingga kota utama tetap akurat tanpa paket opsional.
+- `tools/geonames/TimezoneEnricher` ditambahkan dan dipanggil pada workflow Release sebelum publish. Alat ini memakai GeoTimeZone 7 untuk menghitung ulang zona kota; app masih membawa GeoTimeZone 7 sebagai dependensi runtime.
+- Label UI menjadi **Paket akurasi lokasi & zona waktu global (opsional)** dan **Unduh paket akurasi global**; klaim `±20 MB` dihapus.
+- Diverifikasi statis pada tahap awal: `python3 -m py_compile` untuk builder dataset, JSON manifest, `xmllint --noout` untuk csproj/XAML, dan parse YAML untuk workflow CI/Release. Build lokal kemudian dijalankan lewat proot Debian (lihat bagian **Build lokal 2.9.0 di proot Debian** di bawah).
+- CI hanya membangun `TimezoneEnricher`; pengayaan sebenarnya dijalankan pada workflow Release, dan `--check` dipakai manual pada dataset yang sudah diperkaya sebelum rilis. Dataset 13/15 kolom yang di-commit sengaja tidak di-`--check` di CI agar CI tetap cepat dan tidak menggandakan pekerjaan Release.
+- Build lokal x64/x86, enrichment dataset, installer, dan smoke test non-WPF yang dapat dijalankan di Linux tercatat di bagian proot Debian di bawah. Uji WPF, UAC/pipe nyata, dan uji visual LockApp tetap belum dijalankan.
+- Catatan ukuran: GeoTimeZone beserta resource `GeoTimeZoneData.zip` masih dibundel. Installer universal 2.9.0 hasil build lokal berukuran 103.531.124 byte; pemisahan data dan proyeksi WinRT tertanam belum diimplementasikan.
+
+### Perbaikan UI/lock screen 2.9.0 — 8 Desember 2026
+
+- Pesan validasi numerik dipindahkan ke `Popup` overlay di `MainWindow.xaml`; `NumericInputBehavior` sekarang menerima `Popup` opsional dan membuka/menutupnya tanpa mengubah layout. Karakter/paste yang ditolak menampilkan peringatan tanpa menandai nilai yang sudah ada sebagai invalid.
+- `ReminderMinutesBox`, `LockScreenDurationBox`, dan `ReminderRepeatCountBox` memakai `MinWidth`/kolom `Auto` sehingga isi tidak terpotong sebelum dropdown dibuka.
+- Helper izin cache kini memakai satu instance `NamedPipeServerStream` yang tetap hidup antar-permintaan dan menjawab `ping`. Ini menghilangkan penyebab helper berhenti setelah pemeriksaan koneksi singkat pada 2.8.4.
+- `PrepareLockScreenPermissionAsync` hanya meminta elevasi saat helper belum pernah disetujui. Setelah persetujuan, refresh/restore hanya melakukan `ping` tanpa elevasi; kegagalan `ping` tidak menonaktifkan `LockScreenEnabled` atau menampilkan pesan izin hilang.
+- `LockScreenTestNow_Click` mencoba `LockWorkStation` beberapa kali setelah UAC ditutup.
+- Diverifikasi statis: `xmllint --noout` untuk `MainWindow.xaml`, keseimbangan brace/paren untuk file C# yang diubah, dan `git diff --check`. Belum dijalankan: build WPF, `WidgetLayoutSmoke`/`NumericInputSmoke`, UAC/pipe nyata, dan uji visual lock screen.
+
+Perintah verifikasi yang harus dijalankan di Windows/CI:
+
+```powershell
+# 1. Isi/validasi timezone_id pada dataset rilis (--check tidak menulis berkas).
+dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- `
+  src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz `
+  src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz --check
+
+# 2. Build aplikasi dan smoke test yang menyentuh perubahan ini.
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -p:RustTarget=x86_64-pc-windows-msvc
+dotnet run --project tests/OfflineGeocoderSmoke/OfflineGeocoderSmoke.csproj -c Release
+dotnet run --project tests/LocationDefaultsSmoke/LocationDefaultsSmoke.csproj -c Release
+dotnet run --project tests/WidgetLayoutSmoke/WidgetLayoutSmoke.csproj -c Release
+```
+
+Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan, bandingkan dengan koordinat manual, lalu uji unduh/batal paket serta tampilan LockApp. Jangan menyebut hasil itu lulus sebelum dijalankan.
+
+### Build lokal 2.9.0 di proot Debian — 8 Desember 2026
+
+- Toolchain: proot Debian dengan .NET SDK 10.0.404 (`/opt/dotnet`), Rust 1.100 (`/opt/cargo`), target `x86_64-pc-windows-gnu` dan `i686-pc-windows-gnu`, MinGW, dan NSIS 3.11. Output build di `~/AyoJamaah-build-accuracy-290`; tidak ada artefak yang ditulis ke repo.
+- Build pertama menemukan galat kode nyata: `LocationDefaults.cs` memakai `IOException` tanpa `using System.IO;`, sehingga proyek `_wpftmp` WPF gagal dengan `CS0103`. `using System.IO;` ditambahkan; publish x64 dan x86 kemudian selesai tanpa error.
+- Publish self-contained Release x64/x86 memakai `EnableWindowsTargeting=true`, `-m:1`, `BuildInParallel=false`, `UseSharedCompilation=false`, dan server MSBuild dimatikan. `AyoJamaah.dll` ber-versi `2.9.0.0`; `GeoTimeZone` tetap `7.0.0`; PE `AyoJamaah.exe`/`prayer_core.dll` terverifikasi x64 (`0x8664`) dan x86 (`0x14c`).
+- Enrichment dijalankan pada **salinan** dataset, bukan file yang di-commit: 237.330 baris global (14 kolom) dan 257.738 baris Indonesia (16 kolom), `timezoneFailed=0`. Salinan diperkaya ditempatkan di kedua payload; dataset repo tetap 13/15 kolom.
+- `prune_publish.py` menghapus 15 file per arsitektur (PDB, debugger, assembly desainer): x64 196,2 → 177,69 MiB, x86 187,52 → 169,95 MiB. Receipt pasca-prune: x64 241 file, x86 240 file, keduanya `PASS`.
+- Installer universal: `AyoJamaah.Setup-2.9.0.exe`, 103.531.124 byte, SHA256 `ad64ff2a9e7cafdc6af192144cf84ac5170a8f00473cfd156b50364d089c9819`; `--check-only` PASS (241/240 file, 12 shared). Hash `AyoJamaah.dll`: x64 `8bbe47bf48ec7bee749a14162025b928687ccd74b5038f504ecb5ed8c0be40a8`, x86 `3e878d499489e278d331bbcbdea935686b73a326330554434abc30798a8f051f` (sama dengan receipt).
+- ZIP portable: x64 97.562.907 byte/241 file, SHA256 `c8c2b962f52da16b86e75722536db58f7b7ffd9198e7704da42c03a79d677422`; x86 93.807.862 byte/240 file, SHA256 `31f4d3d6c22ef9c8a5b199113c954f4b03e563a12ca26b786df6a9ec010d2d1d`. Keduanya lolos `unzip -t`.
+- `cargo test --workspace --release --locked`: 14 passed, 0 failed; `cargo fmt --all --check` bersih. Rust core tidak berubah pada 2.9.0.
+- Smoke test non-WPF di Linux: `OfflineGeocoderSmoke` PASS (termasuk `timezone_id` 14/16 kolom), `LocationDefaultsSmoke` PASS, `CalendarSmoke` PASS memakai `libprayer_core.so` hasil build host, `LockScreenPolicySmoke` PASS, `LocationDetectionSmoke` PASS, `MapPickerSmoke` PASS, dan `UpdateLogicSmoke` PASS.
+- `UpdateLogicSmoke` sebelumnya mengunci `<Version>2.6.0</Version>`; assertion diubah agar membaca versi dari csproj, sesuai aturan satu sumber versi.
+- Belum dijalankan: smoke WPF (`WidgetLayoutSmoke`, `NumericInputSmoke`, `LockScreenBackendSmoke`, `LockScreenDeadlineSmoke`, `UnsavedChangesSmoke`), UAC/pipe nyata, kunci layar otomatis setelah persetujuan, repaint LockApp, mixed-DPI, serta install/upgrade/uninstall di Windows.
+
+### Perbaikan hasil uji PC 2.9.0 — 8 Desember 2026
+
+- Log pengguna `/storage/emulated/0/Develop/prayer_automation.log` memuat 1.227 kegagalan `lock-screen.cache-permission-server-listen` berupa `IOException: The parameter is incorrect`, lalu `lock-screen.permission-startup` karena helper tidak siap. Gejala yang menyertainya: uji satu menit tidak mengunci layar, restore/exit membeku, UAC berulang, dan tiga PID `AyoJamaah.exe`.
+- Akar masalah: `NamedPipeServerStreamAcl.Create` menerima `PipeAccessRights.ReadWrite` sebagai `additionalAccessRights`. .NET meng-OR nilai itu ke `dwOpenMode` `CreateNamedPipe`; bit atribut/extended-attribute yang ikut terbawa membuat Windows mengembalikan `ERROR_INVALID_PARAMETER`. Pembuatan pipe sekarang memakai parameter default lewat `CreateServerPipe`.
+- Retry listen dibatasi tiga kali. Klien memantau proses helper, gagal cepat bila proses keluar, tidak memulai helper kedua selama proses sebelumnya hidup, dan tidak membuka elevasi baru untuk `grant` setelah persetujuan.
+- `RepairDerivedCache` di backend dijalankan dengan `Task.Run` agar tungguan ACL/pipe tidak membekukan dispatcher. Ini menangani tombol uji/pemulihan/Keluar yang tidak responsif.
+- Overlay validasi memakai `StaysOpen=False` dan menutup pada `LostFocus`. Perbaikan lanjutan memasang handler pada `ScrollViewer` yang sebenarnya, memakai perubahan `HorizontalOffset` untuk memposisikan ulang overlay agar tetap di field, dan menutupnya bila field keluar viewport. Border/tooltip tetap menunjukkan invalid; nilai tidak diubah.
+- Regression test: `LockScreenPermissionPipeSmoke` membuat pipe produksi dan menghubungkan klien nyata (Windows); `NumericInputSmoke` memeriksa tutup pada LostFocus, buka kembali pada GotFocus, dan jalur dismiss untuk scroll. `AppLoggerShim` ditambah `WriteInfo` agar helper ikut terkompilasi di smoke backend.
+- Build ulang x64/x86 selesai tanpa error. `LockScreenBackendSmoke`, `LockScreenDeadlineSmoke`, `LockScreenWorkflowSmoke`, `WidgetLayoutSmoke`, dan `UnsavedChangesSmoke` berhasil **dikompilasi**; binary WPF/pipe belum dijalankan di Linux.
+- Payload diprune dan receipt PASS (x64 241 file, x86 240 file). Hash `AyoJamaah.dll`: x64 `c26870d98a4dbf193719644914a24767bb4c6c631a953d924b48124ea4986510`, x86 `a764c21e8c20ae724140b2548b6b2bb6df0c1b8d120c2bf7f1b34e42efa167c7`.
+- Installer pengganti: `AyoJamaah.Setup-2.9.0.exe`, 103.535.641 byte, SHA256 `8a0f108a7d9b1e53da75f22042cddacfac73e1b73f263bf96fe436533cebec31`; `--check-only` PASS.
+- ZIP portable pengganti: x64 97.563.647 byte, SHA256 `1afd02d06931aef5c12ed4f1b2aee05f4107287a52a434ae2082e9248b4b1acb`; x86 93.808.660 byte, SHA256 `b985244ca65c4931c32d408655d414f07082a254f56b7034a730bc7ec345695a`. Keduanya lolos `unzip -t` dan hash salinan di `/storage/emulated/0/Develop/AyoJamaah-build-accuracy-290` cocok.
+- Yang masih harus dibuktikan di PC: satu kali UAC, layar benar-benar terkunci setelah uji, restore tanpa pesan izin palsu, satu helper per sesi, tombol Keluar responsif, dan overlay yang menutup saat klik luar/scroll. Jangan menyebut gejala PC selesai sebelum langkah tersebut dijalankan.
+
+### Perbaikan lanjutan uji PC 2.9.0 — 8 Desember 2026 (log kedua)
+
+- Log kedua memuat 11 kegagalan `InvalidOperationException: Timeouts are not supported on this stream.` pada `LockScreenCachePermissionClient.PingServer`. Pipe sudah berhasil dibuat dan klien sudah terhubung, tetapi setter `ReadTimeout`/`WriteTimeout` selalu gagal karena `PipeStream` tidak mengimplementasikan properti timeout. Setter tersebut dihapus; pertukaran `ping` dipisahkan ke `ExchangePing` agar dapat diuji.
+- `LockScreenPermissionPipeSmoke` sekarang menjalankan `ExchangePing` produksi melawan jawaban server nyata, bukan hanya membuka koneksi. Test ini gagal pada kode yang masih memasang timeout stream.
+- Keluhan overlay yang masih bergerak menunjukkan handler lama terpasang pada `TextBox`. `ScrollViewer.ScrollChanged` menggelembung ke atas, sehingga handler pada anak tidak pernah dipanggil. Handler kini dipasang pada `ScrollViewer` ancestor saat `Loaded`; overlay diposisikan ulang dengan perubahan `HorizontalOffset` yang dikembalikan ke nilai semula dan ditutup bila field keluar viewport.
+- `RefreshLockScreenSchedulerAsync` dan `PrepareLockScreenPermissionAsync` memeriksa `_isShuttingDown` untuk mencegah `ObjectDisposedException` saat aplikasi keluar.
+- Build lanjutan x64/x86 selesai tanpa error; `LockScreenBackendSmoke` dan `WidgetLayoutSmoke` berhasil dikompilasi. Hash `AyoJamaah.dll`: x64 `56cc2f4c9be0c02fa05553756d022f22e682f9cfbc154624cdc8aad821a16182`, x86 `b1e654b610c21ca4358f057ba1459566ed0c52742483447d78e36f78a07736da`.
+- Artefak lanjutan: installer 103.513.671 byte, SHA256 `ddb4c7441e41c19ee17158aba931b0a4c2c1151a4edfce37d01feb181d5958ae`; ZIP x64 97.564.057 byte, SHA256 `98e89f31b38146a8de9f83da83b186af58388d16cedfc4659fe8da26a8094eed`; ZIP x86 93.809.039 byte, SHA256 `ce98146419fe4b7c16ad60e0750c90983ded3c11676d854380f17bcb805ae216`. Receipt/`--check-only` PASS (241/240 file), ZIP lolos CRC, dan salinan di `/storage/emulated/0/Develop/AyoJamaah-build-accuracy-290` cocok.
+- Konfirmasi pengguna pada build tersebut: **UAC hanya muncul sekali** saat persetujuan pertama atau saat aplikasi dibuka kembali setelah close/reboot; **overlay validasi tetap di lokasi field** dan tidak ikut bergulir saat scroll. Ini adalah hasil uji PC pengguna, bukan eksekusi smoke otomatis di Termux.
+- Sisa pekerjaan yang disepakati: repaint LockApp saat pemulihan dan pengurangan ukuran payload sesuai rencana. Keduanya dikerjakan sebagai fase berikutnya dan belum diklaim selesai.
+
+### Build lokal 2.8.4 — 7 Desember 2026
+
+- Basis tetap branch `feat/lockscreen-cache-reliability`; versi dinaikkan dari 2.8.1 ke 2.8.4. Worktree eksperimen `TrySet`/`SetImageStream` tidak digabung.
+- Checkbox cache tambahan dihapus. Fitur gambar kini mencakup cache secara default ketika disetujui, dengan helper elevated per sesi dan named pipe ber-ACL untuk SID pengguna. Tidak ada Scheduled Task/service.
+- Helper disiapkan pada startup atau Simpan sebelum scheduler apply, berhenti bersama parent, dan hanya menerima `grant` dengan PID induk yang diawasi.
+- Menit pengingat/durasi gambar/maksimal ulang menjadi pilihan terbatas dengan nilai kustom lama dipertahankan. Koordinat/mdpl/jeda memakai validasi numerik dan inline error.
+- Build WPF Release x64, `WidgetLayoutSmoke`, dan `UnsavedChangesSmoke` berhasil dengan `0 Warning(s)`/`0 Error(s)`. Smoke durasi diperbarui untuk ComboBox dan regresi numerik ditambahkan. Runtime Windows/UAC/ACL/pipe belum diuji.
+- Build WPF x86 selesai dengan `0 Error(s)` dan warning NU1900 karena pemeriksaan vulnerability NuGet tidak dapat diakses, bukan galat kode. `LockScreenBackendSmoke` dan `LockScreenDeadlineSmoke` juga berhasil dikompilasi.
+- Artefak final lokal: `AyoJamaah.Setup-2.8.4-local-test.exe`, 120.330.152 byte, SHA256 `f56d8111b23c681d4e48e4537179abb30e9aaaad4e7dc61b7d6363bb29b5f95a`; dan `AyoJamaah-2.8.4-local-test-win-x64.zip`, 105.645.877 byte/256 file, SHA256 `f27591aa288e708b129da0c7e8cd9784ddf8bcd54ffe575e6b7974d1ac017c09`. ZIP lolos CRC; hash DLL cocok dengan receipt `5aaa41b1c1ad4768d389a9cdc801c3f650dbbd55f81cbcb31abdbbae0495985e`.
+
+### Build lokal 2.8.1 — 7 Desember 2026
+
+- Uji pengguna pada 2.8.0 membuktikan dua hal: mode standar mencatat `Restored` tetapi gambar baru berubah setelah unlock→lock; mode lanjutan gagal sebelum replace cache karena `SetSecurityInfo` pada root menghasilkan Win32 error 5.
+- Stack helper menunjukkan kegagalan di `GrantModify`, bukan renderer, jurnal, atau `SetImageFileAsync`. Run as administrator tetap gagal karena elevasi tidak otomatis memberi `WRITE_DAC` pada objek milik SYSTEM.
+- Perbaikan 2.8.1 mengaktifkan `SeRestorePrivilege` sebelum `CreateFile` agar handle memperoleh `WRITE_DAC` sesuai dokumentasi Win32, lalu memulihkan status privilege sebelumnya. Tidak ada operasi ownership sementara/permanen.
+- Build WPF Release x64 dan x86 berhasil dengan `0 Warning(s)`/`0 Error(s)`. Hasil ACL dan visual Windows masih menunggu pengujian pengguna; build tidak dianggap sebagai acceptance.
+- Artefak final lokal: `AyoJamaah.Setup-2.8.1-local-test.exe`, 120.305.646 byte, SHA256 `4a934b8dc20e30467470d57fde8e839f175f9d8f165e27244f93aaa704e51119`; dan `AyoJamaah-2.8.1-local-test-win-x64.zip`, 105.637.985 byte/256 file, SHA256 `95d523fff3485c74ca2bbb932058bfc34c5d7e1df390571e1d00156f59442fc6`. ZIP lolos CRC; hash DLL cocok dengan receipt `e14524630c0e1d86a754d50a8e13fd4afadc1c4a1a378622a839822c615f34f7`.
+
+### Build lokal 2.8.0 — 6 Desember 2026
+
+- Basis: `master`/`origin/master` `faed53fc711dc03758e50fa21b9dd83598a20621`; pekerjaan dilakukan pada branch `feat/lockscreen-cache-reliability`. Versi aplikasi dinaikkan dari 2.7.1 ke 2.8.0.
+- .NET SDK lokal 10.0.404 pada Debian proot berhasil membangun WPF Release x64 dan x86 dengan `0 Warning(s)`/`0 Error(s)`. Rust GNU x64/x86 berhasil dibangun dengan linker MinGW.
+- `LockScreenBackendSmoke`, `LockScreenWorkflowSmoke`, `LockScreenDeadlineSmoke`, `LockScreenPolicySmoke`, `UpdateLogicSmoke`, `UnsavedChangesSmoke`, `PrayerUiLogicSmoke`, dan `WidgetLayoutSmoke` berhasil **dikompilasi** dengan `0 Warning(s)`/`0 Error(s)`. Binary WPF smoke belum dijalankan karena host build adalah Linux; jangan menyebut assertion Windows sebagai PASS sebelum dijalankan di PC.
+- `cargo test --workspace --release --locked` pada host: **14 passed, 0 failed**; `cargo fmt --all --check` dan `cargo clippy --all-targets -- -D warnings` selesai tanpa error. Percobaan menjalankan test binary target Windows di Linux berhenti dengan `Exec format error` dan tidak dihitung sebagai test yang lulus/gagal.
+- Review independen menemukan dan memicu perbaikan untuk generasi committed/pending saat crash, fixture test, jurnal forced-update, race replace eksternal, recursive ACL TOCTOU, propagasi DACL container, hak `SYNCHRONIZE`/staging, tipe objek aktual, timeout helper, dan artefak rollback lintas generasi/transaksi. Helper memakai handle `MAXIMUM_ALLOWED` + `OPEN_REPARSE_POINT` tanpa share-delete untuk menekan propagasi DACL; inheritance hanya untuk staging file baru dan tidak ada recursive `icacls`. Artefak replace membawa `OwnerToken` dan hash aplikasi/original tidak dipakai sebagai generasi eksternal.
+- Penerimaan visual, UAC/ACL nyata, sleep/hibernasi, mixed-DPI, install/upgrade/uninstall, dan semua smoke Windows masih **belum diverifikasi**.
+- Artefak final lokal: `AyoJamaah.Setup-2.8.0-local-test.exe`, 120.296.521 byte, SHA256 `f860fa816d82a0b99bd413a9354d19f75fcf8062d828b1ac07ddd7e0174636ba`; dan `AyoJamaah-2.8.0-local-test-win-x64.zip`, 105.636.684 byte/256 file, SHA256 `d8a7a574a98d0c37bccc5c84bab874bdd07f5b675294a28eb1e162441fb7b85b`. ZIP lolos CRC; hash `AyoJamaah.dll` di ZIP cocok dengan receipt final `1af4d30bfc279c5f381e591b53102bdc676c44d69cfe615b36d4803ccfd26c28`.
+
 ## Status dan arti hasil
 
 **Regresi terkini:** 23 Oktober 2026, `12:24:17–12:25:42 +07:00`; seluruh **14 langkah** tercatat exit code `0`, termasuk **9 suite C# dengan assertion**. Portable kemudian diperiksa: metadata dan SHA256 cocok dengan hasil build. Bukti diturunkan dari JSON/log, bukan keberadaan EXE: [evidence portable terkini](evidence/portable-20261023-122417.json).
@@ -61,7 +166,7 @@ Jumlah suite C# dengan assertion: **9**. API probe read-only dilaporkan terpisah
 
 Build/publish dijalankan lewat `proot-distro login debian` berisi .NET 10 SDK + Rust mingw; **bukan** `dotnet`/`cargo` native Termux. Wrapper `ayojamaah-build` sempat kena `MSBuild ThreadStateException: Unable to set thread priority`, sehingga log final memakai `dotnet build`/`publish` dengan `-m:1`, `-p:BuildInParallel=false`, `-p:UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1`, `DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1`, dan `-p:EnableWindowsTargeting=true` (tanpa flag itu Linux SDK menolak target Windows dengan `NETSDK1100`); klaim ini bersandar pada log perintah dan artefak yang dihasilkan, bukan pada asumsi lingkungan.
 
-Smoke .NET dijalankan lewat `dotnet <dll>`, bukan apphost, karena bind mount repo tidak mengizinkan eksekusi apphost. `CalendarSmoke` dan `PrayerUiLogicSmoke` awalnya berhenti pada assertion narasi/struktur yang sudah basi terhadap XAML 2.4.0; ekspektasi smoke diperbarui, lalu keduanya exit `0`. Keduanya memerlukan `libprayer_core.so` Linux di folder eksekusi `/root`; menjalankannya langsung dari bind mount gagal memetakan shared object. Ini **bukan** runtime WindowsDesktop: smoke WPF nyata (`WidgetLayoutSmoke`, `FormTypographySmoke`, smoke lock screen lama, dll.) masih tidak dijalankan di Termux dan statusnya tetap seperti tabel lama, bukan bukti 2.4.0.
+Smoke .NET dijalankan lewat `dotnet <dll>`, bukan apphost, karena bind mount repo tidak mengizinkan eksekusi apphost. `CalendarSmoke` dan `PrayerUiLogicSmoke` awalnya berhenti pada assertion narasi/struktur yang sudah kedaluwarsa terhadap XAML 2.4.0; ekspektasi smoke diperbarui, lalu keduanya exit `0`. Keduanya memerlukan `libprayer_core.so` Linux di folder eksekusi `/root`; menjalankannya langsung dari bind mount gagal memetakan shared object. Ini **bukan** runtime WindowsDesktop: smoke WPF nyata (`WidgetLayoutSmoke`, `FormTypographySmoke`, smoke lock screen lama, dll.) masih tidak dijalankan di Termux dan statusnya tetap seperti tabel lama, bukan bukti 2.4.0.
 
 **Pemulihan path GUID terkini** tidak mengganti verifikasi: seluruh langkah pada tabel di atas dijalankan ulang setelah perubahan dan exit `0`. Build dan publish x64 juga dijalankan ulang; portable akhir berisi 485 file/210 MB, metadata assembly `2.4.0.0`, dan `cmp` cocok untuk `AyoJamaah.dll`, `prayer_core.dll`, `sedang_sholat.png`, serta tiga berkas GeoNames terhadap sumber/build output. Build final 20 November 2026 pukul `13:03:29 UTC` dan publish final pukul `13:04:28 UTC`, dengan flag MSBuild di atas. Nama berkas kini dibuat dengan `NewTemporaryImageName`/`NewRestoreImageName` memakai prefix managed yang sama, sehingga `IsManagedFile`, cleanup orphan, dan penolakan penimpaan berkas yang sedang aktif tetap berlaku. Path unik memaksa Windows mengalokasikan slot cache baru; entri `Recent pictures` dapat bertambah dan tetap memerlukan penghapusan manual lewat Settings Windows seperti di [batas lock screen](LOCKSCREEN_LIMITATIONS_ID.md). Tidak ada klaim `visual=verified` dari log.
 

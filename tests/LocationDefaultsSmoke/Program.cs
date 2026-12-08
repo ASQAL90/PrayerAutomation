@@ -24,8 +24,21 @@ Require(For("CA", "America/Toronto").Id == 2, "Canada defaults to ISNA 2");
 Require(For(null, "Asia/Kuala_Lumpur").Id == 17, "the time-zone fallback still recognises Malaysia");
 Require(For("ZZ", "Europe/London").Id == 3, "unknown regions use Muslim World League 3");
 
-string jakarta = LocationDefaults.ResolveTimeZoneForCoordinates(-6.21462, 106.84513);
-Require(jakarta.StartsWith("Asia/", StringComparison.Ordinal), "coordinates must resolve to a usable IANA zone");
+Require(LocationDefaults.TryGetUsableTimeZoneId("Asia/Jakarta", out string normalizedJakarta) &&
+        normalizedJakarta == "Asia/Jakarta",
+    "a valid dataset timezone_id must be accepted");
+Require(!LocationDefaults.TryGetUsableTimeZoneId("Not/AZone", out _),
+    "an unknown dataset timezone_id must be rejected");
+Require(!LocationDefaults.TryGetUsableTimeZoneId(" ", out _),
+    "a blank dataset timezone_id must be rejected");
+
+string jakarta = LocationDefaults.ResolveTimeZoneForCoordinates(-6.21462, 106.84513, "Asia/Jakarta");
+Require(jakarta.StartsWith("Asia/", StringComparison.Ordinal),
+    "coordinates must resolve to a usable IANA zone, with or without a dataset fallback");
+string jakartaPolygon = LocationDefaults.ResolveTimeZoneForCoordinates(
+    -6.21462, 106.84513, "America/New_York");
+Require(jakartaPolygon.StartsWith("Asia/", StringComparison.Ordinal),
+    "a successful polygon lookup must not be overridden by a dataset fallback");
 bool rejected = false;
 try { LocationDefaults.ResolveTimeZoneForCoordinates(91, 0); }
 catch (ArgumentException) { rejected = true; }
