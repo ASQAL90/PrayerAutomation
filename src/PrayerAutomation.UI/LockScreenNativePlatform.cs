@@ -23,6 +23,13 @@ internal interface ILockScreenNativePlatform
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken);
+    /// <summary>Uses the restore-specific setter; the default keeps the normal SetImageFileAsync path.</summary>
+    /// <param name="imagePath">Fresh managed image path prepared for restoration.</param>
+    /// <param name="canWrite">Ownership callback consulted before the write.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    Task SetImageForRestoreAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken) =>
+        SetImageAsync(imagePath, canWrite, cancellationToken);
     /// <summary>Writes the slideshow/spotlight mode flags, disabling the incompatible feature first.</summary>
     /// <param name="slideshowEnabled">Slideshow flag to write (0/1).</param>
     /// <param name="spotlightEnabled">Spotlight flag to write (0/1).</param>
@@ -73,6 +80,21 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
         // SetImageFileAsync returns an IAsyncAction (no success flag). Await completion
         // here; the backend verifies the exposed image path and SHA256 before it commits.
         await LockScreen.SetImageFileAsync(image).AsTask().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetImageForRestoreAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+    {
+        StorageFile image = await StorageFile.GetFileFromPathAsync(imagePath).AsTask(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!canWrite())
+            throw new InvalidOperationException("The lock-screen source changed before the restore write; it was refused.");
+        // TrySetLockScreenImageAsync requires a different file name on replacement.
+        // The backend prepares a fresh managed copy and records it in the journal.
+        bool accepted = await UserProfilePersonalizationSettings.Current
+            .TrySetLockScreenImageAsync(image).AsTask(cancellationToken).ConfigureAwait(false);
+        if (!accepted)
+            throw new InvalidOperationException("Windows did not accept the restored lock-screen image.");
     }
 
     /// <inheritdoc/>

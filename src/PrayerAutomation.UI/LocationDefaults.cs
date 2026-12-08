@@ -1,4 +1,5 @@
 using System.IO;
+using System.Resources;
 
 namespace PrayerAutomation.UI;
 
@@ -118,7 +119,7 @@ internal static class LocationDefaults
         try
         {
             return RequireUsableTimeZoneId(
-                GeoTimeZone.TimeZoneLookup.GetTimeZone(latitude, longitude).Result);
+                GeoTimeZoneDataService.GetTimeZone(latitude, longitude).Result);
         }
         catch (Exception ex) when (fallback is not null && IsTimeZoneLookupUnavailable(ex))
         {
@@ -169,5 +170,6 @@ internal static class LocationDefaults
 
     private static bool IsTimeZoneLookupUnavailable(Exception exception) =>
         exception is InvalidOperationException or IOException or NotSupportedException or
-            TypeInitializationException or TimeZoneNotFoundException or InvalidTimeZoneException;
+            TypeInitializationException or TimeZoneNotFoundException or InvalidTimeZoneException or
+            MissingManifestResourceException;
 }

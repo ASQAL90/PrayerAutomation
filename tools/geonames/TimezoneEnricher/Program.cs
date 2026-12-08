@@ -16,6 +16,7 @@
 //   --strict          fail when any row has no usable zone (default: >1% fails)
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using GeoTimeZone;
 
@@ -30,13 +31,26 @@ var files = new List<string>();
 bool checkOnly = false;
 bool keepExisting = false;
 bool strict = false;
-foreach (string argument in args)
+string? exportData = null;
+for (int index = 0; index < args.Length; index++)
 {
+    string argument = args[index];
     if (argument is "--check" or "--check-only") checkOnly = true;
     else if (argument is "--keep-existing") keepExisting = true;
     else if (argument is "--strict") strict = true;
+    else if (argument == "--export-data")
+    {
+        if (++index >= args.Length) Fail("--export-data membutuhkan path output.");
+        exportData = args[index];
+    }
     else if (argument.StartsWith('-')) Fail($"Argumen tidak dikenal: {argument}");
     else files.Add(argument);
+}
+
+if (exportData is not null)
+{
+    ExportOfficialData(exportData);
+    return 0;
 }
 
 if (files.Count == 0)
@@ -243,6 +257,28 @@ static bool CanResolveTimeZone(string candidate)
     {
         return false;
     }
+}
+
+static void ExportOfficialData(string output)
+{
+    using Stream? source = typeof(TimeZoneLookup).Assembly.GetManifestResourceStream("GeoTimeZone.GeoTimeZoneData.zip");
+    if (source is null)
+    {
+        Fail("Resource GeoTimeZoneData.zip tidak ditemukan pada paket resmi.");
+        return;
+    }
+    using var buffer = new MemoryStream();
+    source.CopyTo(buffer);
+    byte[] data = buffer.ToArray();
+    if (data.Length != 26348089)
+        Fail($"Ukuran resource tidak dikenali: {data.Length} byte.");
+    string hash = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+    if (!string.Equals(hash, "ff2d8a18ecc872656ce853c1499e3cdcdeb671c02ca4f0b5997f3778bf77d88b", StringComparison.Ordinal))
+        Fail($"Hash resource tidak dikenali: {hash}");
+    string? parent = Path.GetDirectoryName(Path.GetFullPath(output));
+    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+    File.WriteAllBytes(output, data);
+    Console.WriteLine($"PASS: exported GeoTimeZoneData.zip bytes={data.Length} sha256={hash}");
 }
 
 static void Fail(string message)

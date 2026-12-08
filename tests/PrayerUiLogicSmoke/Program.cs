@@ -679,7 +679,7 @@ var forcedModeWrite = lockScreenModeWriteCalls.Cast<System.Text.RegularExpressio
     .Single(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal));
 int forcedStart = lockScreenBackend.IndexOf("ForceRestoreAsync", StringComparison.Ordinal);
 int forcedEnd = lockScreenBackend.IndexOf("/// <inheritdoc/>", forcedStart, StringComparison.Ordinal);
-Assert(lockScreenModeWriteCalls.Count == 4 && guardedModeWrites.Count == 3 &&
+Assert(lockScreenModeWriteCalls.Count == 5 && guardedModeWrites.Count == 4 &&
        forcedStart >= 0 && forcedEnd > forcedStart &&
        forcedModeWrite.Index > forcedStart && forcedModeWrite.Index < forcedEnd &&
        string.Equals(forcedModeWrite.Groups[1].Value.Trim(),
