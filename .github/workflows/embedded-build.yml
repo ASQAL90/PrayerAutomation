@@ -1,0 +1,111 @@
+# Build uji embedded projection di Windows. Hanya manual; tidak membuat tag/release.
+name: Embedded build test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --no-progress -y
+
+      # The workflow may also run on a branch whose csproj does not yet carry these
+      # references. Add them only in the CI working tree; no commit is produced.
+      - name: Ensure embedded generator references
+        run: dotnet add src/PrayerAutomation.UI/PrayerAutomation.UI.csproj package Microsoft.Windows.CsWinRT --version 2.2.0
+
+      - name: Enrich offline city time zones
+        run: dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz
+
+      # Embedded properties are deliberately enabled only here. Local Linux builds
+      # keep the normal projection and never have to execute cswinrt.exe.
+      - name: Publish embedded portable x64
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 "-p:CsWinRTIncludes=Windows.Devices.Geolocation;Windows.Storage;Windows.System.UserProfile;Windows.Foundation" -o out/portable-x64
+
+      - name: Publish embedded portable x86
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 "-p:CsWinRTIncludes=Windows.Devices.Geolocation;Windows.Storage;Windows.System.UserProfile;Windows.Foundation" -o out/portable-x86
+
+      - name: Prune portable x64
+        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --report out/prune-x64.json
+
+      - name: Prune portable x86
+        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --report out/prune-x86.json
+
+      - name: Receipt portable x64
+        run: python installer/make_payload_receipt.py --source out/portable-x64 --arch x64 --output out/receipt-x64.json
+
+      - name: Receipt portable x86
+        run: python installer/make_payload_receipt.py --source out/portable-x86 --arch x86 --output out/receipt-x86.json
+
+      - name: Assert embedded payload
+        shell: pwsh
+        run: |
+          foreach ($arch in @('x64', 'x86')) {
+            $root = "out/portable-$arch"
+            foreach ($name in @('Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll', 'GeoTimeZoneData.zip')) {
+              if (Test-Path (Join-Path $root $name)) { throw "$name masih ada di $root" }
+            }
+            $geo = Get-Item (Join-Path $root 'GeoTimeZone.dll')
+            if ($geo.Length -gt 1048576) { throw "GeoTimeZone.dll masih membawa data: $($geo.Length) byte" }
+            $ui = Get-Item (Join-Path $root 'AyoJamaah.dll')
+            $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+            "$arch ui=$($ui.Length) geo=$($geo.Length) total=$total"
+          }
+
+      - name: Build NSIS installer
+        shell: pwsh
+        env:
+          AYOJAMAAH_OUT: out
+        run: |
+          $env:PATH = "$env:PATH;C:\Program Files (x86)\NSIS"
+          python installer/build_installer_nsis.py --variant universal
+          if ($LASTEXITCODE -ne 0) { throw "Installer universal gagal." }
+
+      - name: Package ZIPs
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          Push-Location out/portable-x64
+          7z a -tzip -mx=9 (Join-Path $root "AyoJamaah-embedded-win-x64.zip") *
+          Pop-Location
+          Push-Location out/portable-x86
+          7z a -tzip -mx=9 (Join-Path $root "AyoJamaah-embedded-win-x86.zip") *
+          Pop-Location
+          $version = (Select-Xml -Path src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -XPath '//Version').Node.InnerText
+          $files = @(
+            "AyoJamaah-embedded-win-x64.zip",
+            "AyoJamaah-embedded-win-x86.zip",
+            "out/installer/AyoJamaah.Setup-$version.exe"
+          )
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          $lines | Out-File -Encoding ascii EMBEDDED-SHA256SUMS.txt
+
+      - name: Upload test artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # actions/upload-artifact@v7.0.2
+        with:
+          name: AyoJamaah-embedded-build-test
+          path: |
+            AyoJamaah-embedded-win-x64.zip
+            AyoJamaah-embedded-win-x86.zip
+            out/installer/AyoJamaah.Setup-*.exe
+            EMBEDDED-SHA256SUMS.txt
