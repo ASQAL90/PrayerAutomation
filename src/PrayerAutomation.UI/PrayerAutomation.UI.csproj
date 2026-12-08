@@ -18,6 +18,7 @@
     <RustTarget Condition="'$(Arch)' == 'x86'">i686-pc-windows-gnu</RustTarget>
     <PublishSingleFile>false</PublishSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+    <CsWinRTIncludes Condition="'$(CsWinRTEmbedded)' == 'true'">Windows.Devices.Geolocation;Windows.Storage;Windows.System.UserProfile;Windows.Foundation</CsWinRTIncludes>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../AyoJamaah.ico</ApplicationIcon>
     <AssemblyName>AyoJamaah</AssemblyName>
