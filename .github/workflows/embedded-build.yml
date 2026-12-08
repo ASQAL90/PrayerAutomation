@@ -26,6 +26,13 @@ jobs:
         shell: pwsh
         run: choco install nsis --no-progress -y
 
+      # The workflow may also run on a branch whose csproj does not yet carry these
+      # references. Add them only in the CI working tree; no commit is produced.
+      - name: Ensure embedded generator references
+        run: |
+          dotnet add src/PrayerAutomation.UI/PrayerAutomation.UI.csproj package Microsoft.Windows.CsWinRT --version 2.2.0
+          dotnet add src/PrayerAutomation.UI/PrayerAutomation.UI.csproj package Microsoft.Windows.SDK.NET.Ref --version 10.0.26100.57
+
       - name: Enrich offline city time zones
         run: dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz
 
