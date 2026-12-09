@@ -18,6 +18,7 @@
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
 - [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.6.0`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.
+- [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): percobaan pengganti SDK projection, bukti kegagalan, dan alasan diparkir pada 2.9.0.
 - [Metadata publisher](PUBLISHER_METADATA_ID.md): hasil PE, identitas upgrade yang dipertahankan, dan perbedaan metadata/signing.
 - [Penandatanganan pembaruan](UPDATE_SIGNING_ID.md): kunci manifest delta, secret CI, dan aset pembaruan rilis 2.4.2.
 - [Audit repository lokal](REPOSITORY_AUDIT_ID.md): source/history, output build, catatan internal, dan batas pemeriksaan.

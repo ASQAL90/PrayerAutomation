@@ -39,7 +39,8 @@
     <ProjectReference Include="../GeoTimeZone/GeoTimeZone.csproj" />
     <PackageReference Include="TimeZoneConverter" Version="8.0.1" />
     <!-- Used only when CI explicitly enables CsWinRTEmbedded; local Linux builds do not run cswinrt. -->
-    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1" />
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1"
+                      Condition="'$(CsWinRTEmbedded)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -63,6 +64,33 @@
 
   <Target Name="BuildRustPrayerCore" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipRustBuild)' != 'true'">
     <Exec Command="cargo build --release --target $(RustTarget) --package prayer-core"
+          WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
+  </Target>
+
+  <!-- The .NET SDK adds the Microsoft.Windows.SDK.NET.Ref targeting pack in
+       ResolveTargetingPackAssets, after the CsWinRT package's own cleanup. With an
+       embedded projection both assemblies define the same WinRT types, so the
+       compiler mixes WinRT.ObjectReferenceValue from the reference assembly with the
+       generated one (CS0029/CS0121). Drop both before assembly resolution. -->
+  <Target Name="CsWinRTEmbeddedDropSdkProjection"
+          Condition="'$(CsWinRTEmbedded)' == 'true'"
+          AfterTargets="ResolveTargetingPackAssets"
+          BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_CsWinRTEmbeddedSdkAssembly Include="@(Reference)"
+          Condition="'%(Filename)' == 'WinRT.Runtime' or '%(Identity)' == 'WinRT.Runtime' or '%(Filename)' == 'Microsoft.Windows.SDK.NET' or '%(Identity)' == 'Microsoft.Windows.SDK.NET'" />
+      <Reference Remove="@(_CsWinRTEmbeddedSdkAssembly)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- cswinrt.exe emits generic-instantiation glue for the whole SDK metadata even
+       when CsWinRTIncludes limits the projection. Trim it to the projected closure
+       before the generated sources are compiled. Inert for normal builds. -->
+  <Target Name="CsWinRTTrimGenericInstantiations"
+          AfterTargets="CsWinRTGenerateProjection"
+          BeforeTargets="CsWinRTIncludeProjection"
+          Condition="'$(CsWinRTEmbedded)' == 'true' and Exists('$(CsWinRTGeneratedFilesDir)WinRTGenericTypeInstantiations.cs')">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)/../../tools/embedded/filter_generic_instantiations.py&quot; &quot;$(CsWinRTGeneratedFilesDir)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
   </Target>
 

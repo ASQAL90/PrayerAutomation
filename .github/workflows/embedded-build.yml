@@ -1,4 +1,6 @@
 # Build uji embedded projection di Windows. Hanya manual; tidak membuat tag/release.
+# DIPARKIR untuk 2.9.0: proyeksi hasil generate belum lengkap tanpa SDK projection.
+# Lihat docs/EMBEDDED_PROJECTION_ID.md sebelum menjalankan ulang.
 name: Embedded build test
 
 on:
@@ -50,10 +52,10 @@ jobs:
           path: src/PrayerAutomation.UI/obj/**/Generated Files/CsWinRT
 
       - name: Prune portable x64
-        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --report out/prune-x64.json
+        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --embedded --report out/prune-x64.json
 
       - name: Prune portable x86
-        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --report out/prune-x86.json
+        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --embedded --report out/prune-x86.json
 
       - name: Receipt portable x64
         run: python installer/make_payload_receipt.py --source out/portable-x64 --arch x64 --output out/receipt-x64.json
