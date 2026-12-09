@@ -28,6 +28,7 @@ installer-output/
 **/publish/
 **/publish-portable/
 **/.vs/
+**/*_wpftmp.csproj
 *.pdb
 *.log
 *.tmp

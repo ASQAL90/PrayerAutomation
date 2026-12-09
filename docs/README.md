@@ -1,8 +1,10 @@
 # Indeks dokumentasi Ayo Jama'ah!
 
-## Mulai di sini — ringkasan 2.7.1
+## Mulai di sini — ringkasan 2.9.0
 
-> **Rilis 2.7.1:** stable terbaru adalah `v2.7.1`. Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
+> **Rilis 2.9.0:** stable terbaru adalah `v2.9.0`. Zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
+>
+> **Catatan 2.7.1:** Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
 >
 > **Catatan 2.7.0:** Rilis 2.7.0 menambah pemilih titik via peta dengan ikon inset di **Nama Lokasi**: pin merah, zoom di posisi kursor, geser peta, pencarian lokal, tombol lokasi saat ini, serta nama dan koordinat form yang langsung tampil. Tile OpenStreetMap dimuat otomatis saat peta dibuka dan bisa dimatikan lewat centang. Catatan lengkap ada di [`release-notes/2.7.0.md`](release-notes/2.7.0.md).
 >
@@ -18,6 +20,7 @@
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
 - [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.6.0`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.
+- [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): percobaan pengganti SDK projection, bukti kegagalan, dan alasan diparkir pada 2.9.0.
 - [Metadata publisher](PUBLISHER_METADATA_ID.md): hasil PE, identitas upgrade yang dipertahankan, dan perbedaan metadata/signing.
 - [Penandatanganan pembaruan](UPDATE_SIGNING_ID.md): kunci manifest delta, secret CI, dan aset pembaruan rilis 2.4.2.
 - [Audit repository lokal](REPOSITORY_AUDIT_ID.md): source/history, output build, catatan internal, dan batas pemeriksaan.

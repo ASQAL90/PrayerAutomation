@@ -12,9 +12,21 @@ disimpan dan kapan jaringan digunakan.
 | `%APPDATA%\PrayerAutomation\config.json.bak` | salinan pengaturan sebelum penyimpanan terakhir |
 | `%LOCALAPPDATA%\PrayerAutomation\prayer_automation.log` | log error lokal (rotasi 2 MB, maksimal 3 arsip, retensi 30 hari) |
 | `%LOCALAPPDATA%\PrayerAutomation\install-manifest.txt` | daftar berkas yang dipasang installer |
-| `%LOCALAPPDATA%\PrayerAutomation\LockScreen\` | salinan gambar lock screen dan jurnal pemulihan sementara |
-| `%LOCALAPPDATA%\AyoJamaah\offline-data\v2\` | paket data lokasi offline opsional (bila diunduh) |
+| `%LOCALAPPDATA%\PrayerAutomation\LockScreen\` | salinan gambar lock screen, cadangan turunan cache opsional, dan jurnal pemulihan sementara |
+| `%LOCALAPPDATA%\AyoJamaah\offline-data\v2\` | paket akurasi lokasi & zona waktu global opsional (bila diunduh) |
 | `%LOCALAPPDATA%\Programs\PrayerAutomation\` | berkas aplikasi hasil instalasi |
+
+Jika **Saya setuju mengubah gambar dan turunan cache lock screen sementara** diaktifkan,
+aplikasi juga membaca dan mengganti sementara turunan gambar di
+`%ProgramData%\Microsoft\Windows\SystemData\<SID-pengguna>\ReadOnly\LockScreen_*`.
+Sebelum setiap penggantian, byte asal dicadangkan di folder `LockScreen` di atas. Helper elevated
+per sesi dapat meminta UAC sekali ketika fitur disiapkan pada startup atau saat Simpan, lalu
+menjalankan `SeRestorePrivilege` untuk `WRITE_DAC` per operasi dan menambahkan izin Modify untuk
+SID pengguna pada subtree tersebut. Status privilege dipulihkan setelah operasi dan helper berhenti
+ketika aplikasi utama keluar. Tidak ada Scheduled Task atau service yang didaftarkan. ACL tambahan
+dapat bertahan setelah transaksi selesai; menonaktifkan fitur tidak menghapus ACL yang sudah diberikan
+Windows. Helper tidak mengubah ownership, tidak memberi akses ke SID lain, dan tidak mengirim isi
+cache ke jaringan.
 
 Registry HKCU yang dapat ditulis:
 

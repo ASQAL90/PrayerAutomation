@@ -1,6 +1,6 @@
-# Third-party notices — Ayo Jama'ah! 2.7.1
+# Third-party notices — Ayo Jama'ah! 2.9.0
 
-Inventaris komponen pihak ketiga yang dipakai source 2.7.1 dan paket rilis 2.7.1. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
+Inventaris komponen pihak ketiga yang dipakai source dan build lokal 2.9.0. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
 
 Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lisensinya dan tidak dicantumkan lagi di repository.
 
@@ -24,7 +24,9 @@ Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lise
 - Pemilik kode: Matt Johnson-Pint dan Simon Bartlett. LICENSE juga mengakui Geohash-net oleh Sharon Lourduraj dan Geohash-js oleh David Troy, walaupun lookup 7.0.0 memakai geometri polygon, bukan geohash.
 - Boundary berasal dari OpenStreetMap melalui [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder) oleh Evan Siroky. DataBuilder 7.0.0 meminta TBB `2026f`.
 - DLL 7.0.0 membawa resource `GeoTimeZoneData.zip` sekitar 26,35 MB (`TZIndex.dat` dan `TZGeometry.dat`). Data inilah yang membuat `GeoTimeZone.dll` naik dari 3,5 MB di 6.1.0 menjadi 26,4 MB.
+- Pada fase payload baru, aplikasi memakai project code-only dari source 7.0.0 yang sama (`src/GeoTimeZone`) tanpa embedded resource. Arsip resmi dengan hash yang sama disediakan sebagai bagian paket akurasi `data-v3` dan dimuat lewat `TimeZoneLookup.Initialize(Stream)`. Enricher tetap memakai NuGet resmi.
 - [LICENSE lengkap](third-party/licenses/GeoTimeZone-7.0.0-LICENSE.txt), [teks ODbL 1.0](third-party/licenses/ODbL-1.0.txt), dan [penjelasan ODbL](GEOTIMEZONE_LICENSE_ID.md), termasuk hash resource dan batas provenance.
+- Sejak 2.9.0, `tools/geonames/TimezoneEnricher` memakai paket GeoTimeZone yang sama saat build untuk mengisi `timezone_id` kota. Alat itu tidak menambah data pihak ketiga baru ke paket aplikasi; data poligon tetap berasal dari resource GeoTimeZone yang sudah tercatat di atas. Kolom `timezone_id` yang dihasilkan adalah nilai zona dari data yang sama, dan notice ODbL juga dicantumkan pada `Data/geonames/NOTICE.txt`.
 - Exact input TBB `2026f/timezones.shapefile.zip` dan tanggal snapshot OSM belum dibuktikan; review kewajiban ODbL sebelum publikasi tetap diperlukan.
 
 ### TimeZoneConverter dan data mapping
@@ -70,7 +72,7 @@ Aplikasi diterbitkan self-contained (`net10.0-windows10.0.26100.0`); runtime dib
 1. Review kewajiban ODbL (data boundary GeoTimeZone) dan mapping data TimeZoneConverter.
 2. Tutup notice/REDIST proyeksi Windows SDK exact.
 3. Audit toolchain native/statis dan final license source utama.
-4. Terbitkan tag data `data-v2` beserta manifest SHA-256 sebelum paket opsional didistribusikan; berkas data rilis bukan dibuat oleh workflow `Release` aplikasi.
+4. Tag data `data-v3` sudah diterbitkan sebagai **prerelease** terpisah dengan aset dan manifest SHA-256; berkas data rilis bukan dibuat oleh workflow `Release` aplikasi. `tools/geonames/build_offline_accuracy_pack.py` membentuk aset dan manifest dari dataset yang sudah diperkaya serta resource resmi yang diekspor oleh `TimezoneEnricher --export-data`. Aplikasi baru membaca manifest dari URL release `data-v3`; manifest dan aset `data-v2` tetap tidak diubah.
 
 ## Penghalusan status
 

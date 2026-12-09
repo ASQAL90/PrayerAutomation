@@ -139,6 +139,15 @@ internal static class CopyHumanizeSmoke
     /// <param name="application">Application used to host the isolated window.</param>
     public static void RunGps(Application application)
     {
+        bool polygonInitialized = (bool)Product
+            .GetType("PrayerAutomation.UI.GeoTimeZoneDataService", throwOnError: true)!
+            .GetProperty("IsInitialized", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!
+            .GetValue(null)!;
+        if (!polygonInitialized)
+        {
+            Console.WriteLine("SKIP: GPS polygon mapping requires GEOTIMEZONE_TEST_DATA; no-pack fallback is covered by LocationDefaultsSmoke.");
+            return;
+        }
         var failures = new HashSet<string>(StringComparer.Ordinal);
         var rows = new List<object>();
         string directory = OutputDirectory("gps");
@@ -728,7 +737,7 @@ internal static class CopyHumanizeSmoke
             MainWindow.Show();
             Field<TabControl>("MainTabs").SelectedIndex = 3;
             Pump(application, this);
-            string durationDefault = Field<TextBox>("LockScreenDurationBox").Text;
+            string durationDefault = Field<ComboBox>("LockScreenDurationBox").SelectedValue?.ToString() ?? "";
             string offlineNotice = Field<TextBlock>("OfflineReverseGeocodeStatus").Text;
             Assert(durationDefault == "15",
                 "Fail closed: actual lock-screen duration default must stay 15; actual=" + durationDefault + ".");

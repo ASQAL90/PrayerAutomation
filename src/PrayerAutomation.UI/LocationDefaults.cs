@@ -1,3 +1,6 @@
+using System.IO;
+using System.Resources;
+
 namespace PrayerAutomation.UI;
 
 /// <summary>A supported calculation method shown in the settings form.</summary>
@@ -85,20 +88,88 @@ internal static class LocationDefaults
     /// <returns>A usable IANA or Windows time zone identifier.</returns>
     /// <exception cref="ArgumentException">Coordinates are outside WGS84 ranges.</exception>
     /// <exception cref="TimeZoneNotFoundException">No time zone can be resolved.</exception>
-    internal static string ResolveTimeZoneForCoordinates(double latitude, double longitude)
+    internal static string ResolveTimeZoneForCoordinates(double latitude, double longitude) =>
+        ResolveTimeZoneForCoordinates(latitude, longitude, fallbackTimeZoneId: null);
+
+    /// <summary>
+    /// Resolves the time zone for WGS84 coordinates and falls back to a dataset-provided
+    /// zone when the coordinate polygon data is unavailable.
+    /// </summary>
+    /// <param name="latitude">Latitude in degrees.</param>
+    /// <param name="longitude">Longitude in degrees.</param>
+    /// <param name="fallbackTimeZoneId">
+    /// IANA or Windows zone from an offline city record, or null when no hint exists.
+    /// The fallback is only used when the polygon lookup itself is unavailable; it never
+    /// overrides a successful border-accurate result. A city suggestion may use its
+    /// dataset value directly instead of calling this method.
+    /// </param>
+    /// <returns>A usable IANA or Windows time zone identifier.</returns>
+    /// <exception cref="ArgumentException">Coordinates are outside WGS84 ranges.</exception>
+    /// <exception cref="TimeZoneNotFoundException">Neither the lookup nor the fallback is usable.</exception>
+    internal static string ResolveTimeZoneForCoordinates(double latitude, double longitude,
+        string? fallbackTimeZoneId)
     {
         if (!double.IsFinite(latitude) || latitude is < -90 or > 90 ||
             !double.IsFinite(longitude) || longitude is < -180 or > 180)
             throw new ArgumentException("Koordinat harus berada dalam rentang latitude/longitude WGS84.");
 
-        string timeZoneId = GeoTimeZone.TimeZoneLookup.GetTimeZone(latitude, longitude).Result;
-        try { _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId); }
+        string? fallback = TryGetUsableTimeZoneId(fallbackTimeZoneId, out string normalizedFallback)
+            ? normalizedFallback
+            : null;
+        try
+        {
+            return RequireUsableTimeZoneId(
+                GeoTimeZoneDataService.GetTimeZone(latitude, longitude).Result);
+        }
+        catch (Exception ex) when (fallback is not null && IsTimeZoneLookupUnavailable(ex))
+        {
+            return fallback;
+        }
+    }
+
+    /// <summary>Checks whether a stored time zone identifier can be used by this machine.</summary>
+    /// <param name="timeZoneId">IANA or Windows time zone identifier.</param>
+    /// <param name="normalized">The validated identifier when the method returns true.</param>
+    /// <returns>True when the identifier is non-empty and resolvable.</returns>
+    internal static bool TryGetUsableTimeZoneId(string? timeZoneId, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(timeZoneId)) return false;
+        string candidate = timeZoneId.Trim();
+        try
+        {
+            _ = TimeZoneInfo.FindSystemTimeZoneById(candidate);
+            normalized = candidate;
+            return true;
+        }
         catch (TimeZoneNotFoundException)
         {
-            if (TimeZoneInfo.TryConvertIanaIdToWindowsId(timeZoneId, out string? windowsId))
+            if (!TimeZoneInfo.TryConvertIanaIdToWindowsId(candidate, out string? windowsId)) return false;
+            try
+            {
                 _ = TimeZoneInfo.FindSystemTimeZoneById(windowsId);
-            else throw;
+                normalized = candidate;
+                return true;
+            }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                return false;
+            }
         }
-        return timeZoneId;
+        catch (InvalidTimeZoneException)
+        {
+            return false;
+        }
     }
+
+    private static string RequireUsableTimeZoneId(string timeZoneId) =>
+        TryGetUsableTimeZoneId(timeZoneId, out string normalized)
+            ? normalized
+            : throw new TimeZoneNotFoundException(
+                $"Zona waktu '{timeZoneId}' tidak dikenali oleh sistem ini.");
+
+    private static bool IsTimeZoneLookupUnavailable(Exception exception) =>
+        exception is InvalidOperationException or IOException or NotSupportedException or
+            TypeInitializationException or TimeZoneNotFoundException or InvalidTimeZoneException or
+            MissingManifestResourceException;
 }

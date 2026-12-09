@@ -49,7 +49,12 @@ detail secara terbuka.
    Manifest pembaruan wajib bertanda tangan; rilis tanpa signature tidak boleh
    dipasang otomatis.
 2. **File lokal yang dapat ditulis pengguna** — `%APPDATA%`, `%LOCALAPPDATA%`,
-   dan folder portable. Aplikasi berjalan tanpa elevasi (per-user).
+   dan folder portable. Aplikasi utama berjalan tanpa elevasi (per-user). Fitur gambar/cache lock screen
+   dapat memulai helper elevated per sesi setelah persetujuan pengguna. Helper hanya menerima SID/PID
+   tervalidasi dan subtree `SystemData` pengguna tersebut, menolak reparse point, dan tidak menjalankan
+   perintah bebas atau mengubah ownership. Named pipe dibatasi ACL untuk SID tersebut dan server berhenti
+   ketika parent keluar. `SeRestorePrivilege` hanya diaktifkan sebelum pembukaan handle dan status
+   sebelumnya dipulihkan setelah operasi. Tidak ada Scheduled Task/service. ACL tambahan dapat bertahan.
 3. **Installer** — instalasi hanya ke `%LOCALAPPDATA%\Programs\PrayerAutomation`;
    installer tidak meminta hak Administrator.
 4. **Jaringan** — hanya endpoint yang tercantum di `PRIVACY.md`; geocoding

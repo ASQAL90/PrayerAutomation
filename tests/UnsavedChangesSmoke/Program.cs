@@ -231,7 +231,7 @@ internal static class Program
         string saved = Json();
         Window.WindowState = WindowState.Maximized; StateEvent();
         Control<TextBox>("ReminderMessageBox").Text = "Invalid draft retained when minimized";
-        Control<TextBox>("ReminderMinutesBox").Text = "not a number";
+        Control<ComboBox>("ReminderMinutesBox").SelectedValue = "not a number";
         Choice = "Cancel"; Prompts = 0;
         bool restoredBeforePrompt = false;
         DuringPrompt = () => restoredBeforePrompt = Window.WindowState == WindowState.Maximized;
@@ -240,7 +240,7 @@ internal static class Program
         DuringPrompt = null;
         Check("minimize_prompt_after_restore_previous_maximized",Prompts == 1 && restoredBeforePrompt);
         Check("minimize_cancel_keeps_previous_state",Window.WindowState == WindowState.Maximized);
-        Check("minimize_cancel_preserves_invalid_entire_draft",Control<TextBox>("ReminderMessageBox").Text == "Invalid draft retained when minimized" && Control<TextBox>("ReminderMinutesBox").Text == "not a number");
+        Check("minimize_cancel_preserves_invalid_entire_draft",Control<TextBox>("ReminderMessageBox").Text == "Invalid draft retained when minimized" && Control<ComboBox>("ReminderMinutesBox").SelectedValue?.ToString() == "not a number");
         Check("minimize_dirty_check_never_validates_or_saves",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && Json() == saved);
     }
     /// <summary>Verifies the Batal (discard) path prompts once and keeps the draft on Cancel.</summary>
@@ -322,12 +322,19 @@ internal static class Program
         Invoke("SelectGregorianDate",new DateTime(2026,12,7));
         Check("calendar_tabs_years_dates_do_not_dirty_settings",!Dirty() && Confirm() && Prompts == 0);
         Check("raw_snapshot_covers_29_values",Draft().Length == 29);
-        foreach (string n in new[]{"LocationNameBox","LatitudeBox","LongitudeBox","CorrectionFajrBox","CorrectionSunriseBox","CorrectionDhuhaBox","CorrectionDhuhrBox","CorrectionAsrBox","CorrectionMaghribBox","CorrectionIshaBox","DhuhaAfterSunriseBox","HijriDateCorrectionBox","ReminderMinutesBox","ReminderMessageBox","LockScreenDurationBox"})
+        foreach (string n in new[]{"LocationNameBox","LatitudeBox","LongitudeBox","CorrectionFajrBox","CorrectionSunriseBox","CorrectionDhuhaBox","CorrectionDhuhrBox","CorrectionAsrBox","CorrectionMaghribBox","CorrectionIshaBox","DhuhaAfterSunriseBox","HijriDateCorrectionBox","ReminderMessageBox"})
         {
             TextBox box = Control<TextBox>(n); string old = box.Text;
             Quiet(()=>box.Text = old + " invalid raw draft "); bool dirty = Dirty();
             Quiet(()=>box.Text = old);
             Check("raw_text_dirty_and_revert_" + n,dirty && !Dirty());
+        }
+        foreach (string n in new[]{"ReminderMinutesBox","LockScreenDurationBox"})
+        {
+            ComboBox box = Control<ComboBox>(n); object? old = box.SelectedValue;
+            Quiet(()=>box.SelectedValue = "invalid raw draft"); bool dirty = Dirty();
+            Quiet(()=>box.SelectedValue = old);
+            Check("raw_selected_value_dirty_and_revert_" + n,dirty && !Dirty());
         }
         ComboBox zone = Control<ComboBox>("TimeZoneBox"); string oldZone = zone.Text;
         Quiet(()=>zone.Text = "invalid raw timezone "); bool zoneDirty = Dirty(); Quiet(()=>zone.Text = oldZone);
@@ -363,11 +370,11 @@ internal static class Program
             Control<TextBox>("LatitudeBox").Text = "-6.21";
             Control<TextBox>("LongitudeBox").Text = "106.81";
             Control<TextBox>("ReminderMessageBox").Text = "Entire draft must survive failure";
-            Control<TextBox>("ReminderMinutesBox").Text = invalid ? "not a number " : "17";
+            Control<ComboBox>("ReminderMinutesBox").SelectedValue = invalid ? "not a number " : "17";
             Control<TextBox>("CorrectionFajrBox").Text = "+3";
             Control<TextBox>("CorrectionIshaBox").Text = "-4";
             Control<TextBox>("HijriDateCorrectionBox").Text = "-1";
-            Control<TextBox>("LockScreenDurationBox").Text = "19";
+            Control<ComboBox>("LockScreenDurationBox").SelectedValue = "19";
             Control<TextBox>("DhuhaAfterSunriseBox").Text = "27";
             foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox"})
             {
