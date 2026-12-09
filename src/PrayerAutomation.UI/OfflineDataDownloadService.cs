@@ -261,7 +261,11 @@ internal sealed class OfflineDataDownloadService
                 cancellationToken.ThrowIfCancellationRequested();
                 string? destination = SafeCombine(staging, file.Name);
                 if (destination is null)
+                {
+                    CleanupDirectory(staging);
+                    CleanupDirectory(partial);
                     return new OfflineDataInstallResult(false, string.Empty, "Manifest memuat nama berkas yang tidak aman.");
+                }
 
                 progress.Report(new OfflineDownloadProgress(file.Name, downloaded, totalBytes,
                     $"Mengunduh {file.Name}…"));
@@ -270,16 +274,24 @@ internal sealed class OfflineDataDownloadService
                         manifest.DatasetVersion, cancellationToken)
                     .ConfigureAwait(false);
                 if (!string.Equals(hash, file.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    CleanupDirectory(staging);
+                    CleanupDirectory(partial);
                     return new OfflineDataInstallResult(false, string.Empty,
                         $"Integritas {file.Name} gagal diverifikasi. Data lama tetap dipakai.");
+                }
 
                 File.Move(temporary, destination, overwrite: true);
                 downloaded += Math.Max(0, file.Size);
             }
 
             if (manifest.DatasetVersion == 3 && !GeoTimeZoneDataService.TryInitializeFromDirectory(staging))
+            {
+                CleanupDirectory(staging);
+                CleanupDirectory(partial);
                 return new OfflineDataInstallResult(false, string.Empty,
                     "Arsip poligon GeoTimeZone tidak dapat divalidasi. Data lama tetap dipakai.");
+            }
 
             WriteInstalledMetadata(staging, manifest);
             ActivateStaging(staging);

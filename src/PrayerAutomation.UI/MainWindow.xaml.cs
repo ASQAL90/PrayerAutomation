@@ -92,7 +92,12 @@ public partial class MainWindow : Window
     // The year selectors are filled and moved by code as well; this keeps the
     // SelectionChanged handlers from rendering the same year twice.
     private bool _syncingYearSelectors;
-    private readonly OfflineDataDownloadService _offlineDataDownloadService = new(new HttpClient());
+    private readonly OfflineDataDownloadService _offlineDataDownloadService = new(new HttpClient
+    {
+        // The polygon archive is ~26 MB; the default 100-second timeout is too short
+        // for slow connections and would abort a valid download mid-file.
+        Timeout = TimeSpan.FromMinutes(30)
+    });
     private int _offlinePackVersion;
     private string _offlinePackSnapshot = string.Empty;
     private bool _offlinePackComplete;
@@ -2671,6 +2676,14 @@ public partial class MainWindow : Window
     /// <summary>Enables the pack controls only when a download is needed or an update exists.</summary>
     private void UpdateOfflineDataControls()
     {
+        // The startup manifest check can finish after a download starts. Keep the
+        // consent checkbox locked for the whole download regardless of that result.
+        if (_offlineDataDownloadCancellation is not null)
+        {
+            DownloadFullDataCheckBox.IsEnabled = false;
+            DownloadFullDataButton.IsEnabled = true;
+            return;
+        }
         bool canDownload = !_offlinePackComplete || _offlineDataUpdateAvailable;
         DownloadFullDataCheckBox.IsEnabled = canDownload;
         DownloadFullDataButton.IsEnabled = canDownload && DownloadFullDataCheckBox.IsChecked == true;
