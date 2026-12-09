@@ -38,7 +38,7 @@
     <ProjectReference Include="../GeoTimeZone/GeoTimeZone.csproj" />
     <PackageReference Include="TimeZoneConverter" Version="8.0.1" />
     <!-- Used only when CI explicitly enables CsWinRTEmbedded; local Linux builds do not run cswinrt. -->
-    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.2.0" />
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1.260716.1" />
   </ItemGroup>
 
   <ItemGroup>
