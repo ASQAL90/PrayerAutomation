@@ -2756,7 +2756,7 @@ public partial class MainWindow : Window
 
     private void DownloadFullDataCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        UpdateOfflineDataControls();
+        if (_offlineDataDownloadCancellation is null) UpdateOfflineDataControls();
         if (_loadingSettings || _offlineDataDownloadCancellation is not null) return;
         PersistFullOfflineDataChoice(DownloadFullDataCheckBox.IsChecked == true);
     }
@@ -2796,6 +2796,8 @@ public partial class MainWindow : Window
 
         var cancellation = new CancellationTokenSource();
         _offlineDataDownloadCancellation = cancellation;
+        DownloadFullDataCheckBox.IsEnabled = false;
+        DownloadFullDataButton.IsEnabled = true;
         DownloadFullDataButton.Content = "Batalkan unduhan";
         DownloadFullDataProgress.Visibility = Visibility.Visible;
         DownloadFullDataProgress.Value = 0;
