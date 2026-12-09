@@ -1,6 +1,6 @@
 # Riwayat perubahan
 
-## v2.9.0 (build lokal, belum dirilis)
+## v2.9.0
 - Data lokasi bawaan menyimpan zona waktu setiap kota. Memilih kota mengisi zona waktu tanpa paket tambahan; paket akurasi opsional menambah batas wilayah dan zona untuk koordinat arbitrer.
 - Pencarian lewat peta, koordinat manual, GPS, dan jaringan memakai zona dari batas wilayah, lalu zona penyedia atau kota terdekat. Zona lokasi sebelumnya tidak diwarisi.
 - Pilihan menit pengingat, lama tampil gambar, dan maksimal ulang dibatasi; nilai lama yang valid tetap tersedia. Pesan kesalahan numerik muncul di dekat kolom tanpa menggeser layout.

@@ -145,7 +145,7 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Checkbox dan tombol unduh paket akurasi lengkap berperilaku sesuai harapan setelah paket terpasang.
 - Uninstaller dengan pilihan **Hapus semua pengaturan dan data** menghapus `%LOCALAPPDATA%\AyoJamaah`, termasuk paket offline.
 - Lock screen: mode **Picture** mengembalikan gambar sebelumnya pada sesi terkunci yang sama tanpa unlock lalu lock. Mode **Spotlight** dan **Slideshow** mengembalikan pengaturan mode, tetapi tampilan aslinya baru terlihat setelah unlock lalu lock lagi atau Switch user. Status aplikasi dan dokumentasi diperbarui untuk menjelaskan perbedaan ini.
-- Sisa pekerjaan: build ulang dengan pesan status baru sudah dibuat (bagian berikutnya); F09/F10 masih perlu diuji cepat di PC.
+- Sisa pekerjaan: build rilis 2.9.0 dilanjutkan setelah pengguna mengonfirmasi seluruh uji PC pada 9 Desember 2026, termasuk F08, F09, F10, dan hapus data uninstaller.
 
 ### Build lokal dengan pesan status per mode — 9 Desember 2026
 
