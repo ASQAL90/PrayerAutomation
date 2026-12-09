@@ -2216,8 +2216,23 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Debounces the location search input before running it.</summary>
+    private bool _suppressNextLocationSearch;
+
+    /// <summary>Focuses the location field without reopening the suggestion popup.</summary>
+    private void FocusLocationNameWithoutSearch()
+    {
+        _suppressNextLocationSearch = true;
+        if (IsVisible && IsActive) LocationNameBox.Focus();
+        CloseLocationSuggestions();
+    }
+
     private void QueueLocationSearch()
     {
+        if (_suppressNextLocationSearch)
+        {
+            _suppressNextLocationSearch = false;
+            return;
+        }
         CloseLocationSuggestions();
         if (LocationNameBox.Text.Trim().Length >= 2)
             _locationSearchTimer.Start();
@@ -2356,7 +2371,7 @@ public partial class MainWindow : Window
         finally { _loadingSettings = false; }
         OfflineReverseGeocodeStatus.Text = $"Dipilih dari daftar lokasi: {suggestion.DisplayName}. Koordinat, mdpl, zona waktu, dan metode hitung mewakili permukiman, bukan alamat persis. Belum disimpan.";
         RefreshSettingsSchedulePreview();
-        if (IsVisible && IsActive) LocationNameBox.Focus();
+        FocusLocationNameWithoutSearch();
     }
 
     /// <summary>Opens the map picker beside the location name field and applies the chosen point as a draft.</summary>
@@ -2432,7 +2447,7 @@ public partial class MainWindow : Window
             OfflineReverseGeocodeStatus.Text = $"Titik dari peta: {previewName}. Nama menjadi perkiraan; koordinat dan zona waktu berasal dari titik. Belum disimpan.";
         }
         RefreshSettingsSchedulePreview();
-        if (IsVisible && IsActive) LocationNameBox.Focus();
+        FocusLocationNameWithoutSearch();
     }
 
     /// <summary>Closes and clears the location suggestion popup.</summary>
