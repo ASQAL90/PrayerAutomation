@@ -139,6 +139,24 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Build sempat gagal sekali pada publish x64 karena `ThreadStateException: Unable to set thread priority` di proot; percobaan kedua berhasil tanpa perubahan kode.
 - Yang masih harus dibuktikan di PC: klik nyata checkbox/tombol (terkunci setelah paket lengkap, aktif hanya bila manifest menawarkan versi/snapshot lebih baru), hapus berkas cache lalu buka ulang, apply/restore lock screen pada profil Picture bersih, opsi hapus data uninstaller benar-benar menghapus `%LOCALAPPDATA%\AyoJamaah`, serta install/upgrade/uninstall dan mixed-DPI.
 
+### Hasil uji PC pengguna — 9 Desember 2026
+
+- Build yang diuji: installer `AyoJamaah.Setup-2.9.0.exe` SHA256 `81864662f2663f254659f1a7ece92992ca9f2472e51ae2271b4608f40b1ed9ed`. Hasil ini laporan pengguna di PC, bukan eksekusi otomatis di Termux.
+- Checkbox dan tombol unduh paket akurasi lengkap berperilaku sesuai harapan setelah paket terpasang.
+- Uninstaller dengan pilihan **Hapus semua pengaturan dan data** menghapus `%LOCALAPPDATA%\AyoJamaah`, termasuk paket offline.
+- Lock screen: mode **Picture** mengembalikan gambar sebelumnya pada sesi terkunci yang sama tanpa unlock lalu lock. Mode **Spotlight** dan **Slideshow** mengembalikan pengaturan mode, tetapi tampilan aslinya baru terlihat setelah unlock lalu lock lagi atau Switch user. Status aplikasi dan dokumentasi diperbarui untuk menjelaskan perbedaan ini.
+- Sisa pekerjaan: build ulang dengan pesan status baru sudah dibuat (bagian berikutnya); F09/F10 masih perlu diuji cepat di PC.
+
+### Build lokal dengan pesan status per mode — 9 Desember 2026
+
+- Perubahan source: status pemulihan memakai pesan berbeda untuk Picture, Spotlight, dan Slideshow. `LockScreenBackgroundMode` dipindah ke file sendiri. Tombol **Kembalikan gambar semula** mempertahankan pesan yang dipublikasikan scheduler dan menampilkan "Tidak ada gambar sholat sementara yang perlu dikembalikan." bila tidak ada transaksi.
+- Verifikasi lokal: `git diff --check` bersih; `AdditionalReminderSmoke` PASS termasuk assertion pesan per mode dan larangan istilah "basi"/"cache"; `LockScreenPolicySmoke` PASS; lock-screen harness **5 PASS** (Spotlight tanpa gambar asli, salinan repaint, fallback Picture hilang, capture/restore Picture, recheck setter); build WPF x64 `0 Warning(s)`/`0 Error(s)`.
+- Publish self-contained x64/x86; enrichment **495.068** baris `timezoneUpdated`, `timezoneFailed=0`; prune x64 **152,58 MiB** dan x86 **144,84 MiB**; receipt PASS (x64 241 file, x86 240 file, 12 shared); installer `--check-only` PASS versi 2.9.0; kedua ZIP lolos `unzip -t`.
+- Pemeriksaan string DLL x64 dan x86: ketiga pesan baru ditemukan; pesan lama "Lock screen kembali seperti semula" tidak ada.
+- Artefak di `/storage/emulated/0/Develop/AyoJamaah-build-2.9.0-status/`: installer **76.988.103 byte**, SHA256 `354317665a7b28715a2753a36fa2c4ce315983a2114647523c6c429298ff0bd6`; ZIP x64 **71.058.703 byte**, SHA256 `ef2fd8b08d040192bf6dcf8f44f836fc1b88f517a8a9ec4c46fb6250950401f2`; ZIP x86 **67.347.169 byte**, SHA256 `8fd1ea6a14201a321d59d07da5f063325f3e9db6cab749a3518b1eda0593403b`.
+- Hash `AyoJamaah.dll`: x64 `79bdb4c54f9f599cb82c78ff6f461c147c63a556cbd80d4dc7b281ae7f8e731f`, x86 `7ef0d5b91071922866a34213eedc2fe515eb39662668ade17a2ffb38e4993288`. PE `AyoJamaah.exe`/`prayer_core.dll` terverifikasi x64 (`0x8664`) dan x86 (`0x14c`); assembly `2.9.0.0`.
+- Belum diuji di sini: tampilan dan klik nyata, perilaku lock screen setelah restore, mixed-DPI, serta install/upgrade/uninstall. F08 (cache rusak), F09 (Picture), F10 (Spotlight/Slideshow), dan hapus data uninstaller perlu dijalankan pada build ini di PC.
+
 ### Build lokal 2.8.4 — 7 Desember 2026
 
 - Basis tetap branch `feat/lockscreen-cache-reliability`; versi dinaikkan dari 2.8.1 ke 2.8.4. Worktree eksperimen `TrySet`/`SetImageStream` tidak digabung.

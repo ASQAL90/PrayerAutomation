@@ -25,6 +25,17 @@ dan fitur tetap aktif sampai percobaan apply berikutnya. Prompt UAC tetap terjad
 persetujuan disimpan bila helper belum pernah disetujui. Perilaku ini masih harus diuji pada Windows nyata;
 keberhasilan `ping` bukan bukti visual LockApp.
 
+## Hasil uji PC 9 Desember 2026: pemulihan per mode
+
+Uji pada PC dengan build 2.9.0 menunjukkan dua hasil yang berbeda.
+
+- **Picture:** gambar lock screen sebelumnya kembali pada sesi terkunci yang sama. Pengguna tidak perlu unlock lalu lock ulang.
+- **Spotlight dan Slideshow:** pengaturan mode sudah kembali dan jurnal ditutup, tetapi layar yang sedang terkunci masih menampilkan gambar sholat. Tampilan asal baru terlihat setelah pengguna unlock lalu lock lagi, atau memakai Switch user di layar masuk.
+
+Penyebabnya: Picture diganti lewat pengatur gambar Windows, sehingga layar terkunci memuat gambar baru saat itu juga. Spotlight dan Slideshow hanya diatur lewat nilai mode di pengaturan Windows. Windows membaca nilai itu ketika layar kunci dibuka, bukan saat nilainya berubah. Tidak ada API resmi untuk memaksa layar terkunci yang sedang aktif memuat ulang mode Spotlight atau Slideshow.
+
+Aplikasi tidak akan restart LockApp, menghapus gambar aktif, atau mengunci layar ulang secara otomatis untuk memaksa tampilan berubah. Tindakan itu berisiko dan tidak didukung. Status aplikasi sekarang membedakan kedua hasil ini agar pengguna tahu kapan perlu mengunci layar sekali lagi.
+
 ## Kandidat invalidasi dengan nama file baru pada 2.9.0
 
 Dokumentasi `UserProfilePersonalizationSettings.TrySetLockScreenImageAsync` menyebut bahwa penggantian
@@ -34,10 +45,10 @@ sebelum setter dan identitas baru setelahnya, sehingga kegagalan tetap dapat dip
 untuk LockApp yang sudah aktif, bukan jaminan repaint. Pengujian harus tetap pada permukaan terkunci yang
 sama sampai deadline; `Restored` dan hash yang cocok bukan bukti piksel.
 
-**Hasil uji PC 2.9.0:** setter dengan nama file baru selesai tanpa error dan jurnal mencatat identitas baru,
-tetapi pengguna masih melihat gambar sholat pada sesi terkunci yang sama. Kandidat ini tidak menghasilkan
-repaint; jangan menambah setter lain tanpa bukti piksel. Unlock→lock tetap satu-satunya jalur yang terbukti
-di mesin uji.
+**Hasil uji PC 2.9.0 (sebelum perbaikan prefiks):** setter dengan nama file baru selesai tanpa error dan
+jurnal mencatat identitas baru, tetapi pengguna masih melihat gambar sholat pada sesi terkunci yang sama.
+Setelah prefiks salinan diperbaiki, mode Picture kembali seperti dijelaskan pada bagian hasil uji
+9 Desember 2026. Untuk Spotlight dan Slideshow, unlock lalu lock tetap diperlukan.
 
 Pembuatan embedded projection CsWinRT untuk mengecilkan payload tidak dapat dilakukan di proot Linux karena
 `cswinrt.exe` adalah executable Windows (`Exec format error`). Konfigurasi embedded harus dibangun dan diuji
