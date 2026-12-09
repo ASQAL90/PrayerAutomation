@@ -73,6 +73,10 @@ jobs:
             }
             $geo = Get-Item (Join-Path $root 'GeoTimeZone.dll')
             if ($geo.Length -gt 1048576) { throw "GeoTimeZone.dll masih membawa data: $($geo.Length) byte" }
+            $deps = Get-Content (Join-Path $root 'AyoJamaah.deps.json') -Raw
+            foreach ($name in @('Microsoft.Windows.SDK.NET', 'WinRT.Runtime')) {
+              if ($deps -match [regex]::Escape($name)) { throw "$name masih ada di AyoJamaah.deps.json $root" }
+            }
             $ui = Get-Item (Join-Path $root 'AyoJamaah.dll')
             $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
             "$arch ui=$($ui.Length) geo=$($geo.Length) total=$total"
