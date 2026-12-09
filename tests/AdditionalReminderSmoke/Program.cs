@@ -184,11 +184,17 @@ Assert(offlineSource.Contains("installed.json", StringComparison.Ordinal) &&
        offlineSource.Contains("WriteInstalledMetadata(staging, manifest)", StringComparison.Ordinal) &&
        !offlineSource.Contains("tersedia dari cache", StringComparison.Ordinal),
     "Metadata snapshot ditulis saat unduh dan status lama dihapus.");
+Assert(offlineSource.Contains("InstallDirectory", StringComparison.Ordinal) &&
+       offlineSource.Contains("MigrateLegacyV3Cache", StringComparison.Ordinal) &&
+       offlineSource.Contains("IsUpdateAvailableAsync", StringComparison.Ordinal),
+    "Paket baru memakai folder netral dan membandingkan versi manifest.");
 string mainSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml.cs"));
 Assert(mainSource.Contains("PersistFullOfflineDataChoice", StringComparison.Ordinal) &&
        mainSource.Contains("InstalledStatus(snapshot)", StringComparison.Ordinal) &&
+       mainSource.Contains("UpdateOfflineDataControls", StringComparison.Ordinal) &&
+       mainSource.Contains("_offlineDataUpdateAvailable", StringComparison.Ordinal) &&
        mainSource.Contains("DzikirDoaLink_RequestNavigate", StringComparison.Ordinal),
-    "Checkbox, status snapshot, dan tautan kredit tersambung di jendela utama.");
+    "Checkbox, status snapshot, gating versi, dan tautan kredit tersambung di jendela utama.");
 Assert(mainSource.Contains("_savedFormBaseline[FullOfflineDataDraftIndex] = enabled", StringComparison.Ordinal),
     "Centang paket data hanya memperbarui baseline checkbox, bukan seluruh form.");
 Assert(mainSource.Contains("RestoreLastTabs()", StringComparison.Ordinal) &&
