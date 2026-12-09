@@ -69,6 +69,9 @@ internal sealed class OfflineDataDownloadService
     /// <summary>Permanent cache directory for the verified data pack.</summary>
     internal static string CacheDirectory => GeoTimeZoneDataService.DataDirectory;
 
+    /// <summary>Version-neutral directory that receives a new download.</summary>
+    private static string InstallDirectory => GeoTimeZoneDataService.InstallDirectory;
+
     /// <summary>Loads an already verified cache without network access.</summary>
     /// <returns>True when the cache exists and is usable.</returns>
     internal bool TryLoadCached() => TryLoadCached(out _, out _);
@@ -86,6 +89,7 @@ internal sealed class OfflineDataDownloadService
     {
         snapshot = string.Empty;
         hasPolygon = false;
+        MigrateLegacyV3Cache();
         if (!IsCacheComplete(CacheDirectory)) return false;
         try
         {
@@ -117,12 +121,12 @@ internal sealed class OfflineDataDownloadService
         }
     }
 
-    /// <summary>Returns a user-facing status that includes the installed snapshot date when available.</summary>
+    /// <summary>Returns a user-facing status for a complete pack, including the snapshot date.</summary>
     /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
     /// <returns>Short Indonesian status text.</returns>
     internal static string InstalledStatus(string snapshot) => string.IsNullOrWhiteSpace(snapshot)
-        ? "Paket akurasi global terpasang dan siap dipakai tanpa internet."
-        : $"Paket akurasi global ({AppDateTimeFormat.Date(snapshot)}) terpasang dan siap dipakai tanpa internet.";
+        ? "Paket akurasi lengkap terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet."
+        : $"Paket akurasi lengkap ({AppDateTimeFormat.Date(snapshot)}) terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet.";
 
     /// <summary>Returns a status for a location-only cache without the polygon archive.</summary>
     /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
@@ -152,6 +156,26 @@ internal sealed class OfflineDataDownloadService
             : string.Empty;
     }
 
+    /// <summary>Returns the installed dataset version, or zero for a legacy/unknown cache.</summary>
+    internal int GetInstalledDatasetVersion() => ReadInstalledDatasetVersion(CacheDirectory);
+
+    /// <summary>Checks whether the GitHub manifest offers a newer pack than the installed one.</summary>
+    /// <param name="installedSnapshot">Installed snapshot date, or empty for no cache.</param>
+    /// <param name="installedVersion">Installed dataset version, or zero for no cache.</param>
+    /// <param name="hasPolygon">Whether the installed pack already includes polygon data.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when a download should be offered.</returns>
+    internal async Task<bool> IsUpdateAvailableAsync(
+        string installedSnapshot, int installedVersion, bool hasPolygon, CancellationToken cancellationToken)
+    {
+        if (installedVersion == 0 || !hasPolygon) return true;
+        byte[] manifestBytes = await _httpClient.GetByteArrayAsync(ManifestUrl, cancellationToken).ConfigureAwait(false);
+        OfflineDataManifest? manifest = ParseManifest(manifestBytes);
+        if (manifest is null) return false;
+        if (manifest.DatasetVersion > installedVersion) return true;
+        return string.Compare(manifest.Snapshot, installedSnapshot, StringComparison.Ordinal) > 0;
+    }
+
     /// <summary>Reads the installed dataset version, or zero for a legacy/unknown cache.</summary>
     private static int ReadInstalledDatasetVersion(string directory)
     {
@@ -167,6 +191,28 @@ internal sealed class OfflineDataDownloadService
         catch (JsonException)
         {
             return 0;
+        }
+    }
+
+    /// <summary>Moves a v3 pack written by an earlier 2.9 build out of the legacy v2 folder.</summary>
+    private static void MigrateLegacyV3Cache()
+    {
+        if (GeoTimeZoneDataService.IsUsingTestDirectory) return;
+        if (Directory.Exists(InstallDirectory)) return;
+        string legacy = GeoTimeZoneDataService.DataDirectory;
+        if (string.Equals(legacy, InstallDirectory, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Directory.Exists(legacy) || ReadInstalledDatasetVersion(legacy) != 3) return;
+        try
+        {
+            Directory.Move(legacy, InstallDirectory);
+        }
+        catch (IOException)
+        {
+            // Keep using the legacy folder; the version check still reads its metadata.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Keep using the legacy folder; the version check still reads its metadata.
         }
     }
 
@@ -194,8 +240,8 @@ internal sealed class OfflineDataDownloadService
         CancellationToken cancellationToken)
     {
         progress.Report(new OfflineDownloadProgress(string.Empty, 0, 0, "Membaca manifest data…"));
-        string staging = CacheDirectory + ".stage";
-        string partial = CacheDirectory + ".partial";
+        string staging = InstallDirectory + ".stage";
+        string partial = InstallDirectory + ".partial";
         try
         {
             byte[] manifestBytes = await _httpClient.GetByteArrayAsync(ManifestUrl, cancellationToken).ConfigureAwait(false);
@@ -238,8 +284,8 @@ internal sealed class OfflineDataDownloadService
             WriteInstalledMetadata(staging, manifest);
             ActivateStaging(staging);
             CleanupDirectory(partial);
-            OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(CacheDirectory));
-            return new OfflineDataInstallResult(true, CacheDirectory, InstalledStatus(manifest.Snapshot));
+            OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(InstallDirectory));
+            return new OfflineDataInstallResult(true, InstallDirectory, InstalledStatus(manifest.Snapshot));
         }
         catch (OperationCanceledException)
         {
@@ -332,22 +378,41 @@ internal sealed class OfflineDataDownloadService
     /// <summary>Replaces the installed cache atomically when possible.</summary>
     private static void ActivateStaging(string staging)
     {
-        string backup = CacheDirectory + ".old";
+        string target = InstallDirectory;
+        string backup = target + ".old";
         CleanupDirectory(backup);
-        if (Directory.Exists(CacheDirectory))
+        if (Directory.Exists(target))
         {
             try
             {
-                Directory.Move(CacheDirectory, backup);
+                Directory.Move(target, backup);
             }
             catch (IOException)
             {
                 // The previous cache may be locked by another process; overwrite in place.
-                CleanupDirectory(CacheDirectory);
+                CleanupDirectory(target);
             }
         }
-        Directory.Move(staging, CacheDirectory);
+        Directory.Move(staging, target);
         CleanupDirectory(backup);
+        CleanupLegacyCache(target);
+    }
+
+    /// <summary>Removes a pre-2.9 cache once the neutral install directory is active.</summary>
+    private static void CleanupLegacyCache(string activeDirectory)
+    {
+        if (GeoTimeZoneDataService.IsUsingTestDirectory) return;
+        try
+        {
+            string root = Path.GetDirectoryName(activeDirectory) ?? string.Empty;
+            string legacy = Path.Combine(root, "v2");
+            if (!string.Equals(legacy, activeDirectory, StringComparison.OrdinalIgnoreCase))
+                CleanupDirectory(legacy);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Leaving the old directory is harmless; the neutral directory is preferred.
+        }
     }
 
     private static bool IsCacheComplete(string directory)
