@@ -24,6 +24,7 @@
 - Unduhan baru disimpan di folder netral `offline-data\pack`, dan `installed.json` mencatat `dataset_version` dari manifest. Cache v3 lama yang masih berada di `offline-data\v2` dimigrasikan otomatis saat aplikasi mulai.
 - Setelah paket akurasi lengkap terpasang, checkbox dan tombol unduh dinonaktifkan. Keduanya aktif lagi hanya bila manifest GitHub menawarkan versi dataset atau snapshot yang lebih baru.
 - Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu; label lama yang hanya menyebut “paket akurasi global (tanggal)” tidak dipakai lagi.
+- Unduhan memakai batas waktu 30 menit untuk arsip poligon 26 MB. Checkbox izin tetap terkunci selama unduhan meskipun pemeriksaan manifest startup selesai belakangan; folder sementara dibersihkan saat verifikasi integritas atau validasi poligon gagal.
 - Payload default kini memakai GeoTimeZone 7 code-only dari source pin yang sama. Arsip poligon resmi dipindahkan ke paket akurasi `data-v3` dan dimuat setelah verifikasi ukuran/SHA-256; kota utama tetap offline melalui `timezone_id`. Proyeksi WinRT embedded diparkir untuk rilis ini; payload tetap memakai proyeksi SDK.
 
 ## v2.8.4 (build lokal, belum dirilis)
