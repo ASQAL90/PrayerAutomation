@@ -54,7 +54,6 @@ internal sealed record OfflineDataInstallResult(bool Installed, string Directory
 internal sealed class OfflineDataDownloadService
 {
     private const int ExpectedSchema = 1;
-    private const int ExpectedDatasetVersion = 2;
     private const string InstalledMetadataFileName = "installed.json";
     private readonly HttpClient _httpClient;
 
@@ -65,27 +64,52 @@ internal sealed class OfflineDataDownloadService
 
     /// <summary>Public raw URL of the data-pack manifest in this repository.</summary>
     internal const string ManifestUrl =
-        "https://raw.githubusercontent.com/ASQAL90/PrayerAutomation/master/data/offline-data-manifest.json";
+        "https://github.com/ASQAL90/PrayerAutomation/releases/download/data-v3/offline-data-manifest-v3.json";
 
     /// <summary>Permanent cache directory for the verified data pack.</summary>
-    internal static string CacheDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AyoJamaah", "offline-data", "v2");
+    internal static string CacheDirectory => GeoTimeZoneDataService.DataDirectory;
+
+    /// <summary>Version-neutral directory that receives a new download.</summary>
+    private static string InstallDirectory => GeoTimeZoneDataService.InstallDirectory;
 
     /// <summary>Loads an already verified cache without network access.</summary>
     /// <returns>True when the cache exists and is usable.</returns>
-    internal bool TryLoadCached() => TryLoadCached(out _);
+    internal bool TryLoadCached() => TryLoadCached(out _, out _);
 
     /// <summary>Loads an already verified cache and reports its installed snapshot.</summary>
     /// <param name="snapshot">Snapshot date from the installed metadata, or an empty string for a legacy cache.</param>
     /// <returns>True when the cache exists and is usable.</returns>
-    internal bool TryLoadCached(out string snapshot)
+    internal bool TryLoadCached(out string snapshot) => TryLoadCached(out snapshot, out _);
+
+    /// <summary>Loads a cache and reports whether its polygon archive is active.</summary>
+    /// <param name="snapshot">Installed snapshot date, or empty for a legacy cache.</param>
+    /// <param name="hasPolygon">True when the optional polygon archive is initialized.</param>
+    /// <returns>True when the location cache exists and is usable.</returns>
+    internal bool TryLoadCached(out string snapshot, out bool hasPolygon)
     {
         snapshot = string.Empty;
+        hasPolygon = false;
+        MigrateLegacyV3Cache();
         if (!IsCacheComplete(CacheDirectory)) return false;
         try
         {
             OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(CacheDirectory));
+            int datasetVersion = ReadInstalledDatasetVersion(CacheDirectory);
+            string polygonPath = Path.Combine(CacheDirectory, GeoTimeZoneDataService.DataFileName);
+            if (datasetVersion == 3 && !File.Exists(polygonPath))
+            {
+                OfflineReverseGeocoder.ClearDownloaded();
+                snapshot = string.Empty;
+                return false;
+            }
+            if (File.Exists(polygonPath) && !GeoTimeZoneDataService.TryInitializeFromDirectory(CacheDirectory) &&
+                datasetVersion == 3)
+            {
+                OfflineReverseGeocoder.ClearDownloaded();
+                snapshot = string.Empty;
+                return false;
+            }
+            hasPolygon = File.Exists(polygonPath) && GeoTimeZoneDataService.IsInitialized;
             snapshot = ReadInstalledSnapshot(CacheDirectory);
             return true;
         }
@@ -97,12 +121,20 @@ internal sealed class OfflineDataDownloadService
         }
     }
 
-    /// <summary>Returns a user-facing status that includes the installed snapshot date when available.</summary>
-    /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
-    /// <returns>Short Indonesian status text.</returns>
-    internal static string InstalledStatus(string snapshot) => string.IsNullOrWhiteSpace(snapshot)
-        ? "Paket data lengkap terpasang dan siap dipakai tanpa internet."
-        : $"Paket data lengkap ({AppDateTimeFormat.Date(snapshot)}) terpasang dan siap dipakai tanpa internet.";
+    /// <summary>Returns true when the cache directory has entries but the pack could not be loaded.</summary>
+    /// <returns>True when a damaged or partial cache remains on disk.</returns>
+    internal static bool HasIncompleteCache()
+    {
+        try
+        {
+            return Directory.Exists(CacheDirectory) &&
+                   Directory.EnumerateFileSystemEntries(CacheDirectory).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Reads the snapshot date from verified-cache metadata.</summary>
     private static string ReadInstalledSnapshot(string directory)
@@ -119,10 +151,70 @@ internal sealed class OfflineDataDownloadService
             return string.Empty;
         }
         return metadata is not null && metadata.Schema == ExpectedSchema &&
-               metadata.DatasetVersion == ExpectedDatasetVersion &&
+               metadata.DatasetVersion is 2 or 3 &&
                !string.IsNullOrWhiteSpace(metadata.Snapshot)
             ? metadata.Snapshot
             : string.Empty;
+    }
+
+    /// <summary>Returns the installed dataset version, or zero for a legacy/unknown cache.</summary>
+    internal int GetInstalledDatasetVersion() => ReadInstalledDatasetVersion(CacheDirectory);
+
+    /// <summary>Checks whether the GitHub manifest offers a newer pack than the installed one.</summary>
+    /// <param name="installedSnapshot">Installed snapshot date, or empty for no cache.</param>
+    /// <param name="installedVersion">Installed dataset version, or zero for no cache.</param>
+    /// <param name="hasPolygon">Whether the installed pack already includes polygon data.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when a download should be offered.</returns>
+    internal async Task<bool> IsUpdateAvailableAsync(
+        string installedSnapshot, int installedVersion, bool hasPolygon, CancellationToken cancellationToken)
+    {
+        if (installedVersion == 0 || !hasPolygon) return true;
+        byte[] manifestBytes = await _httpClient.GetByteArrayAsync(ManifestUrl, cancellationToken).ConfigureAwait(false);
+        OfflineDataManifest? manifest = ParseManifest(manifestBytes);
+        if (manifest is null) return false;
+        if (manifest.DatasetVersion > installedVersion) return true;
+        return string.Compare(manifest.Snapshot, installedSnapshot, StringComparison.Ordinal) > 0;
+    }
+
+    /// <summary>Reads the installed dataset version, or zero for a legacy/unknown cache.</summary>
+    private static int ReadInstalledDatasetVersion(string directory)
+    {
+        string path = Path.Combine(directory, InstalledMetadataFileName);
+        if (!File.Exists(path)) return 0;
+        try
+        {
+            OfflineDataInstallMetadata? metadata = JsonSerializer.Deserialize<OfflineDataInstallMetadata>(File.ReadAllText(path));
+            return metadata is not null && metadata.Schema == ExpectedSchema && metadata.DatasetVersion is 2 or 3
+                ? metadata.DatasetVersion
+                : 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Moves a v3 pack written by an earlier 2.9 build out of the legacy v2 folder.</summary>
+    private static void MigrateLegacyV3Cache()
+    {
+        if (GeoTimeZoneDataService.IsUsingTestDirectory) return;
+        if (Directory.Exists(InstallDirectory)) return;
+        string legacy = GeoTimeZoneDataService.DataDirectory;
+        if (string.Equals(legacy, InstallDirectory, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Directory.Exists(legacy) || ReadInstalledDatasetVersion(legacy) != 3) return;
+        try
+        {
+            Directory.Move(legacy, InstallDirectory);
+        }
+        catch (IOException)
+        {
+            // Keep using the legacy folder; the version check still reads its metadata.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Keep using the legacy folder; the version check still reads its metadata.
+        }
     }
 
     /// <summary>Writes verified-cache metadata into the staging directory before activation.</summary>
@@ -131,7 +223,7 @@ internal sealed class OfflineDataDownloadService
         var metadata = new OfflineDataInstallMetadata
         {
             Schema = ExpectedSchema,
-            DatasetVersion = ExpectedDatasetVersion,
+            DatasetVersion = manifest.DatasetVersion,
             Snapshot = manifest.Snapshot
         };
         string path = Path.Combine(directory, InstalledMetadataFileName);
@@ -149,8 +241,8 @@ internal sealed class OfflineDataDownloadService
         CancellationToken cancellationToken)
     {
         progress.Report(new OfflineDownloadProgress(string.Empty, 0, 0, "Membaca manifest data…"));
-        string staging = CacheDirectory + ".stage";
-        string partial = CacheDirectory + ".partial";
+        string staging = InstallDirectory + ".stage";
+        string partial = InstallDirectory + ".partial";
         try
         {
             byte[] manifestBytes = await _httpClient.GetByteArrayAsync(ManifestUrl, cancellationToken).ConfigureAwait(false);
@@ -170,26 +262,43 @@ internal sealed class OfflineDataDownloadService
                 cancellationToken.ThrowIfCancellationRequested();
                 string? destination = SafeCombine(staging, file.Name);
                 if (destination is null)
+                {
+                    CleanupDirectory(staging);
+                    CleanupDirectory(partial);
                     return new OfflineDataInstallResult(false, string.Empty, "Manifest memuat nama berkas yang tidak aman.");
+                }
 
                 progress.Report(new OfflineDownloadProgress(file.Name, downloaded, totalBytes,
                     $"Mengunduh {file.Name}…"));
                 string temporary = Path.Combine(partial, Path.GetFileName(file.Name));
-                string hash = await DownloadFileAsync(file, temporary, progress, downloaded, totalBytes, cancellationToken)
+                string hash = await DownloadFileAsync(file, temporary, progress, downloaded, totalBytes,
+                        manifest.DatasetVersion, cancellationToken)
                     .ConfigureAwait(false);
                 if (!string.Equals(hash, file.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    CleanupDirectory(staging);
+                    CleanupDirectory(partial);
                     return new OfflineDataInstallResult(false, string.Empty,
                         $"Integritas {file.Name} gagal diverifikasi. Data lama tetap dipakai.");
+                }
 
                 File.Move(temporary, destination, overwrite: true);
                 downloaded += Math.Max(0, file.Size);
             }
 
+            if (manifest.DatasetVersion == 3 && !GeoTimeZoneDataService.TryInitializeFromDirectory(staging))
+            {
+                CleanupDirectory(staging);
+                CleanupDirectory(partial);
+                return new OfflineDataInstallResult(false, string.Empty,
+                    "Arsip poligon GeoTimeZone tidak dapat divalidasi. Data lama tetap dipakai.");
+            }
+
             WriteInstalledMetadata(staging, manifest);
             ActivateStaging(staging);
             CleanupDirectory(partial);
-            OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(CacheDirectory));
-            return new OfflineDataInstallResult(true, CacheDirectory, InstalledStatus(manifest.Snapshot));
+            OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(InstallDirectory));
+            return new OfflineDataInstallResult(true, InstallDirectory, OfflinePackStatus.Installed(manifest.DatasetVersion));
         }
         catch (OperationCanceledException)
         {
@@ -223,10 +332,13 @@ internal sealed class OfflineDataDownloadService
         {
             OfflineDataManifest? manifest = JsonSerializer.Deserialize<OfflineDataManifest>(bytes);
             if (manifest is null || manifest.Schema != ExpectedSchema ||
-                manifest.DatasetVersion != ExpectedDatasetVersion || manifest.Files.Count == 0)
+                manifest.DatasetVersion is not (2 or 3) || manifest.Files.Count == 0)
                 return null;
             if (manifest.Files.Any(file => SafeRelativeName(file.Name) is null ||
                     file.Size <= 0 || !UpdateManifest.IsSha256(file.Sha256)))
+                return null;
+            if (manifest.DatasetVersion == 3 && !manifest.Files.Any(file =>
+                    file.Name == GeoTimeZoneDataService.DataFileName))
                 return null;
             return manifest;
         }
@@ -243,10 +355,11 @@ internal sealed class OfflineDataDownloadService
         IProgress<OfflineDownloadProgress> progress,
         long completedBytes,
         long totalBytes,
+        int datasetVersion,
         CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await _httpClient.GetAsync(
-            OfflineDataUrl(file.Name), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            OfflineDataUrl(file.Name, datasetVersion), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await using Stream source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var destination = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None,
@@ -272,33 +385,53 @@ internal sealed class OfflineDataDownloadService
     }
 
     /// <summary>Builds the release URL for one data file.</summary>
-    private static string OfflineDataUrl(string name) =>
-        $"https://github.com/ASQAL90/PrayerAutomation/releases/download/data-v2/{name}";
+    private static string OfflineDataUrl(string name, int datasetVersion) =>
+        $"https://github.com/ASQAL90/PrayerAutomation/releases/download/data-v{datasetVersion}/{name}";
 
     /// <summary>Replaces the installed cache atomically when possible.</summary>
     private static void ActivateStaging(string staging)
     {
-        string backup = CacheDirectory + ".old";
+        string target = InstallDirectory;
+        string backup = target + ".old";
         CleanupDirectory(backup);
-        if (Directory.Exists(CacheDirectory))
+        if (Directory.Exists(target))
         {
             try
             {
-                Directory.Move(CacheDirectory, backup);
+                Directory.Move(target, backup);
             }
             catch (IOException)
             {
                 // The previous cache may be locked by another process; overwrite in place.
-                CleanupDirectory(CacheDirectory);
+                CleanupDirectory(target);
             }
         }
-        Directory.Move(staging, CacheDirectory);
+        Directory.Move(staging, target);
         CleanupDirectory(backup);
+        CleanupLegacyCache(target);
+    }
+
+    /// <summary>Removes a pre-2.9 cache once the neutral install directory is active.</summary>
+    private static void CleanupLegacyCache(string activeDirectory)
+    {
+        if (GeoTimeZoneDataService.IsUsingTestDirectory) return;
+        try
+        {
+            string root = Path.GetDirectoryName(activeDirectory) ?? string.Empty;
+            string legacy = Path.Combine(root, "v2");
+            if (!string.Equals(legacy, activeDirectory, StringComparison.OrdinalIgnoreCase))
+                CleanupDirectory(legacy);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Leaving the old directory is harmless; the neutral directory is preferred.
+        }
     }
 
     private static bool IsCacheComplete(string directory)
     {
-        // Both the current dataset and the downloaded global layer must be present.
+        // Location layers are required for every supported pack. The polygon archive
+        // is checked separately because v2 packs do not contain it.
         return File.Exists(Path.Combine(directory, "global.tsv.gz")) &&
                File.Exists(Path.Combine(directory, "indonesia.tsv.gz")) &&
                File.Exists(Path.Combine(directory, "indonesia.boundary.bin"));

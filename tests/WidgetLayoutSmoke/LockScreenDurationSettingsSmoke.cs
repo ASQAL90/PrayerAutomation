@@ -16,11 +16,12 @@ internal static class LockScreenDurationSettingsSmoke
     {
         using var fixture = new WidgetSettingsInteractionSmoke.Fixture(application,
             isolateSave: true, initiallyHasWidget: false, savedWidgetEnabled: false);
-        TextBox? editor = fixture.MainWindow.GetType().GetField("LockScreenDurationBox",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)?.GetValue(fixture.MainWindow) as TextBox;
+        ComboBox? editor = fixture.MainWindow.GetType().GetField("LockScreenDurationBox",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)?.GetValue(fixture.MainWindow) as ComboBox;
         Require(editor is not null,
             "Settings must expose a separate image-hold duration field, not reuse the minutes-before-prayer reminder field.");
-        Require(editor!.Text == "15", "New profiles must keep the fifteen-minute default.");
+        Require(editor!.SelectedValue?.ToString() == "15" && !editor.IsEditable,
+            "New profiles must keep the fifteen-minute default and use a constrained selector.");
         editor.BringIntoView();
         Pump();
         Require(editor.IsVisible && editor.ActualHeight >= 28,
@@ -28,7 +29,7 @@ internal static class LockScreenDurationSettingsSmoke
         int checks = 3;
         foreach (string invalid in new[] { "", "0", "-1", "121", "1.5", "abc" })
         {
-            editor.Text = invalid;
+            editor.SelectedValue = invalid;
             fixture.Field<Button>("SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
             Require(!File.Exists(fixture.SavePath!) && fixture.StartupWrites == 0 &&
@@ -36,14 +37,14 @@ internal static class LockScreenDurationSettingsSmoke
                 "Invalid hold duration must refuse Save before persistence or startup actions: " + invalid + ".");
             checks++;
         }
-        editor.Text = "7";
-        fixture.Field<TextBox>("ReminderMinutesBox").Text = "3";
+        editor.SelectedValue = "7";
+        fixture.Field<ComboBox>("ReminderMinutesBox").SelectedValue = "3";
         fixture.InvokeMain("CancelSettings_Click", fixture.MainWindow, new RoutedEventArgs());
         Pump();
-        Require(editor.Text == "15" && !File.Exists(fixture.SavePath!),
+        Require(editor.SelectedValue?.ToString() == "15" && !File.Exists(fixture.SavePath!),
             "Cancel must discard an unsaved image duration without persisting it.");
         checks++;
-        editor.Text = "7";
+        editor.SelectedValue = "7";
         fixture.Field<Button>("SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump();
         Require(File.Exists(fixture.SavePath!) && fixture.Field<TabControl>("MainTabs").SelectedIndex == 3,
@@ -55,11 +56,11 @@ internal static class LockScreenDurationSettingsSmoke
                     !saved.RootElement.GetProperty("lock_enabled").GetBoolean(),
                 "Saved image-hold minutes must remain separate from reminder lead time and consequential opt-ins.");
         checks += 2;
-        editor.Text = "12";
+        editor.SelectedValue = "12";
         fixture.MainWindow.Close();
         fixture.InvokeApp("OpenSettings");
         Pump();
-        Require(editor.Text == "7", "Hide/reopen must restore the newly saved seven-minute duration.");
+        Require(editor.SelectedValue?.ToString() == "7", "Hide/reopen must restore the newly saved seven-minute duration.");
         Require(!fixture.Field<TextBlock>("LockScreenSafetyText").Text.Contains("60 menit", StringComparison.OrdinalIgnoreCase),
             "Safety status must not promise a hard-coded sixty minutes; unavailable-mode messages need not promise any duration.");
         checks += 2;

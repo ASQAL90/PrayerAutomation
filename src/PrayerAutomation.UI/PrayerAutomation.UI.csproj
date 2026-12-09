@@ -18,10 +18,12 @@
     <RustTarget Condition="'$(Arch)' == 'x86'">i686-pc-windows-gnu</RustTarget>
     <PublishSingleFile>false</PublishSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+    <CsWinRTIncludes Condition="'$(CsWinRTEmbedded)' == 'true'">Windows.Foundation;Windows.Devices.Geolocation;Windows.System.UserProfile;Windows.Storage.StorageFile;Windows.Storage.IStorageFile;Windows.Storage.IStorageItem;Windows.Storage.IStorageItemProperties;Windows.Storage.IStorageItemProperties2;Windows.Storage.IStorageItem2;Windows.Storage.IStorageItemPropertiesWithProvider;Windows.Storage.IStorageFilePropertiesWithAvailability;Windows.Storage.IStorageFile2;Windows.Storage.FileAccessMode;Windows.Storage.StorageOpenOptions;Windows.Storage.StorageStreamTransaction;Windows.Storage.StreamedFileDataRequestedHandler;Windows.Storage.Streams.IRandomAccessStream;Windows.Storage.Streams.IInputStream;Windows.Storage.Streams.IOutputStream;Windows.Storage.Streams.IBuffer;Windows.Storage.Streams.IContentTypeProvider;Windows.Storage.FileProperties;Windows.Storage.NameCollisionOption;Windows.Storage.StorageDeleteOption;Windows.Storage.StorageItemTypes;Windows.Storage.FileAttributes;Windows.Storage.CreationCollisionOption;Windows.Storage.StreamedFileDataRequest;Windows.Storage.IStorageStreamTransaction;Windows.Storage.Streams.Buffer;Windows.Storage.Streams.InputStreamOptions;Windows.Storage.Streams.RandomAccessStreamReference</CsWinRTIncludes>
+    <CsWinRTExcludes Condition="'$(CsWinRTEmbedded)' == 'true'">Windows.Foundation.PropertyType;Windows.Data.Pdf;Windows.Data.Text</CsWinRTExcludes>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../AyoJamaah.ico</ApplicationIcon>
     <AssemblyName>AyoJamaah</AssemblyName>
-    <Version>2.7.1</Version>
+    <Version>2.9.0</Version>
     <Product>Ayo Jama'ah!</Product>
     <Company>Ayo Jama'ah!</Company>
     <AssemblyTitle>Ayo Jama'ah!</AssemblyTitle>
@@ -34,8 +36,11 @@
                       LogicalName="PrayerAutomation.UI.CHANGELOG.md" />
     <EmbeddedResource Include="Data/dzikir-doa.json" Link="dzikir-doa.json"
                       LogicalName="PrayerAutomation.UI.Data.dzikir-doa.json" />
-    <PackageReference Include="GeoTimeZone" Version="7.0.0" />
+    <ProjectReference Include="../GeoTimeZone/GeoTimeZone.csproj" />
     <PackageReference Include="TimeZoneConverter" Version="8.0.1" />
+    <!-- Used only when CI explicitly enables CsWinRTEmbedded; local Linux builds do not run cswinrt. -->
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.1"
+                      Condition="'$(CsWinRTEmbedded)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -59,6 +64,33 @@
 
   <Target Name="BuildRustPrayerCore" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipRustBuild)' != 'true'">
     <Exec Command="cargo build --release --target $(RustTarget) --package prayer-core"
+          WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
+  </Target>
+
+  <!-- The .NET SDK adds the Microsoft.Windows.SDK.NET.Ref targeting pack in
+       ResolveTargetingPackAssets, after the CsWinRT package's own cleanup. With an
+       embedded projection both assemblies define the same WinRT types, so the
+       compiler mixes WinRT.ObjectReferenceValue from the reference assembly with the
+       generated one (CS0029/CS0121). Drop both before assembly resolution. -->
+  <Target Name="CsWinRTEmbeddedDropSdkProjection"
+          Condition="'$(CsWinRTEmbedded)' == 'true'"
+          AfterTargets="ResolveTargetingPackAssets"
+          BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_CsWinRTEmbeddedSdkAssembly Include="@(Reference)"
+          Condition="'%(Filename)' == 'WinRT.Runtime' or '%(Identity)' == 'WinRT.Runtime' or '%(Filename)' == 'Microsoft.Windows.SDK.NET' or '%(Identity)' == 'Microsoft.Windows.SDK.NET'" />
+      <Reference Remove="@(_CsWinRTEmbeddedSdkAssembly)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- cswinrt.exe emits generic-instantiation glue for the whole SDK metadata even
+       when CsWinRTIncludes limits the projection. Trim it to the projected closure
+       before the generated sources are compiled. Inert for normal builds. -->
+  <Target Name="CsWinRTTrimGenericInstantiations"
+          AfterTargets="CsWinRTGenerateProjection"
+          BeforeTargets="CsWinRTIncludeProjection"
+          Condition="'$(CsWinRTEmbedded)' == 'true' and Exists('$(CsWinRTGeneratedFilesDir)WinRTGenericTypeInstantiations.cs')">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)/../../tools/embedded/filter_generic_instantiations.py&quot; &quot;$(CsWinRTGeneratedFilesDir)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
   </Target>
 

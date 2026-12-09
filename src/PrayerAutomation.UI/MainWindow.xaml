@@ -462,13 +462,43 @@
                                             </Border>
                                         </Popup>
                                         <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="Lintang (Latitude)" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" Name="LatitudeBox" Margin="3" TextAlignment="Left" TextChanged="SettingsPreviewInput_Changed" />
+                                        <Grid Grid.Row="1" Grid.Column="1">
+                                            <TextBox Name="LatitudeBox" Margin="3" TextAlignment="Left" TextChanged="SettingsPreviewInput_Changed" />
+                                            <Popup Name="LatitudeErrorPopup" PlacementTarget="{Binding ElementName=LatitudeBox}" Placement="Bottom"
+                                                   StaysOpen="False" AllowsTransparency="True" Focusable="False" IsOpen="False">
+                                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ErrorTextBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,4" MaxWidth="320" Margin="0,2,0,0">
+                                                    <TextBlock Name="LatitudeErrorText" Style="{StaticResource FormHelpText}" Margin="0"
+                                                               Foreground="{DynamicResource ErrorTextBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
                                         <TextBlock Grid.Row="2" Style="{StaticResource FieldLabel}" Text="Bujur (Longitude)" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" Name="LongitudeBox" Margin="3" TextAlignment="Left" TextChanged="SettingsPreviewInput_Changed" />
+                                        <Grid Grid.Row="2" Grid.Column="1">
+                                            <TextBox Name="LongitudeBox" Margin="3" TextAlignment="Left" TextChanged="SettingsPreviewInput_Changed" />
+                                            <Popup Name="LongitudeErrorPopup" PlacementTarget="{Binding ElementName=LongitudeBox}" Placement="Bottom"
+                                                   StaysOpen="False" AllowsTransparency="True" Focusable="False" IsOpen="False">
+                                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ErrorTextBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,4" MaxWidth="320" Margin="0,2,0,0">
+                                                    <TextBlock Name="LongitudeErrorText" Style="{StaticResource FormHelpText}" Margin="0"
+                                                               Foreground="{DynamicResource ErrorTextBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
                                         <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="Ketinggian (mdpl)" />
-                                        <TextBox Grid.Row="3" Grid.Column="1" Name="ElevationBox" AutomationProperties.AutomationId="ElevationBox" Margin="3" TextAlignment="Left"
-                                                 TextChanged="SettingsPreviewInput_Changed"
-                                                 ToolTip="Ketinggian permukiman terdekat di atas permukaan laut, 0–9000 mdpl. Dipakai untuk menyesuaikan terbit dan Maghrib. Dapat diubah manual." />
+                                        <Grid Grid.Row="3" Grid.Column="1">
+                                            <TextBox Name="ElevationBox" AutomationProperties.AutomationId="ElevationBox" Margin="3" TextAlignment="Left"
+                                                     TextChanged="SettingsPreviewInput_Changed"
+                                                     ToolTip="Ketinggian permukiman terdekat di atas permukaan laut, 0–9000 mdpl. Dipakai untuk menyesuaikan terbit dan Maghrib. Dapat diubah manual." />
+                                            <Popup Name="ElevationErrorPopup" PlacementTarget="{Binding ElementName=ElevationBox}" Placement="Bottom"
+                                                   StaysOpen="False" AllowsTransparency="True" Focusable="False" IsOpen="False">
+                                                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ErrorTextBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,4" MaxWidth="320" Margin="0,2,0,0">
+                                                    <TextBlock Name="ElevationErrorText" Style="{StaticResource FormHelpText}" Margin="0"
+                                                               Foreground="{DynamicResource ErrorTextBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
                                         <TextBlock Grid.Row="4" Style="{StaticResource FieldLabel}" Text="Zona waktu" />
                                         <ComboBox Grid.Row="4" Grid.Column="1" Name="TimeZoneBox" AutomationProperties.AutomationId="TimeZoneBox" Margin="3"
                                                   IsEditable="True" IsTextSearchEnabled="True" MaxDropDownHeight="260"
@@ -493,18 +523,18 @@
                                         <StackPanel Grid.Row="6" Grid.ColumnSpan="2" Orientation="Vertical" Margin="0,12,0,0">
                                             <CheckBox Name="DownloadFullDataCheckBox" AutomationProperties.AutomationId="DownloadFullDataCheckBox"
                                                       Margin="3,2,3,2"
-                                                      ToolTip="Jika dicentang dan diunduh, pencarian memakai data global lengkap. Tanpa unduhan, aplikasi tetap memakai data bawaan."
+                                                      ToolTip="Jika dicentang dan diunduh, pencarian dan zona waktu memakai data global yang lebih lengkap. Tanpa unduhan, aplikasi tetap memakai data bawaan."
                                                       Checked="DownloadFullDataCheckBox_Changed" Unchecked="DownloadFullDataCheckBox_Changed">
-                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Paket data lokasi lengkap (opsional, ±20 MB)" />
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Paket akurasi lokasi &amp; zona waktu global (opsional)" />
                                             </CheckBox>
                                             <Button Name="DownloadFullDataButton" AutomationProperties.AutomationId="DownloadFullDataButton"
-                                                    Content="Unduh paket data lengkap" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                                    Content="Unduh paket akurasi global" HorizontalAlignment="Left" Margin="0,6,0,0"
                                                     IsEnabled="False" Click="DownloadFullData_Click" />
                                             <ProgressBar Name="DownloadFullDataProgress" Height="6" Minimum="0" Maximum="100"
                                                          Visibility="Collapsed" Margin="0,6,0,0" />
                                             <TextBlock Name="DownloadFullDataStatus" Style="{StaticResource FormHelpText}"
                                                        AutomationProperties.AutomationId="DownloadFullDataStatus"
-                                                       Text="Data bawaan sudah mencakup Indonesia dan kota utama dunia. Unduhan hanya bila diperlukan; dapat dibatalkan."
+                                                       Text="Data bawaan sudah mencakup Indonesia dan kota utama dunia. Paket ini menambah cakupan global dan zona waktu untuk koordinat di luar kota utama; dapat dibatalkan."
                                                        Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </Grid>
@@ -589,7 +619,15 @@
                                         <CheckBox Name="ReminderEnabledCheckBox" Margin="3,2,3,2" >
                                             <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Aktifkan pengingat teks (tanpa suara)" />
                                         </CheckBox>
-                                        <StackPanel Orientation="Horizontal" Margin="3,5"><TextBlock Text="Menit sebelum waktu sholat" Width="185" VerticalAlignment="Center" /><TextBox Name="ReminderMinutesBox" Width="58" /></StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="3,5">
+                                            <TextBlock Text="Menit sebelum waktu sholat" Width="185" VerticalAlignment="Center" />
+                                            <ComboBox Name="ReminderMinutesBox" MinWidth="96" SelectedValuePath="Tag">
+                                                <ComboBoxItem Content="0 menit" Tag="0" /><ComboBoxItem Content="1 menit" Tag="1" /><ComboBoxItem Content="2 menit" Tag="2" />
+                                                <ComboBoxItem Content="3 menit" Tag="3" /><ComboBoxItem Content="5 menit" Tag="5" />
+                                                <ComboBoxItem Content="10 menit" Tag="10" /><ComboBoxItem Content="15 menit" Tag="15" />
+                                                <ComboBoxItem Content="20 menit" Tag="20" /><ComboBoxItem Content="30 menit" Tag="30" />
+                                            </ComboBox>
+                                        </StackPanel>
                                         <TextBlock Style="{StaticResource FormHelpText}" Text="Kode pesan (otomatis diganti): {prayer}, {prayer_key}, {time}, {minutes_before}, {location}" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                         <TextBox Name="ReminderMessageBox" Height="62" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="3" MaxLength="200" ToolTip="Maksimal 200 karakter." />
                                         <TextBlock Style="{StaticResource FormHelpText}" Name="ReminderMessageLimitLabel" AutomationProperties.AutomationId="ReminderMessageLimitLabel" Text="Maksimal 200 karakter." Foreground="{DynamicResource MutedTextBrush}" />
@@ -681,8 +719,31 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Margin="8,0,0,0">
                                         <TextBlock Text="Pengulangan jadwal terlewat" Style="{StaticResource FieldLabel}" />
-                                        <StackPanel Orientation="Horizontal" Margin="3,4"><TextBlock Text="Jeda (detik)" Width="104" VerticalAlignment="Center" /><TextBox Name="ReminderRepeatSecondsBox" AutomationProperties.AutomationId="ReminderRepeatSecondsBox" Width="64" TextAlignment="Center" ToolTip="30–3600 detik" /></StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="3,2"><TextBlock Text="Maksimal ulang" Width="104" VerticalAlignment="Center" /><TextBox Name="ReminderRepeatCountBox" AutomationProperties.AutomationId="ReminderRepeatCountBox" Width="64" TextAlignment="Center" ToolTip="0–10 kali" /></StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="3,4">
+                                            <TextBlock Text="Jeda (detik)" Width="104" VerticalAlignment="Center" />
+                                            <Grid>
+                                                <TextBox Name="ReminderRepeatSecondsBox" AutomationProperties.AutomationId="ReminderRepeatSecondsBox" Width="72" TextAlignment="Center" ToolTip="30–3600 detik" />
+                                                <Popup Name="ReminderRepeatSecondsErrorPopup" PlacementTarget="{Binding ElementName=ReminderRepeatSecondsBox}" Placement="Bottom"
+                                                       StaysOpen="False" AllowsTransparency="True" Focusable="False" IsOpen="False">
+                                                    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource ErrorTextBrush}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="6,4" MaxWidth="320" Margin="0,2,0,0">
+                                                        <TextBlock Name="ReminderRepeatSecondsErrorText" Style="{StaticResource FormHelpText}" Margin="0"
+                                                                   Foreground="{DynamicResource ErrorTextBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                                    </Border>
+                                                </Popup>
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="3,2">
+                                            <TextBlock Text="Maksimal ulang" Width="104" VerticalAlignment="Center" />
+                                            <ComboBox Name="ReminderRepeatCountBox" AutomationProperties.AutomationId="ReminderRepeatCountBox" MinWidth="84" SelectedValuePath="Tag">
+                                                <ComboBoxItem Content="0 kali" Tag="0" /><ComboBoxItem Content="1 kali" Tag="1" />
+                                                <ComboBoxItem Content="2 kali" Tag="2" /><ComboBoxItem Content="3 kali" Tag="3" />
+                                                <ComboBoxItem Content="4 kali" Tag="4" /><ComboBoxItem Content="5 kali" Tag="5" />
+                                                <ComboBoxItem Content="6 kali" Tag="6" /><ComboBoxItem Content="7 kali" Tag="7" />
+                                                <ComboBoxItem Content="8 kali" Tag="8" /><ComboBoxItem Content="9 kali" Tag="9" />
+                                                <ComboBoxItem Content="10 kali" Tag="10" />
+                                            </ComboBox>
+                                        </StackPanel>
                                         <TextBlock Style="{StaticResource FormHelpText}" Margin="3,8,3,0" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Text="Perulangan dihitung sejak jadwal terlewat. Tombol ✕ menghentikan permanen; tombol lain meminta pengingat lagi." />
                                     </StackPanel>
                                 </Grid>
@@ -713,7 +774,7 @@
                                     </CheckBox>
                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Default nonaktif. Mengunci sesi pada Subuh, Dzuhur, Ashar, Maghrib, dan Isya. Terpisah dari pengingat teks dan tidak mengubah gambar lock screen. Tanpa hak administrator." Foreground="{DynamicResource MutedTextBrush}" />
                                     <CheckBox Name="LockScreenCheckBox" AutomationProperties.AutomationId="LockScreenCheckBox" IsEnabled="False" >
-                                        <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Saya setuju mengubah gambar lock screen sementara" />
+                                        <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Saya setuju mengubah gambar dan turunan cache lock screen sementara" />
                                     </CheckBox>
                                     <Grid Margin="0,6,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -736,12 +797,17 @@
                                         </StackPanel>
                                         <StackPanel Grid.Row="0" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Top">
                                             <Grid Margin="3,0,3,3" HorizontalAlignment="Left">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Name="LockScreenDurationLabel" Text="Lama tampil gambar (menit)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
-                                                <TextBox Grid.Column="1" Name="LockScreenDurationBox" AutomationProperties.AutomationId="LockScreenDurationBox" AutomationProperties.Name="Lama tampil gambar lock screen dalam menit" TextAlignment="Center" HorizontalAlignment="Center" Width="70" ToolTip="1–60 menit. Berlaku pada perubahan gambar berikutnya." />
+                                                <ComboBox Grid.Column="1" Name="LockScreenDurationBox" AutomationProperties.AutomationId="LockScreenDurationBox" AutomationProperties.Name="Lama tampil gambar lock screen dalam menit" MinWidth="96" SelectedValuePath="Tag">
+                                                    <ComboBoxItem Content="1 menit" Tag="1" /><ComboBoxItem Content="5 menit" Tag="5" />
+                                                    <ComboBoxItem Content="10 menit" Tag="10" /><ComboBoxItem Content="15 menit" Tag="15" />
+                                                    <ComboBoxItem Content="30 menit" Tag="30" /><ComboBoxItem Content="45 menit" Tag="45" />
+                                                    <ComboBoxItem Content="60 menit" Tag="60" />
+                                                </ComboBox>
                                             </Grid>
                                             <TextBlock Style="{StaticResource FormHelpText}" Text="1–60 menit; default 15. Dibatasi sisa waktu menuju sholat berikutnya dan berlaku untuk gambar berikutnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Gambar dipasang dua menit sebelum waktu sholat memakai jam jadwal. Setelah durasi habis, tampilan semula dikembalikan; jika tidak bisa dipastikan, gambar tidak diubah. Tanpa hak administrator." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Gambar dipasang dua menit sebelum waktu sholat memakai jam jadwal. Turunan cache akun ini dicadangkan dan diperbarui agar lock screen tidak menampilkan gambar lama, lalu dipulihkan setelah durasi. Persetujuan administrator diminta sekali saat fitur disiapkan; aplikasi utama tidak berjalan sebagai administrator dan pemilik berkas tidak diubah." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <StackPanel MinHeight="58" Margin="0,8,0,0">
                                                 <TextBlock Style="{StaticResource FormHelpText}" Name="LockScreenSafetyText" Text="Memeriksa syarat pemulihan lock screen..." TextWrapping="Wrap" />
                                                 <TextBlock Style="{StaticResource FormHelpText}" Name="LockScreenStatus" AutomationProperties.AutomationId="LockScreenStatus" Text="Memeriksa profil lock screen Windows..." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />

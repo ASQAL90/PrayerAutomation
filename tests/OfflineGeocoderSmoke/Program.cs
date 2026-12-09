@@ -62,6 +62,37 @@ string aliasQuery = v2.Search("aliasone").FirstOrDefault()?.CityName ?? string.E
 Require(aliasQuery == "V2 Town", "GeoNames alternate names must be searchable without rewriting place names");
 Console.WriteLine("PASS: schema v2 elevation provenance, DEM fallback, and alternate-name search.");
 
+// The optional timezone_id column is appended after the existing v2 fields.
+string tzCities = string.Join(Environment.NewLine, new[]
+{
+    string.Join('\t', new[] { "TZ Town", "North", "Sample Country", "12.01", "22.01", "ZZ", "100", "", "PPL", "1000", "", "", "", "Asia/Jakarta" })
+});
+string tzIndonesia = string.Join('\t', new[]
+{
+    "TZ Place", "Kota Contoh", "Jawa Barat", "-6.91", "107.60", "700", "", "PPL", "1000", "", "", "", "0", "", "", "Asia/Jakarta"
+});
+OfflineReverseGeocoder tzGeocoder = OfflineReverseGeocoder.Load(
+    new StringReader(tzCities), new StringReader(tzIndonesia));
+OfflineLocationResult? tzResult = tzGeocoder.FindNearest(12.0, 22.0);
+Require(tzResult is not null && tzResult.TimeZoneId == "Asia/Jakarta",
+    "a 14-column global row must expose its timezone_id");
+OfflineLocationSuggestion? tzSuggestion = tzGeocoder.Search("TZ Town").FirstOrDefault();
+Require(tzSuggestion is not null && tzSuggestion.TimeZoneId == "Asia/Jakarta",
+    "a global suggestion must keep its timezone_id");
+OfflineLocationSuggestion? tzIndonesiaSuggestion = tzGeocoder.Search("TZ Place").FirstOrDefault();
+Require(tzIndonesiaSuggestion is not null && tzIndonesiaSuggestion.TimeZoneId == "Asia/Jakarta",
+    "a 16-column Indonesian row must expose its timezone_id");
+using (var boundaryStream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "geonames", "indonesia.boundary.bin")))
+{
+    OfflineReverseGeocoder tzIndonesiaGeocoder = OfflineReverseGeocoder.Load(
+        new StringReader(tzCities), new StringReader(tzIndonesia), IndonesiaBoundary.Load(boundaryStream));
+    OfflineLocationResult? tzNearest = tzIndonesiaGeocoder.FindNearest(-6.91, 107.60);
+    Require(tzNearest is not null && tzNearest.IsIndonesiaLayer &&
+            tzNearest.TimeZoneId == "Asia/Jakarta",
+        "the nearest-place path must keep the Indonesian timezone_id");
+}
+Console.WriteLine("PASS: timezone_id is optional and preserved for global and Indonesian rows.");
+
 // Cibarusa/Cibarusah and Cileungsi/Cileungsir stay distinct; coordinate ranking wins.
 foreach (var (name, regency, latitude, longitude) in new[]
 {
