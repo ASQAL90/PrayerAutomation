@@ -1793,15 +1793,18 @@ public partial class MainWindow : Window
     {
         if (Application.Current is not App app) return;
         LockScreenRestoreNowButton.IsEnabled = false;
+        LockScreenTransactionResult? result = null;
         try
         {
-            await app.RestoreLockScreenNowAsync();
+            result = await app.RestoreLockScreenNowAsync();
         }
         finally
         {
             LockScreenRestoreNowButton.IsEnabled = true;
         }
-        RefreshLockScreenSafety();
+        if (result == LockScreenTransactionResult.NoActiveTransaction)
+            LockScreenStatus.Text = "Tidak ada gambar sholat sementara yang perlu dikembalikan.";
+        RefreshLockScreenSafety(LockScreenStatus.Text);
     }
 
     /// <summary>Clears a stuck lock-screen restore journal after an explicit, informed confirmation.</summary>

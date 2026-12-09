@@ -225,6 +225,18 @@ Assert(OfflinePackStatus.LocationOnly(2) ==
 Assert(OfflinePackStatus.IncompleteCache.Contains("tidak lengkap", StringComparison.Ordinal) &&
        OfflinePackStatus.IncompleteCache.Contains("Unduh ulang", StringComparison.Ordinal),
     "Cache paket yang tidak lengkap memberi pesan unduh ulang yang jelas.");
+Assert(LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Picture) ==
+       "Gambar lock screen sebelumnya sudah kembali.",
+    "Status Picture menyatakan gambar sudah kembali tanpa meminta kunci ulang.");
+Assert(LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Spotlight).Contains("Kunci layar sekali lagi", StringComparison.Ordinal) &&
+       LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Slideshow).Contains("Kunci layar sekali lagi", StringComparison.Ordinal),
+    "Status Spotlight dan Slideshow meminta kunci layar sekali lagi.");
+Assert(!LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Spotlight).Contains("basi", StringComparison.OrdinalIgnoreCase) &&
+       !LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Slideshow).Contains("cache", StringComparison.OrdinalIgnoreCase),
+    "Status pemulihan tidak memakai istilah teknis.");
+Assert(mainSource.Contains("result = await app.RestoreLockScreenNowAsync();", StringComparison.Ordinal) &&
+       mainSource.Contains("RefreshLockScreenSafety(LockScreenStatus.Text);", StringComparison.Ordinal),
+    "Tombol Kembalikan gambar semula mempertahankan pesan pemulihan per mode.");
 Assert(mainSource.Contains("RestoreLastTabs()", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastMainTabIndex", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastDzikirTabIndex", StringComparison.Ordinal) &&

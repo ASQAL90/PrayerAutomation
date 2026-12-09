@@ -17,6 +17,8 @@
     <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/PrayerUiLogic.cs" Link="PrayerUiLogic.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/AdditionalReminderLogic.cs" Link="AdditionalReminderLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="LockScreenRestoreStatus.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/OfflinePackStatus.cs" Link="OfflinePackStatus.cs" />
     <None Include="../../src/PrayerAutomation.UI/ReminderPopup.cs" Link="ReminderPopup.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/ReminderScheduler.cs" Link="ReminderScheduler.cs" CopyToOutputDirectory="PreserveNewest" />

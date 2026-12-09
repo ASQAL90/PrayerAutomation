@@ -635,18 +635,20 @@ public partial class App : Application
     }
 
     /// <summary>Restores the previous lock-screen state immediately, without waiting for the scheduled restore.</summary>
-    internal async Task RestoreLockScreenNowAsync()
+    /// <returns>The transaction outcome, or null when the scheduler is unavailable or the attempt failed.</returns>
+    internal async Task<LockScreenTransactionResult?> RestoreLockScreenNowAsync()
     {
-        if (_lockScreenScheduler is null) return;
+        if (_lockScreenScheduler is null) return null;
         try
         {
-            await _lockScreenScheduler.RequestRestoreNowAsync();
+            return await _lockScreenScheduler.RequestRestoreNowAsync();
         }
         catch (Exception ex)
         {
             AppLogger.Write("lock-screen.restore-now", ex);
             _mainWindow?.SetLockScreenStatus(
                 "Pemulihan lock screen belum berhasil; aplikasi tetap berjalan untuk percobaan berikutnya.");
+            return null;
         }
     }
 

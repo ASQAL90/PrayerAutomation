@@ -3,8 +3,8 @@
 ; re-hashed before this file was written. Re-run the generator instead.
 ; Shared files are installed once; architecture files are gated at runtime.
 ; x64 files=241 x86 files=240 unique=241 shared=12
-; ui_sha256_x64=3618ef8e5338e4498580707ec553d6ac5644b0107d0ff8ab37fcd241a8950485
-; ui_sha256_x86=cd760bf8a0d5f42b1237a60edb7c8494e5dc7010bf3ce435265f485d934ab8a8
+; ui_sha256_x64=79bdb4c54f9f599cb82c78ff6f461c147c63a556cbd80d4dc7b281ae7f8e731f
+; ui_sha256_x86=7ef0d5b91071922866a34213eedc2fe515eb39662668ade17a2ffb38e4993288
 
 !define NSIS_PAYLOAD_COUNT_X64 241
 !define NSIS_PAYLOAD_COUNT_X86 240

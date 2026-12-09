@@ -573,7 +573,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     private void PublishRecoveryStatus(LockScreenTransactionResult result)
     {
         if (result == LockScreenTransactionResult.Restored)
-            SetStatus("Lock screen kembali seperti semula (gambar asli hanya dikembalikan untuk mode gambar).");
+            SetStatus(LockScreenRestoreStatus.ForMode(_transaction.LastRestoredMode));
         else if (result == LockScreenTransactionResult.ExternalChangePreserved)
             SetStatus("Perubahan lock screen dari pengguna dipertahankan; aplikasi tidak menimpanya.");
         else if (result == LockScreenTransactionResult.PendingVerification)

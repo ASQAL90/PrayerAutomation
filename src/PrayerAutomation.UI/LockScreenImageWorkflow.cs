@@ -6,15 +6,6 @@ using System.Threading.Tasks;
 
 namespace PrayerAutomation.UI;
 
-/// <summary>Lock-screen background modes known to the app.</summary>
-internal enum LockScreenBackgroundMode
-{
-    Unknown,
-    Picture,
-    Slideshow,
-    Spotlight
-}
-
 /// <summary>Resolves lock-screen background mode from Windows registry flags.</summary>
 internal static class LockScreenModeLogic
 {
@@ -183,6 +174,9 @@ internal sealed class LockScreenImageTransaction
 
     /// <summary>The restore deadline of the pending transaction, if any.</summary>
     internal DateTimeOffset? RestoreAtUtc => _store.Load()?.RestoreAtUtc;
+
+    /// <summary>The mode restored by the most recent recovery, or Unknown when none ran.</summary>
+    internal LockScreenBackgroundMode LastRestoredMode { get; private set; } = LockScreenBackgroundMode.Unknown;
 
     /// <summary>True while an applied, not-yet-restored image is recorded in the journal.</summary>
     internal bool HasActiveImage
@@ -418,6 +412,7 @@ internal sealed class LockScreenImageTransaction
 
             if (_backend.IsRestored(pending))
             {
+                LastRestoredMode = pending.PreviousMode;
                 ClearPending(pending);
                 return LockScreenTransactionResult.Restored;
             }
@@ -439,6 +434,7 @@ internal sealed class LockScreenImageTransaction
         LockScreenRestoreSnapshot? pending = _store.Load();
         if (pending is null)
             return LockScreenTransactionResult.NoActiveTransaction;
+        LastRestoredMode = pending.PreviousMode;
 
         // Spotlight restoration is mode-only; its current image URI is not a recovery requirement.
         if (pending.PreviousMode == LockScreenBackgroundMode.Spotlight && _backend.IsRestored(pending))
