@@ -1,8 +1,10 @@
 # Indeks dokumentasi Ayo Jama'ah!
 
-## Mulai di sini — ringkasan 2.7.1
+## Mulai di sini — ringkasan 2.9.0
 
-> **Rilis 2.7.1:** stable terbaru adalah `v2.7.1`. Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
+> **Rilis 2.9.0:** stable terbaru adalah `v2.9.0`. Zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
+>
+> **Catatan 2.7.1:** Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
 >
 > **Catatan 2.7.0:** Rilis 2.7.0 menambah pemilih titik via peta dengan ikon inset di **Nama Lokasi**: pin merah, zoom di posisi kursor, geser peta, pencarian lokal, tombol lokasi saat ini, serta nama dan koordinat form yang langsung tampil. Tile OpenStreetMap dimuat otomatis saat peta dibuka dan bisa dimatikan lewat centang. Catatan lengkap ada di [`release-notes/2.7.0.md`](release-notes/2.7.0.md).
 >
