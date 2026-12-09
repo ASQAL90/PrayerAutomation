@@ -1,55 +1,16 @@
 # Riwayat perubahan
 
 ## v2.9.0 (build lokal, belum dirilis)
-- Dataset lokasi menerima kolom `timezone_id` opsional; baris lama tetap kompatibel.
-- Pilihan kota memakai zona waktu dari baris dataset, sehingga kota utama tidak bergantung pada paket poligon opsional.
-- Pipeline rilis menghitung ulang `timezone_id` dengan GeoTimeZone 7 sebelum publish.
-- Resolusi koordinat memakai zona dataset sebagai cadangan hanya ketika pencarian poligon gagal.
-- Label paket opsional menjadi **Paket akurasi lokasi & zona waktu global**; klaim ukuran tetap dihapus dari UI.
-- Deteksi jaringan dan GPS memakai zona poligon, lalu zona provider atau kota terdekat sebagai cadangan; zona lokasi sebelumnya tidak dipakai ulang.
-- Peringatan validasi numerik kini tampil sebagai overlay/popup di bawah field, sehingga field dan tombol lain tidak bergeser atau terpotong saat pesan muncul.
-- Pilihan **Menit sebelum waktu sholat**, **Lama tampil gambar**, dan **Maksimal ulang** melebar sesuai isi sehingga teks tidak terpotong sebelum dropdown dibuka.
-- Helper izin cache lock screen memakai satu instance named pipe yang tetap hidup dan menjawab pemeriksaan `ping`; refresh atau pemulihan setelah persetujuan tidak lagi memicu prompt UAC baru atau menonaktifkan fitur.
-- Pembuatan pipe helper tidak lagi mengoper `PipeAccessRights.ReadWrite` sebagai `additionalAccessRights`. Nilai itu ikut masuk `dwOpenMode` `CreateNamedPipe` dan menyebabkan `ERROR_INVALID_PARAMETER` berulang, helper tidak pernah siap, UAC berulang, dan proses menumpuk.
-- Klien helper memantau proses elevated, gagal cepat bila helper keluar, dan tidak memulai helper kedua selama proses sebelumnya masih hidup. Permintaan `grant` setelah persetujuan tidak lagi membuka elevasi baru.
-- Klien tidak lagi memasang `ReadTimeout`/`WriteTimeout` pada `PipeStream`. Properti tersebut tidak didukung dan menyebabkan `InvalidOperationException` setelah koneksi berhasil, sehingga persetujuan tampak gagal dan checkbox lock screen kembali nonaktif.
-- Perbaikan cache berjalan di luar thread UI, sehingga tombol uji, pemulihan, dan Keluar tetap responsif ketika helper lambat atau gagal.
-- Overlay validasi numerik menutup saat fokus keluar atau klik di luar popup. Saat ScrollViewer bergerak, overlay diposisikan ulang agar tetap di field yang sama dan ditutup bila field keluar viewport; overlay muncul kembali saat field invalid difokuskan. Border merah dan tooltip tetap menandai nilai invalid.
-- Uji **Coba gambar sholat (1 menit)** mencoba mengunci layar beberapa kali setelah UAC ditutup, dan status izin cache tidak lagi muncul bila persetujuan sudah diberikan.
-- Pemulihan kini menjalankan restore turunan cache sebelum operasi gambar/mode native terakhir, sementara jurnal tetap disimpan sampai verifikasi selesai. Setelah itu ada satu pemilihan ulang terjaga sebagai kandidat invalidasi LockApp, lalu mode asal ditulis kembali. Keberhasilan visual repaint pada sesi terkunci yang sama masih harus diamati di Windows.
-- Pemilihan titik peta, koordinat manual, GPS, jaringan, dan first-run memakai `FindBundledTimeZoneId` dari dataset bawaan yang sudah diperkaya, bukan cache v2 lama tanpa `timezone_id`. Nama, koordinat, mdpl, dan zona waktu tetap terisi tanpa paket.
-- Status cache dibedakan antara data lokasi saja dan paket akurasi lengkap dengan poligon. Cache lama tetap terbaca; statusnya tidak lagi menyiratkan poligon sudah terpasang.
-- Pemulihan menyiapkan salinan gambar dengan nama file baru dan memakai `TrySetLockScreenImageAsync`, sesuai catatan Microsoft bahwa penggantian berulang membutuhkan nama berbeda. Identitas file baru dicatat di jurnal agar kegagalan tetap dapat dipulihkan. Uji PC menunjukkan setter berhasil tanpa repaint pada sesi terkunci yang sama.
-- Salinan repaint untuk mode asal Spotlight/Slideshow kini memakai prefiks gambar sementara, sesuai skema jurnal. Sebelumnya file bernama prefiks restore ditolak validasi sehingga pemulihan berhenti sebelum setter dipanggil.
-- Jika gambar Picture sebelumnya hilang atau tidak dapat diakses (misalnya sisa gambar sementara dari sesi lama), aplikasi mencatat Spotlight sebagai target pemulihan dan tetap memasang gambar sholat. Pemulihan mengembalikan mode Spotlight yang berfungsi, bukan Picture tanpa berkas.
-- Uji PC 9 Desember 2026: pemulihan mode Picture langsung terlihat pada sesi terkunci yang sama. Untuk Spotlight dan Slideshow, pengaturan mode sudah kembali tetapi tampilan aslinya baru muncul pada kunci layar berikutnya. Status aplikasi sekarang menjelaskan bahwa mode sudah kembali dan kapan perlu mengunci layar sekali lagi.
-- Paket offline mendukung manifest v2 dan v3. `data-v3` diterbitkan sebagai prerelease terpisah dengan aset poligon resmi; release aplikasi dan `data-v2` tetap tidak berubah.
-- Unduhan baru disimpan di folder netral `offline-data\pack`, dan `installed.json` mencatat `dataset_version` dari manifest. Cache v3 lama yang masih berada di `offline-data\v2` dimigrasikan otomatis saat aplikasi mulai.
-- Setelah paket akurasi lengkap terpasang, checkbox dan tombol unduh dinonaktifkan. Keduanya aktif lagi hanya bila manifest GitHub menawarkan versi dataset atau snapshot yang lebih baru. Status kontrol dihitung ulang saat form dimuat; nilai checkbox tersimpan tidak lagi mengaktifkan tombol.
-- Status paket lengkap hanya menampilkan versi dataset (`v3`) beserta lokasi, batas wilayah, dan zona waktu; tanggal snapshot tetap disimpan di metadata dan log. Cache yang tidak lengkap atau rusak menampilkan pesan unduh ulang dan aplikasi tetap memakai data bawaan.
-- Unduhan memakai batas waktu 30 menit untuk arsip poligon 26 MB. Checkbox izin tetap terkunci selama unduhan meskipun pemeriksaan manifest startup selesai belakangan; folder sementara dibersihkan saat verifikasi integritas atau validasi poligon gagal.
-- Uninstaller dengan pilihan **Hapus semua pengaturan dan data** kini juga menghapus `%LOCALAPPDATA%\AyoJamaah`, tempat paket akurasi offline disimpan. Sebelumnya folder itu tertinggal karena uninstaller hanya menghapus folder `PrayerAutomation`. Pilihan default tetap menyimpan data.
-- Payload default kini memakai GeoTimeZone 7 code-only dari source pin yang sama. Arsip poligon resmi dipindahkan ke paket akurasi `data-v3` dan dimuat setelah verifikasi ukuran/SHA-256; kota utama tetap offline melalui `timezone_id`. Proyeksi WinRT embedded diparkir untuk rilis ini; payload tetap memakai proyeksi SDK.
-
-## v2.8.4 (build lokal, belum dirilis)
-- Gambar dan turunan cache lock screen kini berada dalam satu persetujuan; checkbox cache tambahan dihapus.
-- Helper elevated per sesi disiapkan saat startup atau Simpan, dapat dipakai ulang, dan berhenti bersama aplikasi. Tidak ada Scheduled Task/service.
-- Named pipe dibatasi ACL untuk SID pengguna dan hanya menerima grant terbatas dengan pengawasan PID induk.
-- Menit pengingat, durasi gambar, dan maksimal ulang menjadi pilihan terbatas dengan nilai lama valid tetap dipertahankan.
-- Koordinat, mdpl, dan jeda mendapat validasi karakter/paste/rentang, border merah, pesan inline, dan tombol Simpan yang mengikuti validitas.
-
-## v2.8.1 (build lokal, belum dirilis)
-- Memperbaiki Win32 error 5 pada helper cache dengan mengaktifkan `SeRestorePrivilege` sebelum `CreateFile`.
-- `WRITE_DAC` kini diperoleh melalui privilege yang didokumentasikan, tanpa perubahan ownership sementara maupun permanen.
-- Status privilege sebelumnya dipulihkan setelah operasi ACL, dan tahap privilege dicatat pada log.
-
-## v2.8.0 (build lokal, belum dirilis)
-- Lock screen dievaluasi ulang setelah sleep/hibernasi tanpa mengubah deadline transaksi aktif.
-- Opsi lanjutan baru dapat memperbaiki turunan cache lock screen Windows yang lama; defaultnya nonaktif.
-- Setiap file turunan yang diubah dicadangkan dan dijurnal sebelum replace atomik, lalu dipulihkan dengan pemeriksaan hash.
-- Perubahan cache eksternal yang lebih baru dipertahankan. Restore yang gagal mempertahankan jurnal untuk dicoba kembali.
-- Helper UAC opsional memberi Modify hanya kepada SID pengguna pada subtree cache akun tersebut, tanpa `takeown`, akses `Everyone`, service, atau aplikasi utama elevated.
-- ACL tambahan dapat bertahan setelah transaksi; menonaktifkan opsi tidak menghapus ACL tersebut.
+- Data lokasi bawaan menyimpan zona waktu setiap kota. Memilih kota mengisi zona waktu tanpa paket tambahan; paket akurasi opsional menambah batas wilayah dan zona untuk koordinat arbitrer.
+- Pencarian lewat peta, koordinat manual, GPS, dan jaringan memakai zona dari batas wilayah, lalu zona penyedia atau kota terdekat. Zona lokasi sebelumnya tidak diwarisi.
+- Pilihan menit pengingat, lama tampil gambar, dan maksimal ulang dibatasi; nilai lama yang valid tetap tersedia. Pesan kesalahan numerik muncul di dekat kolom tanpa menggeser layout.
+- Persetujuan gambar dan perbaikan tampilan sementara lock screen cukup sekali per sesi. Refresh, uji, dan pemulihan berikutnya tidak meminta izin Windows lagi; aplikasi tetap responsif selama perbaikan berjalan.
+- Uji gambar sholat mencoba mengunci layar lagi setelah jendela izin Windows ditutup.
+- Pemulihan lock screen mengembalikan mode asal. Picture langsung terlihat; Spotlight dan Slideshow terlihat pada kunci berikutnya dan status menjelaskan. Gambar Picture yang hilang memakai Spotlight.
+- Paket offline disimpan di folder data aplikasi yang netral, versi lama dipindahkan otomatis, dan status tidak lagi tertukar dengan v2. Setelah paket lengkap terpasang, checkbox dan tombol unduh terkunci sampai ada versi atau snapshot lebih baru.
+- Paket yang tidak lengkap atau rusak tidak membuat aplikasi berhenti; data bawaan tetap dipakai dan unduhan ulang ditawarkan. Unduhan arsip besar diberi waktu cukup dan berkas sementara dibersihkan saat gagal atau dibatalkan.
+- Uninstaller dengan pilihan **Hapus semua pengaturan dan data** juga menghapus paket offline di `%LOCALAPPDATA%\AyoJamaah`.
+- Payload default tidak lagi memuat data batas wilayah; data itu tersedia lewat paket akurasi opsional. Proyeksi SDK tetap dipakai.
 
 ## v2.7.1
 - Pin di peta tampil dengan proporsi aslinya; kotak penampung kini mengikuti tinggi pin.
