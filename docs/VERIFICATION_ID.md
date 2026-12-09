@@ -166,6 +166,7 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Hash utama: installer universal **76.453.405 byte** `9695400dbb6e292a4634fb7882c6ea137df51fc7f9e9c9e8176c727f57ef9b82`; installer x64 **53.952.680 byte** `4d038d61bba9fb7ff7a83093bb357d30823eba520ef0c0e554b5576e7ac39d2b`; installer x86 **50.542.207 byte** `7aeee07f1309c404c45051c1a9970103c23132f2bc689e1b388729532639e761`; portable x64 **68.461.602 byte** `2918d558ab548083f02b13dd2f2415eb3201ef5b8fd44a278f4335590290eae8`; portable x86 **64.695.773 byte** `442c4c47b5049e991749795c9498d717aa2d83cfcd5c81eed631c78dbfff2653`. Semua cocok dengan `SHA256SUMS.txt` dan digest aset GitHub.
 - Workflow Pages run [`48292555100`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48292555100) selesai `success` setelah merge, sehingga situs memakai versi 2.9.0.
 - Aset rilis dibangun CI Windows dengan Rust MSVC. Kandidat yang diuji pengguna dibangun lokal dengan Rust GNU; kode dan data sama, tetapi kombinasi toolchain CI tidak dijalankan ulang di PC.
+- Paket data `data-v3` dipromosikan dari prerelease menjadi rilis penuh pada 9 Desember 2026 dengan `make_latest=false`. Lima aset dan hash tidak berubah; `/releases/latest` tetap `v2.9.0`. Manifest `offline-data-manifest-v3.json` di rilis identik dengan `data/offline-data-manifest-v3.json` di repo.
 
 ### Build lokal 2.8.4 — 7 Desember 2026
 
