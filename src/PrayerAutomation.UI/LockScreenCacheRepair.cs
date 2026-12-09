@@ -32,6 +32,8 @@ internal interface ILockScreenCacheRepair
     void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
     /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
+    /// <summary>Removes a Picture transaction's application-owned cache slot after a verified restore.</summary>
+    void CleanupTemporarySlot(LockScreenRestoreSnapshot snapshot);
 }
 
 /// <summary>
@@ -70,7 +72,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     {
         ArgumentNullException.ThrowIfNull(persist);
         Directory.CreateDirectory(_managedDirectory);
-        string[] targets = EnumerateTargetsWithRetry(cancellationToken);
+        string[] targets = EnumerateTargetsWithRetry(snapshot, cancellationToken);
 
         Trace("apply-start", $"targets={targets.Length} existingBackups={snapshot.CacheBackups.Count} visual=unverified");
         foreach (string target in targets)
@@ -120,16 +122,66 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
+    /// <inheritdoc/>
+    public void CleanupTemporarySlot(LockScreenRestoreSnapshot snapshot)
+    {
+        if (snapshot.PreviousMode != LockScreenBackgroundMode.Picture) return;
+        try
+        {
+            if (!Directory.Exists(_cacheRoot)) return;
+            _permission.EnsureAccess();
+            foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*",
+                         SearchOption.TopDirectoryOnly))
+            {
+                string slotName = Path.GetFileName(directory);
+                if (string.Equals(slotName, "LockScreen_Z", StringComparison.OrdinalIgnoreCase)) continue;
+                string main = Path.Combine(directory, MainImageName);
+                LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
+                if (!File.Exists(main) ||
+                    !string.Equals(ComputeSha256(main), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                DeleteKnownFiles(directory);
+                Trace("cleanup-application-slot", $"slot={slotName} visual=unverified");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Trace("cleanup-application-slot-error", $"category={ex.GetType().Name}");
+        }
+    }
+
+    /// <summary>Deletes only known image files from one cache slot, leaving unknown Windows files.</summary>
+    private static void DeleteKnownFiles(string directory)
+    {
+        DeleteKnownFile(Path.Combine(directory, MainImageName));
+        foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix,
+                     SearchOption.TopDirectoryOnly))
+            DeleteKnownFile(variant);
+    }
+
+    /// <summary>Deletes one cache image after clearing a read-only attribute.</summary>
+    private static void DeleteKnownFile(string path)
+    {
+        if (!File.Exists(path)) return;
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        File.Delete(path);
+    }
+
     /// <summary>Allows a short bounded settling period for derivatives created by the first WinRT apply.</summary>
-    private string[] EnumerateTargetsWithRetry(CancellationToken cancellationToken)
+    private string[] EnumerateTargetsWithRetry(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                string[] targets = WithAccess(EnumerateTargets);
+                string[] targets = WithAccess(() => EnumerateTargets(snapshot));
                 if (targets.Length > 0) return targets;
+                // The cache exists but every slot belongs to this application (or has no
+                // derivatives). There is no user slot to repair; do not fail the apply.
+                if (Directory.Exists(_cacheRoot)) return targets;
             }
             catch (DirectoryNotFoundException) when (attempt < 9)
             {
@@ -142,8 +194,8 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         throw new FileNotFoundException("No existing derived lock-screen cache images were found.");
     }
 
-    /// <summary>Enumerates only existing cache derivatives; new slots or resolutions are never invented.</summary>
-    private string[] EnumerateTargets()
+    /// <summary>Enumerates only user-owned cache derivatives; application slots are left for cleanup.</summary>
+    private string[] EnumerateTargets(LockScreenRestoreSnapshot snapshot)
     {
         if (!Directory.Exists(_cacheRoot))
             throw new DirectoryNotFoundException("The current user's derived lock-screen cache is unavailable.");
@@ -153,6 +205,15 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             string main = Path.Combine(directory, MainImageName);
             // Validate the slot before following it for any content enumeration.
             LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
+            if (File.Exists(main) &&
+                string.Equals(ComputeSha256(main), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                // This slot contains the transaction image from this or an earlier apply.
+                // Backing it up would make the prayer image look like a user original and
+                // preserve it across every later restore.
+                Trace("skip-application-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
+                continue;
+            }
             if (File.Exists(main)) targets.Add(main);
             foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix, SearchOption.TopDirectoryOnly))
             {

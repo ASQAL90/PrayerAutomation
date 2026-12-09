@@ -147,6 +147,14 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Lock screen: mode **Picture** mengembalikan gambar sebelumnya pada sesi terkunci yang sama tanpa unlock lalu lock. Mode **Spotlight** dan **Slideshow** mengembalikan pengaturan mode, tetapi tampilan aslinya baru terlihat setelah unlock lalu lock lagi atau Switch user. Status aplikasi dan dokumentasi diperbarui untuk menjelaskan perbedaan ini.
 - Sisa pekerjaan: build rilis 2.9.0 dilanjutkan setelah pengguna mengonfirmasi seluruh uji PC pada 9 Desember 2026, termasuk F08, F09, F10, dan hapus data uninstaller.
 
+### Build uji riwayat lock screen 2.9.1 — 9 Desember 2026
+
+- Perubahan: cache repair melewati slot gambar sholat agar slot itu tidak dicadangkan sebagai gambar asli; restore Spotlight/Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; restore Picture menghapus slot milik transaksi setelah verifikasi. Diagnostik memiliki blok terpisah untuk membersihkan riwayat lama dengan karantina dan hanya mempertahankan slot gambar aktif.
+- Harness Linux: **8 lock-screen check PASS** (slot aplikasi tidak dicadangkan, slot transaksi dibersihkan, karantina riwayat, capture/restore Spotlight, restore tanpa gambar sholat, fallback Picture hilang, capture/restore Picture, recheck setter) ditambah assertion status per mode. Build WPF x64 `0 Warning(s)`/`0 Error(s)`.
+- Publish portable x64 self-contained: enrichment **495.068** baris `timezoneUpdated`, `timezoneFailed=0`; prune 171,13 → **152,59 MiB** (16 file). ZIP **71.061.874 byte**, SHA256 `f33a903c5200ed228ca5a37035f732af36b9a91749adcc300cede17043d45793`. `AyoJamaah.dll` SHA256 `b29ee3070681e8c84a838d07ad31b0e41cb42d1d599edf56fbbccd78d4dd9680`, assembly `2.9.1.0`, PE `0x8664`. ZIP lolos `unzip -t`.
+- Artefak: `/storage/emulated/0/Develop/AyoJamaah-build-2.9.1-history/AyoJamaah-2.9.1-history-test-win-x64.zip`. Hanya portable x64; tidak ada installer, x86, atau rilis.
+- Belum diuji di Windows: jumlah slot sebelum/sesudah transaksi, tombol diagnostik, UAC, dan tampilan LockApp. Uji PC harus mencakup F09/F10 dan pembersihan riwayat lama. Pembersihan slot adalah tindakan lanjutan di luar dukungan resmi Microsoft; slot dicadangkan sebelum dihapus.
+
 ### Build lokal dengan pesan status per mode — 9 Desember 2026
 
 - Perubahan source: status pemulihan memakai pesan berbeda untuk Picture, Spotlight, dan Slideshow. `LockScreenBackgroundMode` dipindah ke file sendiri. Tombol **Kembalikan gambar semula** mempertahankan pesan yang dipublikasikan scheduler dan menampilkan "Tidak ada gambar sholat sementara yang perlu dikembalikan." bila tidak ada transaksi.

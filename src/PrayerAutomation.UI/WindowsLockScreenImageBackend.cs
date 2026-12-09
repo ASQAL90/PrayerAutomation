@@ -277,27 +277,33 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             canWrite: () => CheckTemporaryImage(snapshot) is
                 LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
 
-        // TrySetLockScreenImageAsync requires a different file name on replacement.
-        // Prepare a fresh managed copy and persist it before the setter so a failed
-        // attempt remains classifiable and retryable by the normal ownership rules.
-        if (CheckTemporaryImage(snapshot) is not
-            (LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage))
-            throw new InvalidOperationException("The lock-screen source changed before the fresh restore copy was prepared.");
-        LockScreenRestoreSnapshot repaintSnapshot = PrepareRepaintCopy(snapshot);
-        string repaintPath = repaintSnapshot.PreviousMode == LockScreenBackgroundMode.Picture
-            ? repaintSnapshot.PreviousImagePath!
-            : repaintSnapshot.TemporaryImagePath;
-        await _native.SetImageForRestoreAsync(repaintPath,
-            () => CheckTemporaryImage(snapshot) is
-                LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
-            cancellationToken).ConfigureAwait(false);
-        _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
-            canWrite: () => CheckTemporaryImage(repaintSnapshot) is
-                LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
+        LockScreenRestoreSnapshot finalSnapshot = snapshot;
+        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+        {
+            // TrySetLockScreenImageAsync requires a different file name on replacement.
+            // Prepare a fresh managed copy and persist it before the setter so a failed
+            // attempt remains classifiable and retryable by the normal ownership rules.
+            if (CheckTemporaryImage(snapshot) is not
+                (LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage))
+                throw new InvalidOperationException("The lock-screen source changed before the fresh restore copy was prepared.");
+            finalSnapshot = PrepareRepaintCopy(snapshot);
+            await _native.SetImageForRestoreAsync(finalSnapshot.PreviousImagePath!,
+                () => CheckTemporaryImage(snapshot) is
+                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+                cancellationToken).ConfigureAwait(false);
+            _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
+                canWrite: () => CheckTemporaryImage(finalSnapshot) is
+                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
+        }
+        // Spotlight and Slideshow restore by mode only. Selecting a fresh Picture source
+        // here would leave the prayer image in Windows' Picture history and make a later
+        // user selection compete with that stale slot.
 
         if (!IsRestored(snapshot))
             throw new InvalidOperationException("The previous lock-screen mode or image could not be verified after restoration.");
-        TraceNativeState("restore-after", repaintSnapshot);
+        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+            _cacheRepair?.CleanupTemporarySlot(snapshot);
+        TraceNativeState("restore-after", finalSnapshot);
     }
 
     /// <inheritdoc/>

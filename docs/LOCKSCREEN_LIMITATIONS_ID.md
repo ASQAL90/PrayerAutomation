@@ -143,7 +143,9 @@ Path + SHA256 tetap diverifikasi seperti sebelumnya. Berkas yang masih ditampilk
 
 Windows mengikat turunan gambar lock screen ke **path sumber**, bukan ke isi berkas. Memakai ulang satu path membuat Windows membuka slot cache lama yang bisa berisi turunan gambar lama atau kosong. Bukti pengguna pada satu mesin yang sama: setelah isi `SystemData` dikosongkan, mode Picture/Spotlight/Slideshow normal, tetapi uji 2.4.0 dengan path stabil hanya menghasilkan hitam pekat; 2.3.1 dengan path GUID menghasilkan slot `LockScreen_D`/`LockScreen_E` dan gambar sholat yang benar. Path GUID memaksa Windows mengalokasikan slot baru tanpa UAC dan tanpa menyentuh cache sistem.
 
-Konsekuensinya, entri `Recent pictures` dapat bertambah. Aplikasi tidak menghapus entri lama. Bila perlu, bersihkan manual lewat **Settings → Personalization → Lock screen → Browse/riwayat gambar**. Jangan mengubah Registry, menaikkan privilege, restart LockApp, atau menghapus paksa cache sistem untuk tujuan ini.
+Perubahan 2.9.1: slot yang berisi gambar sholat tidak dicadangkan sebagai gambar asli, sehingga slot itu tidak dikembalikan ke gambar sholat pada setiap pemulihan. Pemulihan Spotlight/Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal ditulis tanpa memasang gambar baru. Setelah pemulihan Picture berhasil, slot gambar sholat milik aplikasi dihapus.
+
+Slot lama dari versi sebelumnya bisa dibersihkan lewat **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen**. Pembersihan menyentuh data sistem Windows yang tidak didokumentasikan untuk diedit, jadi statusnya adalah tindakan lanjutan di luar dukungan resmi Microsoft. Slot dicadangkan sebelum dihapus, hanya SID pengguna saat ini yang disentuh, dan slot yang cocok dengan gambar aktif dipertahankan. Jika helper izin gagal, pembersihan dibatalkan dan riwayat dibiarkan.
 
 Bagian ini tidak mengubah batas verifikasi: status tetap `verification=config-only visual=unverified` sampai penerimaan visual dilakukan pada Windows nyata.
 
@@ -159,7 +161,7 @@ Kasus ini masuk batas `visual=unverified`: path + SHA256 dan mode flag yang bena
 
 Korelasinya dengan regresi awal 2.4.0: versi itu sempat mengganti path GUID dengan satu nama stabil per peran. Panduan paket pemulihan manual mencatat bahwa reset satu slot hanya sementara karena pemilihan gambar lain dapat memakai slot riwayat lain yang masih berisi cache lama. Uji A/B setelah cache dikosongkan mengonfirmasi bahwa path stabil menghasilkan hitam, sedangkan path GUID menghasilkan slot baru dan gambar yang benar. Kini perilaku GUID dikembalikan, dengan seluruh jaminan safety 2.4.0 dipertahankan.
 
-Batasnya tetap tegas: paket pemulihan itu tindakan manual satu kali untuk cache yang sudah lama, bukan bagian aplikasi. Ia tidak menghapus entri `Recent pictures`, tidak mengubah config/journal aplikasi, dan tidak mengubah perilaku aplikasi. Aplikasi tidak mengadopsi UAC, penghentian LockApp, rename cache sistem, atau penghapusan isi `SystemData`; penghapusan manual yang pernah dilakukan pengguna adalah pemulihan satu kali dan sebaiknya tidak diulang tanpa kebutuhan nyata. Entri lama tetap dibersihkan manual lewat Settings Windows.
+Paket pemulihan manual itu tetap bukan bukti bahwa semua operasi cache aman untuk dijalankan otomatis. Aplikasi 2.9.1 memakai helper izin yang sudah ada untuk operasi terbatas: melewati slot gambar sholat saat cache repair, menghapus slot milik transaksi setelah pemulihan Picture, dan membersihkan riwayat lewat tombol diagnostik dengan cadangan. Aplikasi tidak restart LockApp dan tidak mengambil alih ownership folder sistem. Jika ada slot yang tidak dapat diverifikasi, aplikasi membiarkannya dan mencatatnya di log.
 
 Riset lengkap, 10 sumber primer/14 kutipan literal, dan bukti transaksi disimpan dalam arsip finalisasi di luar repo. Dokumen ini tidak menyatakan uji visible lock screen baru telah dilakukan.
 
