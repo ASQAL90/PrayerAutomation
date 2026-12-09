@@ -158,6 +158,15 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Setelah build kandidat ini, `docs/CHANGELOG.md` dan `docs/release-notes/2.9.0.md` diringkas menjadi perbedaan neto 2.7.1→2.9.0. Entri build lokal 2.8.x yang tidak pernah dirilis dihapus dari changelog publik; detailnya tetap ada di dokumen ini dan riwayat git. Karena `CHANGELOG.md` ditanam di DLL, build rilis final harus dibuat ulang setelah dokumen ini final. Installer kandidat di folder `...-status` masih memuat changelog lama dan tetap sah untuk uji perilaku.
 - Belum diuji di sini: tampilan dan klik nyata, perilaku lock screen setelah restore, mixed-DPI, serta install/upgrade/uninstall. F08 (cache rusak), F09 (Picture), F10 (Spotlight/Slideshow), dan hapus data uninstaller perlu dijalankan pada build ini di PC.
 
+### Publikasi 2.9.0 — 9 Desember 2026
+
+- PR [#37](https://github.com/ASQAL90/PrayerAutomation/pull/37) di-merge ke `master` sebagai `e6aeeee1e060d9ca7f8ae099548cb1e84e0bff0b`. Tag annotated `v2.9.0` (`b1a9861f356b716578ab8e5592c34e37d799a29f`) menunjuk ke commit merge tersebut.
+- Workflow `Release` run [`48292763307`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48292763307) selesai `success` dalam `10m44s`; environment `release` disetujui. Rilis [v2.9.0](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.0) terbit `2026-12-09T11:45:57Z` sebagai `draft=false`, `prerelease=false`, dan menjadi `/releases/latest`.
+- Rilis memuat 15 aset: installer universal/x64/x86 dalam EXE dan ZIP, portable x64/x86, manifest, `.sig`, dan delta pembaruan x64/x86, serta `SHA256SUMS.txt`. Body rilis berasal dari `docs/release-notes/2.9.0.md`; isinya identik kecuali newline akhir yang ditambahkan GitHub.
+- Hash utama: installer universal **76.453.405 byte** `9695400dbb6e292a4634fb7882c6ea137df51fc7f9e9c9e8176c727f57ef9b82`; installer x64 **53.952.680 byte** `4d038d61bba9fb7ff7a83093bb357d30823eba520ef0c0e554b5576e7ac39d2b`; installer x86 **50.542.207 byte** `7aeee07f1309c404c45051c1a9970103c23132f2bc689e1b388729532639e761`; portable x64 **68.461.602 byte** `2918d558ab548083f02b13dd2f2415eb3201ef5b8fd44a278f4335590290eae8`; portable x86 **64.695.773 byte** `442c4c47b5049e991749795c9498d717aa2d83cfcd5c81eed631c78dbfff2653`. Semua cocok dengan `SHA256SUMS.txt` dan digest aset GitHub.
+- Workflow Pages run [`48292555100`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48292555100) selesai `success` setelah merge, sehingga situs memakai versi 2.9.0.
+- Aset rilis dibangun CI Windows dengan Rust MSVC. Kandidat yang diuji pengguna dibangun lokal dengan Rust GNU; kode dan data sama, tetapi kombinasi toolchain CI tidak dijalankan ulang di PC.
+
 ### Build lokal 2.8.4 — 7 Desember 2026
 
 - Basis tetap branch `feat/lockscreen-cache-reliability`; versi dinaikkan dari 2.8.1 ke 2.8.4. Worktree eksperimen `TrySet`/`SetImageStream` tidak digabung.
