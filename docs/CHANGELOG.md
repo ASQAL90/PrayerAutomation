@@ -19,12 +19,12 @@
 - Pemulihan kini menjalankan restore turunan cache sebelum operasi gambar/mode native terakhir, sementara jurnal tetap disimpan sampai verifikasi selesai. Setelah itu ada satu pemilihan ulang terjaga sebagai kandidat invalidasi LockApp, lalu mode asal ditulis kembali. Keberhasilan visual repaint pada sesi terkunci yang sama masih harus diamati di Windows.
 - Pemilihan titik peta, koordinat manual, GPS, jaringan, dan first-run memakai `FindBundledTimeZoneId` dari dataset bawaan yang sudah diperkaya, bukan cache v2 lama tanpa `timezone_id`. Nama, koordinat, mdpl, dan zona waktu tetap terisi tanpa paket.
 - Status cache dibedakan antara data lokasi saja dan paket akurasi lengkap dengan poligon. Cache lama tetap terbaca; statusnya tidak lagi menyiratkan poligon sudah terpasang.
-- Pemulihan menyiapkan salinan gambar dengan nama file baru dan memakai `TrySetLockScreenImageAsync`, sesuai catatan Microsoft bahwa penggantian berulang membutuhkan nama berbeda. Identitas file baru dicatat di jurnal agar kegagalan tetap dapat dipulihkan. Ini masih kandidat repaint yang harus dibuktikan visual.
+- Pemulihan menyiapkan salinan gambar dengan nama file baru dan memakai `TrySetLockScreenImageAsync`, sesuai catatan Microsoft bahwa penggantian berulang membutuhkan nama berbeda. Identitas file baru dicatat di jurnal agar kegagalan tetap dapat dipulihkan. Uji PC menunjukkan setter berhasil tanpa repaint pada sesi terkunci yang sama.
 - Paket offline mendukung manifest v2 dan v3. `data-v3` diterbitkan sebagai prerelease terpisah dengan aset poligon resmi; release aplikasi dan `data-v2` tetap tidak berubah.
 - Unduhan baru disimpan di folder netral `offline-data\pack`, dan `installed.json` mencatat `dataset_version` dari manifest. Cache v3 lama yang masih berada di `offline-data\v2` dimigrasikan otomatis saat aplikasi mulai.
 - Setelah paket akurasi lengkap terpasang, checkbox dan tombol unduh dinonaktifkan. Keduanya aktif lagi hanya bila manifest GitHub menawarkan versi dataset atau snapshot yang lebih baru.
 - Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu; label lama yang hanya menyebut “paket akurasi global (tanggal)” tidak dipakai lagi.
-- Payload default kini memakai GeoTimeZone 7 code-only dari source pin yang sama. Arsip poligon resmi dipindahkan ke paket akurasi `data-v3` dan dimuat setelah verifikasi ukuran/SHA-256; kota utama tetap offline melalui `timezone_id`. Proyeksi WinRT embedded masih menjadi pekerjaan lanjutan.
+- Payload default kini memakai GeoTimeZone 7 code-only dari source pin yang sama. Arsip poligon resmi dipindahkan ke paket akurasi `data-v3` dan dimuat setelah verifikasi ukuran/SHA-256; kota utama tetap offline melalui `timezone_id`. Proyeksi WinRT embedded diparkir untuk rilis ini; payload tetap memakai proyeksi SDK.
 
 ## v2.8.4 (build lokal, belum dirilis)
 - Gambar dan turunan cache lock screen kini berada dalam satu persetujuan; checkbox cache tambahan dihapus.

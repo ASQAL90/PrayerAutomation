@@ -60,8 +60,8 @@ Menambah satu per satu hanya memindahkan lubang ke tipe berikutnya.
 
 ## Keputusan 2.9.0
 
-- Eksperimen diparkir; rilis memakai payload yang sudah teruji (installer 77.007.043
-  byte). Tidak ada klaim pengurangan ukuran pada catatan rilis.
+- Eksperimen diparkir; rilis memakai payload yang sudah teruji (installer terkompresi
+  sekitar 77 MB). Tidak ada klaim pengurangan ukuran pada catatan rilis.
 - Target MSBuild, filter generic instantiation, dan opsi `prune_publish.py --embedded`
   tetap disimpan agar pekerjaan bisa dilanjutkan, tetapi inert untuk build normal.
 - `PackageReference Microsoft.Windows.CsWinRT` hanya direstore saat
@@ -78,7 +78,8 @@ Menambah satu per satu hanya memindahkan lubang ke tipe berikutnya.
 2. Klarifikasi dukungan resmi: .NET 10 dengan TFM revisi `.1` mengaktifkan `cswinrtgen`
    dan CsWinRT 3 (menghasilkan `WinRT.Interop.dll`, bukan pengganti proyeksi SDK).
    Jalur embedded 2.3.1 kemungkinan bukan jalur yang didukung.
-3. CI Windows harus membuktikan: publish x64/x86 tanpa kedua assembly SDK, proyeksi
+3. CI Windows harus membuktikan: publish x64/x86 tanpa kedua assembly SDK, tidak ada entri
+   `Microsoft.Windows.SDK.NET`/`WinRT.Runtime` di `AyoJamaah.deps.json`, proyeksi
    internal tidak dipakai di signature publik/XAML, dan aplikasi berjalan di Windows 10
    build 19041+ serta Windows 11.
 

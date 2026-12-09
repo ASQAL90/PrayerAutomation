@@ -197,6 +197,12 @@ Assert(mainSource.Contains("PersistFullOfflineDataChoice", StringComparison.Ordi
     "Checkbox, status snapshot, gating versi, dan tautan kredit tersambung di jendela utama.");
 Assert(mainSource.Contains("_savedFormBaseline[FullOfflineDataDraftIndex] = enabled", StringComparison.Ordinal),
     "Centang paket data hanya memperbarui baseline checkbox, bukan seluruh form.");
+Assert(mainSource.Contains("if (_offlineDataDownloadCancellation is null) UpdateOfflineDataControls();", StringComparison.Ordinal),
+    "Perubahan checkbox tidak menyegarkan kontrol saat unduhan berjalan, sehingga tombol batal tetap aktif.");
+Assert(mainSource.Contains("DownloadFullDataCheckBox.IsEnabled = false;", StringComparison.Ordinal) &&
+       mainSource.Contains("DownloadFullDataButton.IsEnabled = true;", StringComparison.Ordinal) &&
+       mainSource.Contains("DownloadFullDataButton.Content = \"Batalkan unduhan\";", StringComparison.Ordinal),
+    "Saat unduhan dimulai, checkbox dinonaktifkan dan tombol unduhan tetap aktif untuk membatalkan.");
 Assert(mainSource.Contains("RestoreLastTabs()", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastMainTabIndex", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastDzikirTabIndex", StringComparison.Ordinal) &&

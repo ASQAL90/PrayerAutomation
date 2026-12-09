@@ -80,15 +80,6 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Percobaan `CsWinRTEmbedded` berhenti dengan `Exec format error` karena `cswinrt.exe` adalah executable Windows. Konfigurasi dikembalikan agar build lokal tetap berjalan; embedded projection harus dibangun dan diuji di Windows/CI. Lihat bagian **Eksperimen proyeksi embedded** di bawah.
 - Yang belum dibuktikan: repaint LockApp pada sesi terkunci yang sama, biaya validasi poligon saat startup, dan embedded projection WinRT. `data-v3` sudah diterbitkan sebagai prerelease terpisah.
 
-### Eksperimen proyeksi embedded — 9 Desember 2026
-
-- Workflow manual `.github/workflows/embedded-build.yml` sudah berjalan di Windows. Enam percobaan terakhir: `48226943355`, `48228408945`, `48229274179`, `48232803055`, `48233485181`, `48234186578`. Tidak ada yang mencapai publish penuh.
-- `48233485181` gagal di proyek `_wpftmp` dengan `CS0122` untuk `IUser`, `IUserWatcher`, `IStorageLibraryChangeTracker`, dan sejenisnya, lalu `CS0246 IUserAgeRange`.
-- `5284615` memangkas `CsWinRTIncludes` ke closure yang dipakai aplikasi. `48234186578` lolos error tipe hilang, tetapi gagal dengan `CS0029`/`CS0121` karena `WinRT.Runtime` ganda: targeting pack `Microsoft.Windows.SDK.NET.Ref` ditambahkan `ResolveTargetingPackAssets` setelah pembersihan paket CsWinRT.
-- Target `CsWinRTEmbeddedDropSdkProjection` menghapus kedua assembly SDK dari `@(Reference)` sebelum `ResolveAssemblyReferences`; semantik penghapusan item sudah diuji dengan proyek MSBuild kecil, tetapi target belum dijalankan di CI.
-- Simulasi lokal di proot Debian memakai sumber proyeksi hasil generate dari artifact CI dan `IncludeWindowsSDKRefFrameworkReferences=false`. Proyeksi hasil generate tidak dapat dikompilasi sendiri: `Windows.Storage.cs` merujuk `IStorageFolder`, `StorageFolder`, `StorageProvider`, `IStreamedFileDataRequest`, `StreamedFileFailureMode`, dan `Windows.System.User`; `Windows.System.UserProfile.cs` merujuk `Windows.System.User` dan `Windows.Globalization`; `Windows.Foundation.Metadata.cs` merujuk `Windows.Foundation.FoundationContract`; `Windows.UI.cs` merujuk `Color`, `IColors`, dan `IColorHelper`. Daftar include pra-pemangkasan pun tidak menutup tipe-tipe ini.
-- Keputusan: eksperimen **diparkir** untuk 2.9.0. Payload rilis tetap memakai proyeksi SDK dengan installer 77.007.043 byte. Target MSBuild, filter generic instantiation, dan `prune_publish.py --embedded` tetap disimpan tetapi inert kecuali `CsWinRTEmbedded=true`. Rincian dan prasyarat lanjutan ada di `docs/EMBEDDED_PROJECTION_ID.md`.
-
 ### Perbaikan lanjutan uji PC 2.9.0 — 8 Desember 2026 (log kedua)
 
 - Log kedua memuat 11 kegagalan `InvalidOperationException: Timeouts are not supported on this stream.` pada `LockScreenCachePermissionClient.PingServer`. Pipe sudah berhasil dibuat dan klien sudah terhubung, tetapi setter `ReadTimeout`/`WriteTimeout` selalu gagal karena `PipeStream` tidak mengimplementasikan properti timeout. Setter tersebut dihapus; pertukaran `ping` dipisahkan ke `ExchangePing` agar dapat diuji.
@@ -99,6 +90,27 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Artefak lanjutan: installer 103.513.671 byte, SHA256 `ddb4c7441e41c19ee17158aba931b0a4c2c1151a4edfce37d01feb181d5958ae`; ZIP x64 97.564.057 byte, SHA256 `98e89f31b38146a8de9f83da83b186af58388d16cedfc4659fe8da26a8094eed`; ZIP x86 93.809.039 byte, SHA256 `ce98146419fe4b7c16ad60e0750c90983ded3c11676d854380f17bcb805ae216`. Receipt/`--check-only` PASS (241/240 file), ZIP lolos CRC, dan salinan di `/storage/emulated/0/Develop/AyoJamaah-build-accuracy-290` cocok.
 - Konfirmasi pengguna pada build tersebut: **UAC hanya muncul sekali** saat persetujuan pertama atau saat aplikasi dibuka kembali setelah close/reboot; **overlay validasi tetap di lokasi field** dan tidak ikut bergulir saat scroll. Ini adalah hasil uji PC pengguna, bukan eksekusi smoke otomatis di Termux.
 - Sisa pekerjaan yang disepakati: repaint LockApp saat pemulihan dan pengurangan ukuran payload sesuai rencana. Keduanya dikerjakan sebagai fase berikutnya dan belum diklaim selesai.
+
+### Eksperimen proyeksi embedded — 9 Desember 2026
+
+- Workflow manual `.github/workflows/embedded-build.yml` sudah berjalan di Windows. Enam percobaan terakhir: `48226943355`, `48228408945`, `48229274179`, `48232803055`, `48233485181`, `48234186578`. Tidak ada yang mencapai publish penuh.
+- `48233485181` gagal di proyek `_wpftmp` dengan `CS0122` untuk `IUser`, `IUserWatcher`, `IStorageLibraryChangeTracker`, dan sejenisnya, lalu `CS0246 IUserAgeRange`.
+- `5284615` memangkas `CsWinRTIncludes` ke closure yang dipakai aplikasi. `48234186578` lolos error tipe hilang, tetapi gagal dengan `CS0029`/`CS0121` karena `WinRT.Runtime` ganda: targeting pack `Microsoft.Windows.SDK.NET.Ref` ditambahkan `ResolveTargetingPackAssets` setelah pembersihan paket CsWinRT.
+- Target `CsWinRTEmbeddedDropSdkProjection` menghapus kedua assembly SDK dari `@(Reference)` sebelum `ResolveAssemblyReferences`; semantik penghapusan item sudah diuji dengan proyek MSBuild kecil, tetapi target belum dijalankan di CI.
+- Simulasi lokal di proot Debian memakai sumber proyeksi hasil generate dari artifact CI dan `IncludeWindowsSDKRefFrameworkReferences=false`. Proyeksi hasil generate tidak dapat dikompilasi sendiri: `Windows.Storage.cs` merujuk `IStorageFolder`, `StorageFolder`, `StorageProvider`, `IStreamedFileDataRequest`, `StreamedFileFailureMode`, dan `Windows.System.User`; `Windows.System.UserProfile.cs` merujuk `Windows.System.User` dan `Windows.Globalization`; `Windows.Foundation.Metadata.cs` merujuk `Windows.Foundation.FoundationContract`; `Windows.UI.cs` merujuk `Color`, `IColors`, dan `IColorHelper`. Daftar include pra-pemangkasan pun tidak menutup tipe-tipe ini.
+- Keputusan: eksperimen **diparkir** untuk 2.9.0. Payload rilis tetap memakai proyeksi SDK (installer terkompresi sekitar 77 MB). Target MSBuild, filter generic instantiation, dan `prune_publish.py --embedded` tetap disimpan tetapi inert kecuali `CsWinRTEmbedded=true`. Rincian dan prasyarat lanjutan ada di `docs/EMBEDDED_PROJECTION_ID.md`.
+
+### Build final 2.9.0 — 9 Desember 2026
+
+- Basis source: commit `ae1f172` pada branch `feat/lockscreen-repaint-payload-291` (payload binary tidak terpengaruh perubahan dokumentasi/test yang belum di-commit). Build di proot Debian dengan .NET SDK 10.0.404, NSIS 3.11, dan flag `SelfContained=true`, `EnableWindowsTargeting=true`, `CsWinRTGenerateProjection=false`, `-m:1`, `UseSharedCompilation=false`.
+- Enrichment dijalankan pada salinan dataset di payload, bukan file repo: global **237.330** baris (14 kolom) dan Indonesia **257.738** baris (16 kolom); total 495.068 baris `timezoneUpdated`, `timezoneFailed=0`.
+- `prune_publish.py` PASS: x64 171,11 → **152,58 MiB** (16 file dihapus), x86 162,43 → **144,83 MiB** (16 file). `GeoTimeZoneData.zip` dan `Microsoft.Windows.SDK.NET.dll` tetap ada di payload SDK ini (embedded diparkir), tetapi arsip poligon bukan bagian payload default.
+- Receipt PASS: x64 **241** file, x86 **240** file, 12 shared. Hash `AyoJamaah.dll`: x64 `a76f0a599662ee55dfd97752f28638c28232cbf8a4d7001139c1102bd620fb8b`, x86 `fc57460f45e988ca7329ae8712645a2991260f03a5a2de004448584d5b7d874e`.
+- Installer universal: `AyoJamaah.Setup-2.9.0.exe`, **76.996.625 byte**, SHA256 `6c4fbdd73529fd806e723920bc45ce9637198f5b2143863d03bea4d31b73e38e`. `--check-only` PASS (241/240 file, 12 shared, versi 2.9.0).
+- ZIP portable: x64 **71.057.562 byte**, SHA256 `be71f0c9ad39178a13d636227f030d85abd891b9bbaebb8a444c37d9cc31f712`; x86 **67.345.920 byte**, SHA256 `5dfabbfec1128192b76cc8cce6b25108f8f155b304b54435f2b6a49d146ceec0`. Keduanya lolos `unzip -t` (CRC bersih).
+- PE payload terverifikasi: `AyoJamaah.exe` dan `prayer_core.dll` x64 `0x8664`, x86 `0x14c`. `AyoJamaah.dll` ber-versi `2.9.0.0`.
+- `tests/AdditionalReminderSmoke` (termasuk dua assertion baru untuk penguncian checkbox selama unduhan) berhasil **dikompilasi** di proot; eksekusinya tetap memerlukan Windows karena target `net10.0-windows`.
+- Yang masih harus dibuktikan di PC pengguna: unduhan paket v3 mendarat di `offline-data\pack` dengan `installed.json` `dataset_version: 3`, `v2` lama dihapus, status menyebut paket lengkap, checkbox/tombol terkunci setelah restart, dropdown lokasi tidak terbuka lagi setelah pin peta, dan UAC hanya sekali. Repaint LockApp pada sesi terkunci yang sama tetap tidak terbukti.
 
 ### Build lokal 2.8.4 — 7 Desember 2026
 
@@ -412,7 +424,7 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 - `OfflineDataDownloadService` menulis unduhan baru ke `%LOCALAPPDATA%\AyoJamaah\offline-data\pack` dan menyalin `dataset_version` manifest ke `installed.json`. Cache v3 lama di `offline-data\v2` dipindahkan saat cache pertama kali dibaca; folder lama dibersihkan setelah unduhan baru aktif.
 - `IsUpdateAvailableAsync` membandingkan `dataset_version` lalu snapshot manifest. Kontrol unduh hanya aktif bila paket belum lengkap atau manifest lebih baru; kegagalan jaringan tidak membuka kontrol.
 - Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu. Label lama yang hanya menyebut “paket akurasi global (tanggal)” dihapus.
-- Assertion statis ditambahkan di `AdditionalReminderSmoke` untuk folder netral, migrasi, dan gating versi. Build UI proot dan smoke test Windows belum dijalankan; unduhan nyata, migrasi cache pada mesin pengguna, dan tampilan kontrol nonaktif masih harus diuji di Windows.
+- Assertion statis ditambahkan di `AdditionalReminderSmoke` untuk folder netral, migrasi, dan gating versi. Assertion juga memeriksa bahwa `DownloadFullDataCheckBox_Changed` hanya memanggil `UpdateOfflineDataControls()` saat `_offlineDataDownloadCancellation` kosong, dan bahwa `DownloadFullData_Click` menonaktifkan `DownloadFullDataCheckBox` serta membiarkan tombol unduh aktif (`DownloadFullDataButton.IsEnabled = true`) sebagai tombol batal. Build UI proot dan smoke test Windows belum dijalankan; unduhan nyata, migrasi cache pada mesin pengguna, dan tampilan kontrol nonaktif masih harus diuji di Windows.
 
 ## Masih belum terverifikasi pada Windows nyata
 
