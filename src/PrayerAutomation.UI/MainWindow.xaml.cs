@@ -1335,7 +1335,6 @@ public partial class MainWindow : Window
             SelectNumericComboValue(ReminderMinutesBox, _settings.ReminderMinutes, "menit");
             ReminderMessageBox.Text = _settings.ReminderMessage;
             DownloadFullDataCheckBox.IsChecked = _settings.FullOfflineDataEnabled;
-            DownloadFullDataButton.IsEnabled = _settings.FullOfflineDataEnabled;
             SunnahFastingReminderCheckBox.IsChecked = _settings.SunnahFastingReminderEnabled;
             PublicHolidayReminderCheckBox.IsChecked = _settings.PublicHolidayReminderEnabled;
             IslamicHolidayReminderCheckBox.IsChecked = _settings.IslamicHolidayReminderEnabled;
@@ -1386,6 +1385,7 @@ public partial class MainWindow : Window
             UpdateOnlineGeocodingStatus();
         }
         finally { _loadingSettings = false; }
+        UpdateOfflineDataControls();
         UpdateWidgetOptionStates();
         UpdateStartupOptionStates();
         CalendarSourceHelp.Text = CalendarSourceNote(_settings.UsesKhgtCalendar, _settings.HijriDateCorrectionDays);
@@ -2660,13 +2660,17 @@ public partial class MainWindow : Window
                 _offlinePackSnapshot = snapshot;
                 _offlinePackComplete = hasPolygon;
                 DownloadFullDataStatus.Text = hasPolygon
-                    ? OfflineDataDownloadService.InstalledStatus(snapshot)
-                    : OfflineDataDownloadService.InstalledLocationOnlyStatus(snapshot);
+                    ? OfflinePackStatus.Installed(_offlinePackVersion)
+                    : OfflinePackStatus.LocationOnly(_offlinePackVersion);
+            }
+            else if (OfflineDataDownloadService.HasIncompleteCache())
+            {
+                DownloadFullDataStatus.Text = OfflinePackStatus.IncompleteCache;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            DownloadFullDataStatus.Text = "Cache paket akurasi global tidak dapat dibaca; memakai data bawaan.";
+            DownloadFullDataStatus.Text = OfflinePackStatus.IncompleteCache;
             _logSettingsError("Membaca cache data offline", ex);
         }
         UpdateOfflineDataControls();
@@ -2694,8 +2698,18 @@ public partial class MainWindow : Window
     {
         try
         {
-            _offlineDataUpdateAvailable = await _offlineDataDownloadService.IsUpdateAvailableAsync(
-                _offlinePackSnapshot, _offlinePackVersion, _offlinePackComplete, CancellationToken.None);
+            string checkedSnapshot = _offlinePackSnapshot;
+            int checkedVersion = _offlinePackVersion;
+            bool checkedComplete = _offlinePackComplete;
+            bool update = await _offlineDataDownloadService.IsUpdateAvailableAsync(
+                checkedSnapshot, checkedVersion, checkedComplete, CancellationToken.None);
+            // A download can finish while this startup check is still in flight.
+            // Its answer compared against the pre-download cache, so a stale result
+            // must not re-enable the controls after the pack was installed.
+            if (checkedSnapshot == _offlinePackSnapshot &&
+                checkedVersion == _offlinePackVersion &&
+                checkedComplete == _offlinePackComplete)
+                _offlineDataUpdateAvailable = update;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
         {

@@ -100,8 +100,9 @@ internal static class LockScreenNativeBoundarySmoke
             ModeFlags = (0, 1),
             HideImageInSpotlight = true
         };
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
         var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
         var transaction = new LockScreenImageTransaction(backend, store);
         DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
@@ -130,6 +131,71 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Spotlight capture/restart recovery requires only the saved mode, not an original image URI.");
     }
 
+    /// <summary>Verifies a Spotlight restore persists a fresh temporary-prefixed repaint image through the production journal.</summary>
+    /// <param name="root">Directory holding the synthetic fixture files.</param>
+    internal static async Task VerifySpotlightRestoreRepaintPersistsAsync(string root)
+    {
+        string directory = Path.Combine(root, "spotlight-repaint");
+        Directory.CreateDirectory(directory);
+        string prayerImage = Path.Combine(directory, "prayer.png");
+        File.WriteAllText(prayerImage, "synthetic-prayer-image");
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1) };
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+
+        Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
+            == LockScreenTransactionResult.Applied, "The Spotlight repaint fixture must first apply.");
+        string originalTemporary = store.Load()!.TemporaryImagePath;
+        Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                store.Load() is null,
+            "A Spotlight restore must persist its repaint journal through the production validator and then close it.");
+        Require(native.ModeFlags == (0, 1) && native.CurrentImagePath is not null &&
+                Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.Ordinal) &&
+                !File.Exists(originalTemporary),
+            "Spotlight restoration must select a fresh temporary-prefixed repaint image and delete the superseded temporary file.");
+        Console.WriteLine("PASS: production Spotlight restore persists a temporary-prefixed repaint image instead of an invalid restore-prefixed journal.");
+    }
+
+    /// <summary>Verifies a missing previous Picture image does not block apply and restores the working Spotlight mode.</summary>
+    /// <param name="root">Directory holding the synthetic fixture files.</param>
+    internal static async Task VerifyMissingPictureImageFallsBackAsync(string root)
+    {
+        string directory = Path.Combine(root, "picture-missing");
+        Directory.CreateDirectory(directory);
+        string prayerImage = Path.Combine(directory, "prayer.png");
+        string missingImage = Path.Combine(directory, "deleted-user-picture.png");
+        File.WriteAllText(prayerImage, "synthetic-prayer-image");
+        var native = new IsolatedLockScreenPlatform
+        {
+            ModeFlags = (0, 0),
+            MissingImagePath = missingImage
+        };
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+
+        Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
+            == LockScreenTransactionResult.Applied,
+            "A missing previous Picture image must not block the prayer-image test.");
+        LockScreenRestoreSnapshot captured = store.Load()!;
+        Require(captured.PreviousMode == LockScreenBackgroundMode.Spotlight &&
+                captured.PreviousSlideshowEnabled == 0 && captured.PreviousSpotlightEnabled == 1 &&
+                captured.PreviousImagePath is null && captured.PreviousImageSha256 is null,
+            "An inaccessible Picture source must journal Spotlight as the safe restore target, without a fake image backup.");
+        Require(native.ModeFlags == (0, 0) && native.CurrentImagePath is not null &&
+                native.CurrentImagePath != missingImage,
+            "The prayer image must still apply as Picture after the fallback journal is saved.");
+        Require(await transaction.RecoverAsync(false, start.AddMinutes(1), CancellationToken.None)
+                == LockScreenTransactionResult.Restored && native.ModeFlags == (0, 1) && store.Load() is null,
+            "Restoration after a missing Picture source must return the working Spotlight mode and close the journal.");
+        Console.WriteLine("PASS: a missing previous Picture image falls back to Spotlight, applies, and restores without blocking the user.");
+    }
+
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
     internal static async Task VerifyPictureCaptureRestoreAsync(string root)
@@ -141,8 +207,9 @@ internal static class LockScreenNativeBoundarySmoke
         File.WriteAllText(original, "synthetic-original-picture");
         File.WriteAllText(prayerImage, "synthetic-prayer-image");
         var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = original };
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
         var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
         var transaction = new LockScreenImageTransaction(backend, store);
         DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
         string originalHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(original)));
@@ -416,6 +483,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal (int SlideshowEnabled, int SpotlightEnabled) ModeFlags { get; set; }
     /// <summary>Current image path reported by the fake, or null when unavailable.</summary>
     internal string? CurrentImagePath { get; set; }
+    /// <summary>Path that models a missing previous Picture source; reading it throws like the production native platform.</summary>
+    internal string? MissingImagePath { get; set; }
     /// <summary>When true, Spotlight mode hides the image URI after mode writes.</summary>
     internal bool HideImageInSpotlight { get; set; }
     /// <summary>When true, the first Spotlight mode write throws once after restoring Spotlight.</summary>
@@ -459,7 +528,10 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     public string GetCurrentLocalImagePath()
     {
         ImageReadCalls++;
-        return CurrentImagePath ?? throw new InvalidOperationException("Synthetic unavailable lock-screen image URI.");
+        if (CurrentImagePath is not null) return CurrentImagePath;
+        if (MissingImagePath is not null)
+            throw new FileNotFoundException("Synthetic missing lock-screen image file.", MissingImagePath);
+        throw new InvalidOperationException("Synthetic unavailable lock-screen image URI.");
     }
 
     /// <summary>Simulates applying an image after the ownership guard allows it; honors injected callbacks and failures.</summary>

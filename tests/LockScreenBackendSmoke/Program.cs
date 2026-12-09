@@ -60,6 +60,8 @@ try
     await LockScreenNativeBoundarySmoke.VerifyActiveRecoveryBackoffAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyMaintenanceBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRecoveryWithoutOriginalImageAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreRepaintPersistsAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageFallsBackAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyRestoreModeBoundaryPreservesUserImageAsync(root);

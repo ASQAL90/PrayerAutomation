@@ -211,6 +211,10 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         {
             throw new InvalidDataException("A Spotlight/slideshow journal must not contain a Picture-mode image backup.");
         }
+        if (snapshot.PreviousImageUnavailable &&
+            (snapshot.PreviousMode != LockScreenBackgroundMode.Spotlight ||
+             snapshot.PreviousSlideshowEnabled != 0 || snapshot.PreviousSpotlightEnabled != 1))
+            throw new InvalidDataException("An unavailable Picture source must journal Spotlight as the safe restore target.");
         if (snapshot.CacheBackups is null)
             throw new InvalidDataException("The derived-cache recovery list is missing.");
         foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
