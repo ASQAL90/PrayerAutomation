@@ -93,6 +93,10 @@ public partial class MainWindow : Window
     // SelectionChanged handlers from rendering the same year twice.
     private bool _syncingYearSelectors;
     private readonly OfflineDataDownloadService _offlineDataDownloadService = new(new HttpClient());
+    private int _offlinePackVersion;
+    private string _offlinePackSnapshot = string.Empty;
+    private bool _offlinePackComplete;
+    private bool _offlineDataUpdateAvailable;
     private CancellationTokenSource? _offlineDataDownloadCancellation;
 
     /// <summary>Initializes the window with the default settings store and startup registration.</summary>
@@ -2646,15 +2650,45 @@ public partial class MainWindow : Window
         try
         {
             if (_offlineDataDownloadService.TryLoadCached(out string snapshot, out bool hasPolygon))
+            {
+                _offlinePackVersion = _offlineDataDownloadService.GetInstalledDatasetVersion();
+                _offlinePackSnapshot = snapshot;
+                _offlinePackComplete = hasPolygon;
                 DownloadFullDataStatus.Text = hasPolygon
                     ? OfflineDataDownloadService.InstalledStatus(snapshot)
                     : OfflineDataDownloadService.InstalledLocationOnlyStatus(snapshot);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             DownloadFullDataStatus.Text = "Cache paket akurasi global tidak dapat dibaca; memakai data bawaan.";
             _logSettingsError("Membaca cache data offline", ex);
         }
+        UpdateOfflineDataControls();
+        _ = CheckOfflineDataUpdateAsync();
+    }
+
+    /// <summary>Enables the pack controls only when a download is needed or an update exists.</summary>
+    private void UpdateOfflineDataControls()
+    {
+        bool canDownload = !_offlinePackComplete || _offlineDataUpdateAvailable;
+        DownloadFullDataCheckBox.IsEnabled = canDownload;
+        DownloadFullDataButton.IsEnabled = canDownload && DownloadFullDataCheckBox.IsChecked == true;
+    }
+
+    /// <summary>Checks GitHub for a newer accuracy pack and enables the controls only then.</summary>
+    private async Task CheckOfflineDataUpdateAsync()
+    {
+        try
+        {
+            _offlineDataUpdateAvailable = await _offlineDataDownloadService.IsUpdateAvailableAsync(
+                _offlinePackSnapshot, _offlinePackVersion, _offlinePackComplete, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+        {
+            _offlineDataUpdateAvailable = false;
+        }
+        UpdateOfflineDataControls();
     }
 
     /// <summary>Loads the embedded dzikir and doa catalog into the three sub-tabs.</summary>
@@ -2722,8 +2756,7 @@ public partial class MainWindow : Window
 
     private void DownloadFullDataCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        bool enabled = DownloadFullDataCheckBox.IsChecked == true;
-        DownloadFullDataButton.IsEnabled = enabled;
+        UpdateOfflineDataControls();
         if (_loadingSettings || _offlineDataDownloadCancellation is not null) return;
         PersistFullOfflineDataChoice(enabled);
     }
@@ -2787,6 +2820,11 @@ public partial class MainWindow : Window
             if (result.Installed)
             {
                 DownloadFullDataCheckBox.IsChecked = true;
+                _offlineDataDownloadService.TryLoadCached(out string snapshot, out bool hasPolygon);
+                _offlinePackVersion = _offlineDataDownloadService.GetInstalledDatasetVersion();
+                _offlinePackSnapshot = snapshot;
+                _offlinePackComplete = hasPolygon;
+                _offlineDataUpdateAvailable = false;
                 PersistFullOfflineDataChoice(true);
             }
         }
@@ -2804,7 +2842,7 @@ public partial class MainWindow : Window
             _offlineDataDownloadCancellation.Dispose();
             _offlineDataDownloadCancellation = null;
             DownloadFullDataButton.Content = "Unduh paket akurasi global";
-            DownloadFullDataButton.IsEnabled = DownloadFullDataCheckBox.IsChecked == true;
+            UpdateOfflineDataControls();
             DownloadFullDataProgress.Visibility = Visibility.Collapsed;
         }
     }

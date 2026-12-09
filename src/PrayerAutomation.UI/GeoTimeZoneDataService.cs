@@ -30,13 +30,33 @@ internal static class GeoTimeZoneDataService
     private static bool _initialized;
     private static string? _dataDirectoryOverride;
 
-    /// <summary>Directory containing the optional accuracy pack.</summary>
-    internal static string DataDirectory => _dataDirectoryOverride ?? Path.Combine(
+    /// <summary>Version-neutral directory used for new pack installs.</summary>
+    internal static string InstallDirectory => _dataDirectoryOverride ?? Path.Combine(DataRootDirectory, "pack");
+
+    /// <summary>Directory containing the active optional accuracy pack.</summary>
+    /// <remarks>
+    /// The neutral <c>pack</c> directory wins so a v3 download no longer appears to live in
+    /// <c>v2</c>. Legacy installs keep working from their old directory until replaced.
+    /// </remarks>
+    internal static string DataDirectory => _dataDirectoryOverride ?? ResolveActiveDirectory();
+
+    private static string DataRootDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "AyoJamaah", "offline-data", "v2");
+        "AyoJamaah", "offline-data");
+
+    private static string ResolveActiveDirectory()
+    {
+        string current = Path.Combine(DataRootDirectory, "pack");
+        if (Directory.Exists(current)) return current;
+        string legacy = Path.Combine(DataRootDirectory, "v2");
+        return Directory.Exists(legacy) ? legacy : current;
+    }
 
     /// <summary>True after the verified polygon archive has been accepted by GeoTimeZone.</summary>
     internal static bool IsInitialized => _initialized;
+
+    /// <summary>True when a smoke fixture redirected the data directory.</summary>
+    internal static bool IsUsingTestDirectory => _dataDirectoryOverride is not null;
 
     /// <summary>Redirects the data directory for an isolated smoke fixture.</summary>
     /// <param name="directory">Fixture directory, or null to restore the production default.</param>
