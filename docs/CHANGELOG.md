@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## v2.9.1
+- Slot gambar sholat tidak lagi dicadangkan sebagai gambar asli, sehingga riwayat lock screen tidak terus terisi gambar sholat setelah setiap transaksi.
+- Pemulihan Spotlight dan Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal dikembalikan tanpa menambah slot baru.
+- Setelah pemulihan Picture berhasil, slot gambar sholat milik aplikasi dibersihkan.
+- Pengaturan → Penyimpanan & diagnostik memiliki tombol **Bersihkan riwayat gambar lock screen** untuk membersihkan slot lama dengan cadangan; gambar aktif dan berkas asli tidak dihapus. Tindakan ini di luar dukungan resmi Microsoft.
+
 ## v2.9.0
 - Data lokasi bawaan menyimpan zona waktu setiap kota. Memilih kota mengisi zona waktu tanpa paket tambahan; paket akurasi opsional menambah batas wilayah dan zona untuk koordinat arbitrer.
 - Pencarian lewat peta, koordinat manual, GPS, dan jaringan memakai zona dari batas wilayah, lalu zona penyedia atau kota terdekat. Zona lokasi sebelumnya tidak diwarisi.

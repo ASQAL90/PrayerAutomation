@@ -131,9 +131,9 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Spotlight capture/restart recovery requires only the saved mode, not an original image URI.");
     }
 
-    /// <summary>Verifies a Spotlight restore persists a fresh temporary-prefixed repaint image through the production journal.</summary>
+    /// <summary>Verifies Spotlight restore does not select the prayer image again after restoring its mode.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
-    internal static async Task VerifySpotlightRestoreRepaintPersistsAsync(string root)
+    internal static async Task VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(string root)
     {
         string directory = Path.Combine(root, "spotlight-repaint");
         Directory.CreateDirectory(directory);
@@ -149,14 +149,15 @@ internal static class LockScreenNativeBoundarySmoke
         Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
             == LockScreenTransactionResult.Applied, "The Spotlight repaint fixture must first apply.");
         string originalTemporary = store.Load()!.TemporaryImagePath;
+        int imageWritesAfterApply = native.ImageWriteCalls;
         Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
                 store.Load() is null,
-            "A Spotlight restore must persist its repaint journal through the production validator and then close it.");
-        Require(native.ModeFlags == (0, 1) && native.CurrentImagePath is not null &&
-                Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.Ordinal) &&
-                !File.Exists(originalTemporary),
-            "Spotlight restoration must select a fresh temporary-prefixed repaint image and delete the superseded temporary file.");
-        Console.WriteLine("PASS: production Spotlight restore persists a temporary-prefixed repaint image instead of an invalid restore-prefixed journal.");
+            "A Spotlight restore must close its journal after the mode is verified.");
+        Require(native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWritesAfterApply,
+            "Spotlight restoration must not select the prayer image again; the restored mode is enough.");
+        Require(File.Exists(originalTemporary),
+            "The current image file must be retained while Windows may still reference it.");
+        Console.WriteLine("PASS: Spotlight restore keeps its mode without selecting the prayer image again.");
     }
 
     /// <summary>Verifies a missing previous Picture image does not block apply and restores the working Spotlight mode.</summary>

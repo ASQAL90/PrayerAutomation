@@ -1939,6 +1939,30 @@ public partial class MainWindow : Window
             : "Cache dibersihkan; sekitar " + StorageMaintenance.FormatBytes(freed) + " ruang dibebaskan.";
     }
 
+    /// <summary>Clears old lock-screen picture history while keeping the current Picture image.</summary>
+    private async void ClearLockScreenHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is not App app) return;
+        if (!ConfirmDialog.Ask(this, "Bersihkan riwayat gambar lock screen",
+            "Hapus riwayat gambar lock screen selain gambar yang sedang dipakai?\n\n" +
+            "Gambar asli dan gambar aktif tidak dihapus. Aplikasi menyimpan cadangan slot yang dibersihkan. " +
+            "Tindakan ini di luar dukungan resmi Microsoft.",
+            "Bersihkan"))
+            return;
+
+        ClearLockScreenHistoryButton.IsEnabled = false;
+        LockScreenHistoryStatusText.Text = "Membersihkan riwayat…";
+        try
+        {
+            LockScreenHistoryCleanupOutcome outcome = await app.ClearLockScreenHistoryAsync();
+            LockScreenHistoryStatusText.Text = outcome.Message;
+        }
+        finally
+        {
+            ClearLockScreenHistoryButton.IsEnabled = true;
+        }
+    }
+
     /// <summary>Resets all settings to factory defaults after confirmation.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Event arguments.</param>

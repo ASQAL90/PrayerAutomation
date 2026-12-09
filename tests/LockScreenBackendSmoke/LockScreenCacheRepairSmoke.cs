@@ -242,6 +242,50 @@ internal static class LockScreenCacheRepairSmoke
         Console.WriteLine("PASS: identical image content does not share artifact ownership across transactions.");
     }
 
+    internal static void VerifyAppOwnedSlotIsNotBackedUp(string root)
+    {
+        string directory = Path.Combine(root, "cache-app-owned-slot");
+        (string cacheRoot, string source, LockScreenRestoreSnapshot snapshot, var store,
+            WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+        string appSlot = Path.Combine(cacheRoot, "LockScreen_B");
+        Directory.CreateDirectory(appSlot);
+        string appMain = Path.Combine(appSlot, "LockScreen.jpg");
+        string appVariant = Path.Combine(appSlot, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(source, appMain);
+        File.WriteAllText(appVariant, "prayer-variant");
+        repair.Apply(snapshot, store.Save, CancellationToken.None);
+        Require(File.ReadAllText(appMain) == "synthetic-source" &&
+                File.ReadAllText(appVariant) == "prayer-variant" &&
+                snapshot.CacheBackups.All(item =>
+                    !item.TargetPath.StartsWith(appSlot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)),
+            "An application-owned slot must not be backed up or overwritten as a user original.");
+        Console.WriteLine("PASS: application-owned lock-screen slots are preserved instead of becoming user originals.");
+    }
+
+    internal static void VerifyTemporarySlotCleanup(string root)
+    {
+        string directory = Path.Combine(root, "cache-temporary-slot-cleanup");
+        (string cacheRoot, string source, LockScreenRestoreSnapshot snapshot, var store,
+            WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+        string appSlot = Path.Combine(cacheRoot, "LockScreen_B");
+        Directory.CreateDirectory(appSlot);
+        string appMain = Path.Combine(appSlot, "LockScreen.jpg");
+        string appVariant = Path.Combine(appSlot, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(source, appMain);
+        File.WriteAllText(appVariant, "prayer-variant");
+        string userMain = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+        LockScreenRestoreSnapshot pictureSnapshot = snapshot with
+        {
+            PreviousMode = LockScreenBackgroundMode.Picture,
+            PreviousSlideshowEnabled = 0,
+            PreviousSpotlightEnabled = 0
+        };
+        repair.CleanupTemporarySlot(pictureSnapshot);
+        Require(!File.Exists(appMain) && !File.Exists(appVariant) && File.Exists(userMain),
+            "Successful Picture restore must remove only the application-owned slot.");
+        Console.WriteLine("PASS: Picture restore removes the application-owned lock-screen slot.");
+    }
+
     internal static void VerifyTargetScope(string root)
     {
         string directory = Path.Combine(root, "cache-target-scope");
@@ -317,6 +361,7 @@ internal sealed class FailOnceRestoreCacheRepair(ILockScreenCacheRepair inner) :
         inner.Restore(snapshot, cancellationToken);
     }
     public void Cleanup(LockScreenRestoreSnapshot snapshot) => inner.Cleanup(snapshot);
+    public void CleanupTemporarySlot(LockScreenRestoreSnapshot snapshot) => inner.CleanupTemporarySlot(snapshot);
 }
 
 /// <summary>Permission fake that never invokes UAC or a real ACL operation.</summary>
