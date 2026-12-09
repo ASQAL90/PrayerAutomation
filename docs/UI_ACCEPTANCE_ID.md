@@ -116,19 +116,21 @@ Failure scheduler dan interruption sudah diuji memakai backend/native platform t
 
 ## E. Uji data lokasi 2.5.1 — belum dijalankan
 
-Bagian ini dimulai untuk build `2.5.1`; F01 dan F07 diperbarui untuk build `2.9.0`. Kolom **Hasil Anda** belum diisi; menjalankan checklist ini tidak berarti rilis atau uji pembaruan `2.4.3` sudah diperintahkan.
+Bagian ini dimulai untuk build `2.5.1`; F01–F03 dan F08–F09 diperbarui untuk build `2.9.0`. Kolom **Hasil Anda** belum diisi; menjalankan checklist ini tidak berarti rilis atau uji pembaruan `2.4.3` sudah diperintahkan.
 
 | ID | Tindakan | Hasil yang diharapkan | Hasil Anda |
 |---|---|---|---|
 | F01 | Buka Pengaturan tanpa menyentuh opsi paket akurasi. | Checkbox **Paket akurasi lokasi & zona waktu global** tidak dicentang dan tombol **Unduh paket akurasi global** nonaktif. Tidak ada unduhan otomatis; data bawaan tetap dipakai. | Belum diuji |
 | F02 | Centang izin, klik unduh, lalu amati progres; klik **Batalkan unduhan** sebelum selesai. | Progres/status bergerak tanpa UI membeku; checkbox izin dinonaktifkan selama unduhan dan tombol berubah menjadi batal serta tetap aktif. Pembatalan menghentikan unduhan, membereskan berkas sementara, dan data bawaan tetap dipakai. | Belum diuji |
-| F03 | Centang lagi, unduh sampai selesai, tutup aplikasi, putuskan internet, lalu buka kembali. | Status menyebut paket tersedia dari cache; pencarian tetap memakai data terverifikasi tanpa internet. Bila hash tidak cocok, aplikasi kembali ke data bawaan dan status menjelaskannya. | Belum diuji |
+| F03 | Centang lagi, unduh sampai selesai, tutup aplikasi, putuskan internet, lalu buka kembali. | Status menyebut **Paket akurasi lengkap v3 terpasang** tanpa tanggal snapshot; checkbox dan tombol unduh tetap nonaktif setelah restart. Pencarian tetap memakai data terverifikasi tanpa internet. Bila hash tidak cocok, aplikasi kembali ke data bawaan dan status menjelaskannya. | Belum diuji |
 | F04 | Cari `Cibarusa`, `Cibarusah`, `Cileungsi`, `Cileungsir`, dan `Cicendo` satu per satu; pilih hasil yang sesuai. | Kelima nama tetap merupakan tempat berbeda, kabupaten/kota sesuai, dan tidak ada alias yang menimpa nama resmi. | Belum diuji |
 | F05 | Isi lokasi lewat koordinat manual, pilihan nama lokal, perkiraan jaringan, dan GPS. | Enam kolom — nama, mdpl, zona waktu, lintang, bujur, dan metode — terisi di semua jalur. Pilihan Muhammadiyah 99 di Indonesia tidak ditimpa. GPS dan jaringan tidak mewarisi zona lokasi sebelumnya; bila poligon tidak tersedia, zona diambil dari provider atau kota terdekat. | Belum diuji |
 | F06 | Gunakan titik `-6.4106170,107.0961768` dan `-6.23489335,106.98961635`. | GPS menghasilkan permukiman terdekat yang benar-benar dekat, bukan dipaksa menjadi `Cibarusa`; jaringan menghasilkan `Bekasi, Kota Bekasi`. Nilai mdpl tidak kosong dan sumber ketinggian tercatat pada data. | Belum diuji |
 | F07 | Pilih kota dari daftar lokasi pada build yang datasetnya sudah memuat `timezone_id`, lalu bandingkan dengan koordinat manual di titik yang sama. | Pilihan kota mengisi zona dari baris dataset; koordinat manual tetap memakai hasil poligon. Keduanya sama untuk kota besar, dan tidak ada pengecualian yang menghentikan pengisian form. | Belum diuji |
+| F08 | Setelah paket lengkap terpasang, hapus `global.tsv.gz` (atau rusakkan isinya) di `%LOCALAPPDATA%\PrayerAutomation\offline-data\pack`, lalu buka aplikasi. | Aplikasi tidak crash. Status menjelaskan cache **tidak lengkap atau rusak** dan meminta unduh ulang; pencarian tetap memakai data bawaan, dan checkbox/tombol unduh tersedia lagi. | Belum diuji |
+| F09 | Pada profil bersih dengan mode lock screen **Picture**, jalankan **Coba gambar sholat (1 menit)** tanpa gambar aplikasi sebelumnya, lalu **Kembalikan gambar semula**. | Apply tidak gagal dengan pesan “current lock-screen image file is not accessible”. Bila gambar Picture lama masih dapat diakses, mode/gambar itu kembali; bila tidak, pemulihan memakai Spotlight yang berfungsi dan mencatat fallback di log. Gambar sholat tidak tertinggal setelah pemulihan. | Belum diuji |
 
-Uji F02–F03 memakai jaringan yang tersedia di PC uji; jangan mengirim kredensial atau data pribadi. F05–F06 memakai koordinat contoh di atas, bukan lokasi nyata bila tidak diperlukan.
+Uji F02–F03 memakai jaringan yang tersedia di PC uji; jangan mengirim kredensial atau data pribadi. F05–F06 memakai koordinat contoh di atas, bukan lokasi nyata bila tidak diperlukan. F08 menghapus/mengubah berkas cache secara sengaja; catat bahwa unduhan ulang diperlukan. F09 memakai profil uji bersih agar gambar Picture lama tidak menjadi variabel tambahan.
 
 ## F. Jika hasil tidak sesuai
 

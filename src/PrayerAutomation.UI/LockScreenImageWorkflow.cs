@@ -82,7 +82,8 @@ internal sealed record LockScreenRestoreSnapshot(
     string TemporaryImageSha256,
     DateTimeOffset RestoreAtUtc,
     bool IsApplied,
-    bool RestoreRequested = false)
+    bool RestoreRequested = false,
+    bool PreviousImageUnavailable = false)
 {
     /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
     public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];

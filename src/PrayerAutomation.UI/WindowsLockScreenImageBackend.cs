@@ -58,14 +58,43 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 throw new InvalidOperationException("The previous lock-screen mode cannot be identified safely.");
 
             string? originalImagePath = null;
+            bool previousImageUnavailable = false;
             if (mode == LockScreenBackgroundMode.Picture)
             {
-                // Read the Picture source before preparing new managed files so a stale
-                // active transaction image is never overwritten while Windows exposes it.
-                originalImagePath = GetCurrentLocalImagePath();
-                currentLocalImagePath = originalImagePath;
-                if (Path.GetFileName(originalImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("An unowned temporary lock-screen image is active; it will not be overwritten.");
+                try
+                {
+                    // Read the Picture source before preparing new managed files so a stale
+                    // active transaction image is never overwritten while Windows exposes it.
+                    string candidate = GetCurrentLocalImagePath();
+                    if (Path.GetFileName(candidate).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // A managed temporary file belongs to an earlier transaction. Using it as
+                        // the Picture backup would restore the prayer image instead of the user's
+                        // original picture, so it is an unavailable source for restore purposes.
+                        Trace("snapshot-fallback", "previous Picture source is a managed temporary image; restoring Spotlight");
+                        previousImageUnavailable = true;
+                    }
+                    else
+                    {
+                        originalImagePath = candidate;
+                        currentLocalImagePath = candidate;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
+                {
+                    // Windows can leave Picture mode pointing at a file that no longer exists
+                    // (for example a temporary image from an earlier session). A missing source
+                    // must not block the prayer image; Spotlight is the safe restore target.
+                    Trace("snapshot-fallback", $"previous Picture image unavailable: {ex.GetType().Name}; restoring Spotlight");
+                    previousImageUnavailable = true;
+                }
+                if (previousImageUnavailable)
+                {
+                    mode = LockScreenBackgroundMode.Spotlight;
+                    slideshowEnabled = 0;
+                    spotlightEnabled = 1;
+                    currentLocalImagePath = null;
+                }
             }
             else
             {
@@ -100,9 +129,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 TemporaryImagePath: temporaryImagePath,
                 TemporaryImageSha256: temporaryImageHash,
                 RestoreAtUtc: restoreAtUtc,
-                IsApplied: false);
+                IsApplied: false,
+                PreviousImageUnavailable: previousImageUnavailable);
             CleanupOrphanedManagedFiles(currentLocalImagePath, temporaryImagePath, previousImagePath);
-            Trace("snapshot", $"previousMode={mode} slideshowFlag={slideshowEnabled} spotlightFlag={spotlightEnabled} visual=unverified");
+            Trace("snapshot", $"previousMode={mode} slideshowFlag={slideshowEnabled} spotlightFlag={spotlightEnabled} previousImageUnavailable={previousImageUnavailable} visual=unverified");
             return snapshot;
         }
         catch
@@ -120,12 +150,13 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         cancellationToken.ThrowIfCancellationRequested();
         if (!_native.IsSupported())
             throw new InvalidOperationException("The Windows user-profile lock-screen API is not supported.");
-        if (!IsRestored(snapshot))
+        if (!IsRestored(snapshot) && !IsFallbackApplySource(snapshot))
             throw new InvalidOperationException("The lock-screen state changed after its recovery snapshot was captured.");
         if (!string.Equals(ComputeSha256(snapshot.TemporaryImagePath), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The temporary lock-screen image does not match its saved hash.");
 
-        await _native.SetImageAsync(snapshot.TemporaryImagePath, () => IsRestored(snapshot), cancellationToken).ConfigureAwait(false);
+        bool SourceUnchanged() => IsRestored(snapshot) || IsFallbackApplySource(snapshot);
+        await _native.SetImageAsync(snapshot.TemporaryImagePath, SourceUnchanged, cancellationToken).ConfigureAwait(false);
         if (CheckTemporaryImage(snapshot) != LockScreenImageOwnership.TemporaryImage)
             throw new InvalidOperationException("Windows did not expose the newly selected lock-screen image for verification.");
 
@@ -303,6 +334,23 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         }
     }
 
+    /// <summary>Confirms the unchanged Picture source state for a fallback journal before apply.</summary>
+    /// <param name="snapshot">Snapshot captured with <see cref="LockScreenRestoreSnapshot.PreviousImageUnavailable"/>.</param>
+    /// <returns>True when the current state is still the Picture mode observed at capture.</returns>
+    private bool IsFallbackApplySource(LockScreenRestoreSnapshot snapshot)
+    {
+        if (!snapshot.PreviousImageUnavailable || snapshot.IsApplied) return false;
+        try
+        {
+            (int slideshowEnabled, int spotlightEnabled) = _native.ReadModeFlags();
+            return LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) == LockScreenBackgroundMode.Picture;
+        }
+        catch (Exception ex) when (IsVerificationFailure(ex))
+        {
+            return false;
+        }
+    }
+
     /// <inheritdoc/>
     public void CompleteRecovery(LockScreenRestoreSnapshot snapshot)
     {
@@ -323,21 +371,25 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <returns>A snapshot whose active restore image has a new file name.</returns>
     private LockScreenRestoreSnapshot PrepareRepaintCopy(LockScreenRestoreSnapshot snapshot)
     {
-        string source = snapshot.PreviousMode == LockScreenBackgroundMode.Picture
-            ? snapshot.PreviousImagePath!
-            : snapshot.TemporaryImagePath;
-        string expectedHash = snapshot.PreviousMode == LockScreenBackgroundMode.Picture
-            ? snapshot.PreviousImageSha256!
-            : snapshot.TemporaryImageSha256;
-        string fresh = Path.Combine(_directory,
-            LockScreenStatePaths.NewRestoreImageName(Path.GetExtension(source)));
+        bool restoresPictureImage = snapshot.PreviousMode == LockScreenBackgroundMode.Picture;
+        string source = restoresPictureImage ? snapshot.PreviousImagePath! : snapshot.TemporaryImagePath;
+        string expectedHash = restoresPictureImage ? snapshot.PreviousImageSha256! : snapshot.TemporaryImageSha256;
+        // The journal validates TemporaryImagePath against the temporary prefix and
+        // PreviousImagePath against the restore prefix. A dynamic-mode repaint is a
+        // fresh temporary source, not a Picture backup.
+        string fresh = Path.Combine(_directory, restoresPictureImage
+            ? LockScreenStatePaths.NewRestoreImageName(Path.GetExtension(source))
+            : LockScreenStatePaths.NewTemporaryImageName(Path.GetExtension(source)));
+        string freshPrefix = restoresPictureImage
+            ? LockScreenStatePaths.RestoreImagePrefix
+            : LockScreenStatePaths.TemporaryImagePrefix;
         File.Copy(source, fresh, overwrite: false);
         if (!string.Equals(ComputeSha256(fresh), expectedHash, StringComparison.OrdinalIgnoreCase))
         {
-            DeleteManagedFile(fresh, LockScreenStatePaths.RestoreImagePrefix);
+            DeleteManagedFile(fresh, freshPrefix);
             throw new InvalidDataException("The fresh restore image does not match the transaction hash.");
         }
-        LockScreenRestoreSnapshot updated = snapshot.PreviousMode == LockScreenBackgroundMode.Picture
+        LockScreenRestoreSnapshot updated = restoresPictureImage
             ? snapshot with { PreviousImagePath = fresh }
             : snapshot with { TemporaryImagePath = fresh };
         _persistSnapshot?.Invoke(updated);

@@ -120,6 +120,7 @@ Keberhasilan setter/configuration berbeda dari bukti visual pada sesi locked yan
 
 - Opt-in penggantian gambar, auto-lock, konfigurasi, Startup, journal recovery, dan mitigasi deadline yang sudah ada tidak dihapus atau diaktifkan ulang oleh keputusan SKIP.
 - Pengaturan mode asal tetap dicoba dipulihkan oleh alur yang ada; untuk Spotlight/Slideshow jangan menganggap status mode sebagai jaminan gambar aktif pulih tepat setelah durasi.
+- Bila mode Picture menunjuk ke berkas yang sudah tidak dapat diakses (misalnya sisa gambar sementara dari sesi sebelumnya), uji tidak digagalkan. Sebelum memasang gambar sholat, aplikasi mencatat **Spotlight** sebagai mode pemulihan yang aman. Mempertahankan Picture tanpa berkas akan meninggalkan gambar sholat sebagai gambar lock screen setelah durasi; karena itu fallback ini disengaja dan dicatat di log.
 - Mode standar tidak memakai desktop-wallpaper fallback, elevasi, unlock→lock otomatis, perubahan power plan global, atau force-kill LockApp. Opsi lanjutan 2.8.0 hanya menambahkan helper UAC dan replace cache terjurnal seperti dijelaskan di atas; force-kill dan unlock→lock otomatis tetap tidak dipakai.
 - Fitur Taskbar Window native merupakan opsi terpisah; keberhasilannya tidak mengubah penerimaan lock screen ini.
 

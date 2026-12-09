@@ -121,19 +121,20 @@ internal sealed class OfflineDataDownloadService
         }
     }
 
-    /// <summary>Returns a user-facing status for a complete pack, including the snapshot date.</summary>
-    /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
-    /// <returns>Short Indonesian status text.</returns>
-    internal static string InstalledStatus(string snapshot) => string.IsNullOrWhiteSpace(snapshot)
-        ? "Paket akurasi lengkap terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet."
-        : $"Paket akurasi lengkap ({AppDateTimeFormat.Date(snapshot)}) terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet.";
-
-    /// <summary>Returns a status for a location-only cache without the polygon archive.</summary>
-    /// <param name="snapshot">Installed snapshot date in yyyy-MM-dd form.</param>
-    /// <returns>Short Indonesian status text.</returns>
-    internal static string InstalledLocationOnlyStatus(string snapshot) => string.IsNullOrWhiteSpace(snapshot)
-        ? "Data lokasi global terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan."
-        : $"Data lokasi global ({AppDateTimeFormat.Date(snapshot)}) terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan.";
+    /// <summary>Returns true when the cache directory has entries but the pack could not be loaded.</summary>
+    /// <returns>True when a damaged or partial cache remains on disk.</returns>
+    internal static bool HasIncompleteCache()
+    {
+        try
+        {
+            return Directory.Exists(CacheDirectory) &&
+                   Directory.EnumerateFileSystemEntries(CacheDirectory).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Reads the snapshot date from verified-cache metadata.</summary>
     private static string ReadInstalledSnapshot(string directory)
@@ -297,7 +298,7 @@ internal sealed class OfflineDataDownloadService
             ActivateStaging(staging);
             CleanupDirectory(partial);
             OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(InstallDirectory));
-            return new OfflineDataInstallResult(true, InstallDirectory, InstalledStatus(manifest.Snapshot));
+            return new OfflineDataInstallResult(true, InstallDirectory, OfflinePackStatus.Installed(manifest.DatasetVersion));
         }
         catch (OperationCanceledException)
         {

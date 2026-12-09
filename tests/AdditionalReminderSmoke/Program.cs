@@ -190,11 +190,11 @@ Assert(offlineSource.Contains("InstallDirectory", StringComparison.Ordinal) &&
     "Paket baru memakai folder netral dan membandingkan versi manifest.");
 string mainSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml.cs"));
 Assert(mainSource.Contains("PersistFullOfflineDataChoice", StringComparison.Ordinal) &&
-       mainSource.Contains("InstalledStatus(snapshot)", StringComparison.Ordinal) &&
+       mainSource.Contains("OfflinePackStatus.Installed(_offlinePackVersion)", StringComparison.Ordinal) &&
        mainSource.Contains("UpdateOfflineDataControls", StringComparison.Ordinal) &&
        mainSource.Contains("_offlineDataUpdateAvailable", StringComparison.Ordinal) &&
        mainSource.Contains("DzikirDoaLink_RequestNavigate", StringComparison.Ordinal),
-    "Checkbox, status snapshot, gating versi, dan tautan kredit tersambung di jendela utama.");
+    "Checkbox, status versi, gating versi, dan tautan kredit tersambung di jendela utama.");
 Assert(mainSource.Contains("_savedFormBaseline[FullOfflineDataDraftIndex] = enabled", StringComparison.Ordinal),
     "Centang paket data hanya memperbarui baseline checkbox, bukan seluruh form.");
 Assert(mainSource.Contains("if (_offlineDataDownloadCancellation is null) UpdateOfflineDataControls();", StringComparison.Ordinal),
@@ -203,6 +203,28 @@ Assert(mainSource.Contains("DownloadFullDataCheckBox.IsEnabled = false;", String
        mainSource.Contains("DownloadFullDataButton.IsEnabled = true;", StringComparison.Ordinal) &&
        mainSource.Contains("DownloadFullDataButton.Content = \"Batalkan unduhan\";", StringComparison.Ordinal),
     "Saat unduhan dimulai, checkbox dinonaktifkan dan tombol unduhan tetap aktif untuk membatalkan.");
+int populateStart = mainSource.IndexOf("private void PopulateSettingsForm()", StringComparison.Ordinal);
+int populateEnd = mainSource.IndexOf("private string Correction(", populateStart, StringComparison.Ordinal);
+string populateForm = populateStart >= 0 && populateEnd > populateStart
+    ? mainSource[populateStart..populateEnd]
+    : string.Empty;
+Assert(!populateForm.Contains("DownloadFullDataButton.IsEnabled = _settings.FullOfflineDataEnabled", StringComparison.Ordinal) &&
+       populateForm.Contains("UpdateOfflineDataControls();", StringComparison.Ordinal),
+    "PopulateSettingsForm tidak mengaktifkan tombol unduh dari centang; gating memakai status paket.");
+Assert(mainSource.Contains("checkedSnapshot == _offlinePackSnapshot", StringComparison.Ordinal) &&
+       mainSource.Contains("checkedVersion == _offlinePackVersion", StringComparison.Ordinal) &&
+       mainSource.Contains("checkedComplete == _offlinePackComplete", StringComparison.Ordinal),
+    "Hasil pemeriksaan manifest yang selesai setelah unduhan tidak mengaktifkan ulang tombol.");
+Assert(OfflinePackStatus.Installed(3) ==
+       "Paket akurasi lengkap v3 terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet." &&
+       !OfflinePackStatus.Installed(3).Contains("Nov 2026", StringComparison.Ordinal),
+    "Status paket lengkap menampilkan versi v3, bukan tanggal snapshot.");
+Assert(OfflinePackStatus.LocationOnly(2) ==
+       "Data lokasi global v2 terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan.",
+    "Status cache lokasi saja menampilkan versi v2.");
+Assert(OfflinePackStatus.IncompleteCache.Contains("tidak lengkap", StringComparison.Ordinal) &&
+       OfflinePackStatus.IncompleteCache.Contains("Unduh ulang", StringComparison.Ordinal),
+    "Cache paket yang tidak lengkap memberi pesan unduh ulang yang jelas.");
 Assert(mainSource.Contains("RestoreLastTabs()", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastMainTabIndex", StringComparison.Ordinal) &&
        mainSource.Contains("_settings.LastDzikirTabIndex", StringComparison.Ordinal) &&
