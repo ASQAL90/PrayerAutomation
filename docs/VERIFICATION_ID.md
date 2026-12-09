@@ -398,6 +398,13 @@ Panduan dan diagram aktif diperiksa terpisah dari aplikasi. Review screenshot pa
 
 Ringkasan mesin: [document-verification.json](evidence/document-verification.json). Struktur/sitasi dan empat layout browser diperiksa ulang setelah pembaruan guide; evidence mengikat hasil ke hash dokumen dan membedakannya dari pemeriksaan lama. Ini bukti dokumentasi, bukan pengujian aplikasi utama atau native setter.
 
+## Verifikasi paket offline 2.9.0
+
+- `OfflineDataDownloadService` menulis unduhan baru ke `%LOCALAPPDATA%\AyoJamaah\offline-data\pack` dan menyalin `dataset_version` manifest ke `installed.json`. Cache v3 lama di `offline-data\v2` dipindahkan saat cache pertama kali dibaca; folder lama dibersihkan setelah unduhan baru aktif.
+- `IsUpdateAvailableAsync` membandingkan `dataset_version` lalu snapshot manifest. Kontrol unduh hanya aktif bila paket belum lengkap atau manifest lebih baru; kegagalan jaringan tidak membuka kontrol.
+- Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu. Label lama yang hanya menyebut “paket akurasi global (tanggal)” dihapus.
+- Assertion statis ditambahkan di `AdditionalReminderSmoke` untuk folder netral, migrasi, dan gating versi. Build UI proot dan smoke test Windows belum dijalankan; unduhan nyata, migrasi cache pada mesin pengguna, dan tampilan kontrol nonaktif masih harus diuji di Windows.
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
