@@ -72,7 +72,7 @@ Aplikasi diterbitkan self-contained (`net10.0-windows10.0.26100.0`); runtime dib
 1. Review kewajiban ODbL (data boundary GeoTimeZone) dan mapping data TimeZoneConverter.
 2. Tutup notice/REDIST proyeksi Windows SDK exact.
 3. Audit toolchain native/statis dan final license source utama.
-4. Tag data `data-v3` sudah diterbitkan sebagai **prerelease** terpisah dengan aset dan manifest SHA-256; berkas data rilis bukan dibuat oleh workflow `Release` aplikasi. `tools/geonames/build_offline_accuracy_pack.py` membentuk aset dan manifest dari dataset yang sudah diperkaya serta resource resmi yang diekspor oleh `TimezoneEnricher --export-data`. Aplikasi baru membaca manifest dari URL release `data-v3`; manifest dan aset `data-v2` tetap tidak diubah.
+4. Tag data `data-v3` sudah diterbitkan sebagai rilis penuh dengan aset dan manifest SHA-256; berkas data rilis bukan dibuat oleh workflow `Release` aplikasi. `/releases/latest` tetap menunjuk ke rilis aplikasi `v2.9.0`, bukan paket data. `tools/geonames/build_offline_accuracy_pack.py` membentuk aset dan manifest dari dataset yang sudah diperkaya serta resource resmi yang diekspor oleh `TimezoneEnricher --export-data`. Aplikasi baru membaca manifest dari URL release `data-v3`; manifest dan aset `data-v2` tetap tidak diubah.
 
 ## Penghalusan status
 
