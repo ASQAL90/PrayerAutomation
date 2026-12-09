@@ -1,6 +1,6 @@
 # Installer Ayo Jama'ah! 2.2.1
 
-> **Rilis draft terbaru:** v2.4.2 dibangun dari tag `v2.4.2` dan disimpan sebagai draft; installer `AyoJamaah.Setup-2.4.2.exe` dibangun CI dan tersedia di [GitHub Release](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.4.2). Stable terbaru tetap `v2.4.1`. Angka 2.2.1 di bawah adalah snapshot alur build NSIS lokal yang masih dipertahankan sebagai panduan, bukan versi unduhan aktif.
+> **Rilis 2.9.0:** installer universal, x64, dan x86 dibangun oleh workflow `Release` dari tag `v2.9.0`. Bagian 2.4.2 dan 2.2.1 di bawah adalah riwayat, bukan status unduhan aktif.
 
 > **Pengecekan versi terpasang:** pada instalasi manual, `DisplayVersion` di registry uninstall (fallback: versi file `AyoJamaah.exe`) dibandingkan dengan versi pemasang. Versi sama atau lebih baru memunculkan konfirmasi Ya/Tidak dengan default Tidak; pilihan Ya menimpa. Pembaruan otomatis `/UPDATEMODE` melewati konfirmasi ini dan tetap lanjut tanpa dialog.
 
