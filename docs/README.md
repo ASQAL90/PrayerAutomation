@@ -1,13 +1,15 @@
 # Indeks dokumentasi Ayo Jama'ah!
 
-## Mulai di sini — ringkasan 2.7.1
+## Mulai di sini — ringkasan 2.9.0
 
-> **Rilis 2.7.1:** stable terbaru adalah `v2.7.1`. Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
+> **Rilis 2.9.0:** stable terbaru adalah `v2.9.0`. Zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
+>
+> **Catatan 2.7.1:** Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
 >
 > **Catatan 2.7.0:** Rilis 2.7.0 menambah pemilih titik via peta dengan ikon inset di **Nama Lokasi**: pin merah, zoom di posisi kursor, geser peta, pencarian lokal, tombol lokasi saat ini, serta nama dan koordinat form yang langsung tampil. Tile OpenStreetMap dimuat otomatis saat peta dibuka dan bisa dimatikan lewat centang. Catatan lengkap ada di [`release-notes/2.7.0.md`](release-notes/2.7.0.md).
 >
 
-> **Catatan 2.6.0:** stable terbaru adalah `v2.6.0`. Rilis ini menambah tab Dzikir & Doa dari Rumaysho.Com dan pengingat libur nasional & Id, puasa sunnah (keesokan hari pukul `16.00`), larangan puasa/Tasyrik (keesokan hari), peringatan Islam, dzikir pagi, serta dzikir petang. Popup pengingat tambahan terpisah dari popup sholat dengan maksimal 3 popup per layar; popup baru antre bila ruang layar tidak cukup. Kalender Hijriyah kini menyorot tanggal hari ini saat pertama dibuka, mewarnai cell terpilih, dan legenda kedua kalender disamakan. Checkbox paket data lengkap kini tersimpan langsung dan statusnya memuat tanggal snapshot. Rilis ini tetap membawa seluruh pengerasan 2.5.2/2.5.3 dan perbaikan tampilan riwayat perubahan 2.5.4. Angka versi sebelumnya di dokumen lain adalah riwayat.
+> **Catatan 2.6.0:** Rilis 2.6.0 menambah tab Dzikir & Doa dari Rumaysho.Com dan pengingat libur nasional & Id, puasa sunnah (keesokan hari pukul `16.00`), larangan puasa/Tasyrik (keesokan hari), peringatan Islam, dzikir pagi, serta dzikir petang. Popup pengingat tambahan terpisah dari popup sholat dengan maksimal 3 popup per layar; popup baru antre bila ruang layar tidak cukup. Kalender Hijriyah kini menyorot tanggal hari ini saat pertama dibuka, mewarnai cell terpilih, dan legenda kedua kalender disamakan. Checkbox paket data lengkap kini tersimpan langsung dan statusnya memuat tanggal snapshot. Rilis ini tetap membawa seluruh pengerasan 2.5.2/2.5.3 dan perbaikan tampilan riwayat perubahan 2.5.4. Angka versi sebelumnya di dokumen lain adalah riwayat.
 >
 > **Catatan 2.5.4:** Rilis 2.5.4 merapikan tampilan riwayat perubahan yang sebelumnya terpotong dan tetap membawa seluruh pengerasan dari 2.5.2/2.5.3. Catatan versi lama di bawah tetap berlaku sebagai riwayat.
 >
@@ -16,8 +18,9 @@
 - [README aplikasi](../README.md): fitur, penggunaan, build, dan batas pengujian saat ini.
 - [Inventaris third-party](THIRD_PARTY_NOTICES.md): komponen yang dipakai source/paket sekarang dan kewajiban atribusinya.
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
-- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.6.0`, unduhan aktif memakai aset rilis terbaru.
+- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.0`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.
+- [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): percobaan pengganti SDK projection, bukti kegagalan, dan alasan diparkir pada 2.9.0.
 - [Metadata publisher](PUBLISHER_METADATA_ID.md): hasil PE, identitas upgrade yang dipertahankan, dan perbedaan metadata/signing.
 - [Penandatanganan pembaruan](UPDATE_SIGNING_ID.md): kunci manifest delta, secret CI, dan aset pembaruan rilis 2.4.2.
 - [Audit repository lokal](REPOSITORY_AUDIT_ID.md): source/history, output build, catatan internal, dan batas pemeriksaan.

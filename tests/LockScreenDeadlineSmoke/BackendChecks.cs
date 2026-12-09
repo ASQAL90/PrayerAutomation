@@ -21,7 +21,7 @@ internal static class BackendChecks
         var applied = await transaction.BeginOrExtendAsync(input,Epoch,CancellationToken.None,TimeSpan.FromMinutes(3));
         Check(applied == LockScreenTransactionResult.Applied && native.Sets == 1, "actual Windows backend applies using synthetic files/native seam");
         var restored = await transaction.RecoverAsync(true,Epoch.AddMinutes(3),CancellationToken.None);
-        Check(restored == LockScreenTransactionResult.Restored && native.Spotlight == 1 && native.Sets == 1, "actual Spotlight recovery remains FLAGS-ONLY; no pixel assertion");
+        Check(restored == LockScreenTransactionResult.Restored && native.Spotlight == 1 && native.Sets == 2, "Spotlight recovery performs a guarded invalidation reselection, then restores flags; no pixel assertion");
         Check(store.Load() is null && File.Exists(native.Current), "existing journal cleanup respects current API image path");
         Check(traces.Any(t => t.Contains("snapshot") && t.Contains("previousMode=Spotlight")) && traces.Any(t=>t.Contains("restore-after") && t.Contains("apiUriRole=temporary")), "backend diagnoses previous/after flags and retained temporary URI role");
         Check(traces.All(t => !t.Contains(directory) && !t.Contains(input) && !t.Contains("synthetic-private")) && traces.All(t=>t.Contains("visual=unverified")), "backend timeline is path-free and explicitly not pixel verification");

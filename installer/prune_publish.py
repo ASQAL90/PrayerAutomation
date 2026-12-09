@@ -54,6 +54,12 @@ DENY_GLOBS = {
     "*.pdb",
 }
 
+# Polygon data belongs to the optional accuracy pack, never the default payload.
+FORBIDDEN_FILES = {
+    "GeoTimeZoneData.zip",
+    "geonames/GeoTimeZoneData.zip",
+}
+
 REQUIRED_FILES = {
     "AyoJamaah.exe",
     "AyoJamaah.dll",
@@ -179,6 +185,9 @@ def main() -> int:
     parser.add_argument("--report", type=Path, help="Optional JSON report path")
     parser.add_argument("--check-only", action="store_true",
                         help="List what would be removed without deleting")
+    parser.add_argument("--embedded", action="store_true",
+                        help="Payload memakai proyeksi CsWinRT embedded: SDK projection "
+                             "dan WinRT.Runtime tidak boleh ikut")
     args = parser.parse_args()
 
     source = ensure_publish_folder(args.source, repo)
@@ -198,11 +207,21 @@ def main() -> int:
 
     scrubbed = [] if args.check_only else scrub_deps_json(source)
 
-    missing = sorted(rel for rel in REQUIRED_FILES if not (source / rel).is_file())
+    required = set(REQUIRED_FILES)
+    if args.embedded:
+        required -= {"Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll"}
+        leaked = sorted(name for name in ("Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll")
+                        if (source / name).exists())
+        if leaked:
+            raise SystemExit("Proyeksi embedded masih membawa assembly SDK: " + ", ".join(leaked))
+    missing = sorted(rel for rel in required if not (source / rel).is_file())
     if missing:
         raise SystemExit("File wajib hilang setelah prune: " + ", ".join(missing))
     if (source / "System.Windows.Forms.dll").exists():
         raise SystemExit("System.Windows.Forms.dll masih ada; UseWindowsForms belum dimatikan?")
+    forbidden = sorted(rel for rel in FORBIDDEN_FILES if (source / rel).exists())
+    if forbidden:
+        raise SystemExit("Data poligon tidak boleh ada di payload default: " + ", ".join(forbidden))
 
     after = sum(p.stat().st_size for p in source.rglob("*") if p.is_file())
     if args.check_only:

@@ -33,6 +33,30 @@ internal static class Program
             Directory.CreateDirectory(scratch);
             Environment.SetEnvironmentVariable("SMOKE_SCRATCH", scratch);
 
+            string? polygonData = Environment.GetEnvironmentVariable("GEOTIMEZONE_TEST_DATA");
+            if (!string.IsNullOrWhiteSpace(polygonData) && File.Exists(polygonData))
+            {
+                string packDirectory = Path.Combine(scratch, "geotimezone-pack");
+                Directory.CreateDirectory(packDirectory);
+                File.Copy(polygonData, Path.Combine(packDirectory, GeoTimeZoneDataService.DataFileName), overwrite: true);
+
+                // Initialize the service inside the product assembly used by MainWindow.
+                Type productService = typeof(ProductUi::PrayerAutomation.UI.App).Assembly
+                    .GetType("PrayerAutomation.UI.GeoTimeZoneDataService", throwOnError: true)!;
+                const BindingFlags StaticMembers = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+                productService.GetMethod("SetDataDirectoryForTests", StaticMembers)!
+                    .Invoke(null, [packDirectory]);
+                bool productReady = (bool)productService.GetMethod("TryInitializeFromDirectory", StaticMembers)!
+                    .Invoke(null, [packDirectory])!;
+                if (!productReady)
+                    throw new InvalidOperationException("GEOTIMEZONE_TEST_DATA failed the product archive validation.");
+
+                // The test host also compiles LocationDefaults for its own helper probes.
+                GeoTimeZoneDataService.SetDataDirectoryForTests(packDirectory);
+                if (!GeoTimeZoneDataService.TryInitializeFromDirectory(packDirectory))
+                    throw new InvalidOperationException("GEOTIMEZONE_TEST_DATA failed the test-host archive validation.");
+            }
+
             var application = WpfApplicationIsolation.Create();
             application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
@@ -54,6 +78,7 @@ internal static class Program
                        args.SequenceEqual(new[] { "--ui-minor-selection-only" }) ||
                        args.SequenceEqual(new[] { "--ui-minor-size-only" }) ||
                        args.SequenceEqual(new[] { "--lockscreen-duration-only" }) ||
+                       args.SequenceEqual(new[] { "--numeric-input-only" }) ||
                        args.SequenceEqual(new[] { "--copy-safety-only" }) ||
                        args.SequenceEqual(new[] { "--copy-gps-only" }) ||
                        args.SequenceEqual(new[] { "--geocoding-only" }),
@@ -80,6 +105,8 @@ internal static class Program
                     VerifyMinimalistLayout(application);
                 else if (args.SequenceEqual(new[] { "--lockscreen-duration-only" }))
                     LockScreenDurationSettingsSmoke.Run(application);
+                else if (args.SequenceEqual(new[] { "--numeric-input-only" }))
+                    NumericInputSmoke.Run();
                 else if (args.SequenceEqual(new[] { "--widget-settings-only" }))
                     WidgetSettingsInteractionSmoke.Run(application);
                 else
@@ -95,6 +122,7 @@ internal static class Program
                     UiMinorSmoke.Run(application);
                     WidgetSettingsInteractionSmoke.Run(application);
                     StartupWidgetLifecycleSmoke.Run(application);
+                    NumericInputSmoke.Run();
                     VisualAcceptanceSmoke.Run(application);
                 }
                 dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));

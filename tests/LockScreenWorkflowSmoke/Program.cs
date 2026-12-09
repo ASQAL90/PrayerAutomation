@@ -41,6 +41,29 @@ foreach (LockScreenBackgroundMode mode in modes)
     if (mode == LockScreenBackgroundMode.Picture)
         Assert(backend.CurrentImage == "previous-picture-hash", "Picture mode must restore its previous image.");
     Assert(store.Load() is null, $"{mode}: successful restoration must clear the journal.");
+    int cacheIndex = backend.Events.IndexOf("cache-restore");
+    int restoreIndex = backend.Events.IndexOf("restore");
+    int cleanupIndex = backend.Events.IndexOf("cleanup");
+    Assert(cacheIndex >= 0 && restoreIndex > cacheIndex && cleanupIndex > restoreIndex,
+        $"{mode}: cache recovery must precede the final native restore and cleanup.");
+    Assert(backend.Events.Count(e => e == "cache-restore") == 1,
+        $"{mode}: the reordered restore must not recover the cache twice.");
+}
+
+{
+    var backend = new FakeLockScreenBackend(LockScreenBackgroundMode.Picture) { FailCacheRecovery = true };
+    var store = new MemoryLockScreenRestoreStore();
+    var workflow = new LockScreenImageTransaction(backend, store);
+    await workflow.BeginOrExtendAsync("prayer.png", start, CancellationToken.None);
+    bool failed = false;
+    try { await workflow.RestoreAsync(CancellationToken.None); }
+    catch (IOException) { failed = true; }
+    Assert(failed && store.Load() is not null && backend.RestoreCalls == 0,
+        "A cache-recovery failure must retain the journal and prevent the final native restore.");
+    backend.FailCacheRecovery = false;
+    LockScreenTransactionResult retry = await workflow.RestoreAsync(CancellationToken.None);
+    Assert(retry == LockScreenTransactionResult.Restored && store.Load() is null,
+        "Cache recovery must succeed on retry without leaving a pending journal.");
 }
 
 {
@@ -184,7 +207,9 @@ foreach (LockScreenBackgroundMode mode in modes)
         var fileStore = new FileLockScreenRestoreStore(root);
         fileStore.Save(snapshot);
         LockScreenRestoreSnapshot loaded = fileStore.Load() ?? throw new InvalidOperationException("Persistent restore journal was not read back.");
-        Assert(loaded == snapshot, "Persistent restore journal must round-trip all restore data.");
+        Assert((loaded with { CacheBackups = snapshot.CacheBackups }) == snapshot &&
+               loaded.CacheBackups.SequenceEqual(snapshot.CacheBackups),
+            "Persistent restore journal must round-trip all restore data.");
         fileStore.Delete();
         Assert(fileStore.Load() is null, "Persistent restore journal must be removable after verified restoration.");
 
@@ -307,6 +332,10 @@ internal sealed class FakeLockScreenBackend(LockScreenBackgroundMode initialMode
     public Task? WaitBeforeApplying { get; set; }
     /// <summary>Gets or sets a signal completed when an apply starts.</summary>
     public TaskCompletionSource? ApplyStarted { get; set; }
+    /// <summary>Gets or sets whether cache recovery must fail before native restore.</summary>
+    public bool FailCacheRecovery { get; set; }
+    /// <summary>Records native/cache operations to verify restore ordering.</summary>
+    public List<string> Events { get; } = [];
 
     /// <summary>Builds the synthetic snapshot for the current state, failing closed for Unknown mode or missing previous picture.</summary>
     /// <param name="imagePath">Image path to capture.</param>
@@ -338,6 +367,7 @@ internal sealed class FakeLockScreenBackend(LockScreenBackgroundMode initialMode
     public async Task ApplyTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
     {
         ApplyCalls++;
+        Events.Add("apply");
         ApplyStarted?.TrySetResult();
         if (WaitBeforeApplying is not null) await WaitBeforeApplying;
         CurrentImage = snapshot.TemporaryImageSha256;
@@ -375,6 +405,7 @@ internal sealed class FakeLockScreenBackend(LockScreenBackgroundMode initialMode
     public Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
     {
         RestoreCalls++;
+        Events.Add("restore");
         if (RestoreFailuresRemaining > 0)
         {
             RestoreFailuresRemaining--;
@@ -403,9 +434,17 @@ internal sealed class FakeLockScreenBackend(LockScreenBackgroundMode initialMode
         CurrentMode == snapshot.PreviousMode &&
         (snapshot.PreviousMode != LockScreenBackgroundMode.Picture || CurrentImage == snapshot.PreviousImageSha256);
 
-    /// <summary>No-op cleanup for the fake backend.</summary>
-    /// <param name="snapshot">Snapshot to clean up (unused by the fake).</param>
-    public void Cleanup(LockScreenRestoreSnapshot snapshot) { }
+    /// <summary>Records derived-cache recovery before the journal can be deleted.</summary>
+    /// <param name="snapshot">Snapshot whose cache should be restored.</param>
+    public void CompleteRecovery(LockScreenRestoreSnapshot snapshot)
+    {
+        if (FailCacheRecovery) throw new IOException("Synthetic cache-recovery failure.");
+        Events.Add("cache-restore");
+    }
+
+    /// <summary>Records managed cleanup after native verification.</summary>
+    /// <param name="snapshot">Snapshot to clean up.</param>
+    public void Cleanup(LockScreenRestoreSnapshot snapshot) => Events.Add("cleanup");
 
     /// <summary>Simulates the user selecting a different lock-screen image.</summary>
     /// <param name="image">Image identifier the user selected.</param>

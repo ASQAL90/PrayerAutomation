@@ -11,11 +11,19 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="SafetyChecks.cs;NativeChecks.cs;BackendChecks.cs" />
+    <Compile Include="AppLoggerShim.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageScheduler.cs" Link="Production/LockScreenImageScheduler.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="Production/LockScreenBackgroundMode.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="Production/LockScreenImageWorkflow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="Production/LockScreenRestoreStatus.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="Production/LockScreenRestoreStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="Production/ILockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs" Link="Production/LockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WindowsLockScreenImageBackend.cs" Link="Production/WindowsLockScreenImageBackend.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="Production/LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="Production/LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="Production/LockScreenCachePermissionClient.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WpfLockScreenCacheImageEncoder.cs" Link="Production/WpfLockScreenCacheImageEncoder.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs" Link="Production/LockScreenExecutionRequest.cs" Condition="Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />
     <Compile Include="BaselineLeaseShim.cs" Condition="!Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />
   </ItemGroup>

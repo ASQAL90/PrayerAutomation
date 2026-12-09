@@ -183,15 +183,16 @@ internal static partial class StorageMaintenance
     {
         try
         {
-            if (File.Exists(Path.Combine(LockScreenFolder, LockScreenStatePaths.JournalFileName))) return 0;
+            if (HasPendingLockScreenRecovery) return 0;
             var folder = new DirectoryInfo(LockScreenFolder);
             if (!folder.Exists) return 0;
             long freed = 0;
             DateTime cutoff = DateTime.UtcNow - LockScreenImageAge;
-            foreach (FileInfo file in folder.EnumerateFiles("*.png", SearchOption.TopDirectoryOnly))
+            foreach (FileInfo file in folder.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
             {
                 if (!file.Name.StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase) &&
-                    !file.Name.StartsWith(LockScreenStatePaths.RestoreImagePrefix, StringComparison.OrdinalIgnoreCase))
+                    !file.Name.StartsWith(LockScreenStatePaths.RestoreImagePrefix, StringComparison.OrdinalIgnoreCase) &&
+                    !file.Name.StartsWith(LockScreenStatePaths.CacheBackupPrefix, StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (file.LastWriteTimeUtc >= cutoff) continue;
                 try
@@ -210,8 +211,24 @@ internal static partial class StorageMaintenance
     }
 
     /// <summary>True when a lock-screen restore journal still needs attention.</summary>
-    internal static bool HasPendingLockScreenRecovery =>
-        File.Exists(Path.Combine(LockScreenFolder, LockScreenStatePaths.JournalFileName));
+    internal static bool HasPendingLockScreenRecovery
+    {
+        get
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(LockScreenFolder, LockScreenStatePaths.JournalFileName)) ||
+                    File.Exists(Path.Combine(LockScreenFolder, LockScreenStatePaths.UpdateRecoveryFileName))) return true;
+                return Directory.Exists(LockScreenFolder) && Directory.EnumerateFiles(LockScreenFolder,
+                    LockScreenStatePaths.JournalFileName + ".invalid-*", SearchOption.TopDirectoryOnly).Any();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Cleanup must fail closed when the journal directory cannot be inspected.
+                return true;
+            }
+        }
+    }
 
     /// <summary>Builds a sanitized plain-text report suitable for sharing with support.</summary>
     internal static string BuildDiagnostics(AppSettings settings)

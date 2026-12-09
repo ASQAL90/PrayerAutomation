@@ -39,3 +39,7 @@ jobs:
       # yang sudah ada di windows-latest, jadi tidak perlu cross-linker MinGW.
       - name: Build WPF (Release, x64)
         run: dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -p:RustTarget=x86_64-pc-windows-msvc
+
+      # Alat build-time untuk kolom timezone_id; tidak ikut dipaketkan ke aplikasi.
+      - name: Build timezone enricher
+        run: dotnet build tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release

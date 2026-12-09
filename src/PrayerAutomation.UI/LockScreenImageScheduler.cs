@@ -150,8 +150,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
 
     /// <summary>Processes one scheduler tick: recovery check, prayer-trigger detection, apply/extend.</summary>
     /// <param name="nowUtc">Current UTC time.</param>
+    /// <param name="refreshActiveAfterResume">Refresh application-owned derived state after power resume.</param>
     /// <returns>Results of any transactions applied or extended on this tick.</returns>
-    internal async Task<IReadOnlyList<LockScreenTransactionResult>> ProcessTickAsync(DateTimeOffset nowUtc)
+    internal async Task<IReadOnlyList<LockScreenTransactionResult>> ProcessTickAsync(
+        DateTimeOffset nowUtc, bool refreshActiveAfterResume = false)
     {
         ThrowIfDisposed();
         if (_isProcessing) return Array.Empty<LockScreenTransactionResult>();
@@ -167,7 +169,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
             if (!enabled) ClearExecutionRequest();
             if (nowUtc >= _nextRecoveryCheckAtUtc)
             {
-                await RecoverWithBackoffAsync(enabled, nowUtc);
+                await RecoverWithBackoffAsync(enabled, nowUtc, refreshActiveAfterResume);
             }
             if (_recoveryPending || !enabled || !_isEnabled()) return Array.Empty<LockScreenTransactionResult>();
 
@@ -229,6 +231,18 @@ internal sealed class LockScreenImageScheduler : IDisposable
             _isProcessing = false;
             processingCompleted.TrySetResult();
         }
+    }
+
+    /// <summary>Reconciles the active transaction and current schedule immediately after sleep/hibernation.</summary>
+    /// <param name="nowUtc">Current UTC time after resume.</param>
+    internal async Task HandlePowerResumeAsync(DateTimeOffset nowUtc)
+    {
+        ThrowIfDisposed();
+        if (_restoreOnly) return;
+        _nextRecoveryCheckAtUtc = DateTimeOffset.MinValue;
+        ResetScheduleCache();
+        if (_isEnabled() || _recoveryPending) StartTimer();
+        await ProcessTickAsync(nowUtc, refreshActiveAfterResume: true);
     }
 
     /// <summary>Resumes normal scheduling after an update launch was aborted.</summary>
@@ -490,8 +504,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
     /// <summary>Runs recovery with tracing, status publishing and backoff interval selection.</summary>
     /// <param name="enabled">Whether the feature is enabled.</param>
     /// <param name="nowUtc">Current UTC time.</param>
+    /// <param name="refreshActiveAfterResume">Refresh application-owned derived state without extending the lease.</param>
     /// <returns>The outcome of the recovery transaction.</returns>
-    private async Task<LockScreenTransactionResult> RecoverWithBackoffAsync(bool enabled, DateTimeOffset nowUtc)
+    private async Task<LockScreenTransactionResult> RecoverWithBackoffAsync(
+        bool enabled, DateTimeOffset nowUtc, bool refreshActiveAfterResume = false)
     {
         _recoveryPending = true;
         TimeSpan nextPollInterval = RecoveryPollInterval;
@@ -500,7 +516,8 @@ internal sealed class LockScreenImageScheduler : IDisposable
             DateTimeOffset? deadline = ReadDiagnosticDeadline();
             if (!enabled || (deadline.HasValue && nowUtc >= deadline.Value))
                 Trace("restore-start", nowUtc, $"deadlineUtc={deadline:O} due={deadline.HasValue && nowUtc >= deadline.Value} enabled={enabled} visual=unverified");
-            LockScreenTransactionResult result = await _transaction.RecoverAsync(enabled, nowUtc, CancellationToken.None);
+            LockScreenTransactionResult result = await _transaction.RecoverAsync(
+                enabled, nowUtc, CancellationToken.None, refreshActiveAfterResume);
             if (result != _lastRecoveryResult || !_lastRecoveryTraceUtc.HasValue || nowUtc - _lastRecoveryTraceUtc.Value >= RecoveryTraceInterval)
             {
                 Trace("recovery-result", nowUtc, $"result={result} deadlineUtc={deadline:O} verification=config-only visual=unverified");
@@ -556,7 +573,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     private void PublishRecoveryStatus(LockScreenTransactionResult result)
     {
         if (result == LockScreenTransactionResult.Restored)
-            SetStatus("Lock screen kembali seperti semula (gambar asli hanya dikembalikan untuk mode gambar).");
+            SetStatus(LockScreenRestoreStatus.ForMode(_transaction.LastRestoredMode));
         else if (result == LockScreenTransactionResult.ExternalChangePreserved)
             SetStatus("Perubahan lock screen dari pengguna dipertahankan; aplikasi tidak menimpanya.");
         else if (result == LockScreenTransactionResult.PendingVerification)

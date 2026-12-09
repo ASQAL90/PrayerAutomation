@@ -5,31 +5,6 @@ using Windows.System.UserProfile;
 
 namespace PrayerAutomation.UI;
 
-/// <summary>Native interop abstraction for reading and writing lock-screen state.</summary>
-internal interface ILockScreenNativePlatform
-{
-    /// <summary>Returns true when the Windows user-profile personalization API is supported.</summary>
-    /// <returns>True when supported.</returns>
-    bool IsSupported();
-    /// <summary>Reads the raw SlideshowEnabled and RotatingLockScreenEnabled registry flags.</summary>
-    /// <returns>The raw flag pair.</returns>
-    (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags();
-    /// <summary>Returns the path of the current local lock-screen image file.</summary>
-    /// <returns>The local file path.</returns>
-    string GetCurrentLocalImagePath();
-    /// <summary>Sets the lock-screen image, refusing the write if <paramref name="canWrite"/> turns false.</summary>
-    /// <param name="imagePath">Path of the image file to set.</param>
-    /// <param name="canWrite">Ownership callback consulted before and during the write.</param>
-    /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken);
-    /// <summary>Writes the slideshow/spotlight mode flags, disabling the incompatible feature first.</summary>
-    /// <param name="slideshowEnabled">Slideshow flag to write (0/1).</param>
-    /// <param name="spotlightEnabled">Spotlight flag to write (0/1).</param>
-    /// <param name="canWrite">Optional ownership callback consulted before and during the write.</param>
-    void WriteModeFlags(int slideshowEnabled, int spotlightEnabled, Func<bool>? canWrite = null);
-}
-
 /// <summary>Windows implementation of <see cref="ILockScreenNativePlatform"/> using the WinRT LockScreen API and current-user registry.</summary>
 internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatform
 {
@@ -73,6 +48,21 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
         // SetImageFileAsync returns an IAsyncAction (no success flag). Await completion
         // here; the backend verifies the exposed image path and SHA256 before it commits.
         await LockScreen.SetImageFileAsync(image).AsTask().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task SetImageForRestoreAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+    {
+        StorageFile image = await StorageFile.GetFileFromPathAsync(imagePath).AsTask(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!canWrite())
+            throw new InvalidOperationException("The lock-screen source changed before the restore write; it was refused.");
+        // TrySetLockScreenImageAsync requires a different file name on replacement.
+        // The backend prepares a fresh managed copy and records it in the journal.
+        bool accepted = await UserProfilePersonalizationSettings.Current
+            .TrySetLockScreenImageAsync(image).AsTask(cancellationToken).ConfigureAwait(false);
+        if (!accepted)
+            throw new InvalidOperationException("Windows did not accept the restored lock-screen image.");
     }
 
     /// <inheritdoc/>
