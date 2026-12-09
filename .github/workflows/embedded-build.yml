@@ -1,4 +1,6 @@
 # Build uji embedded projection di Windows. Hanya manual; tidak membuat tag/release.
+# DIPARKIR untuk 2.9.0: proyeksi hasil generate belum lengkap tanpa SDK projection.
+# Lihat docs/EMBEDDED_PROJECTION_ID.md sebelum menjalankan ulang.
 name: Embedded build test
 
 on:
@@ -37,16 +39,23 @@ jobs:
       # Embedded properties are deliberately enabled only here. Local Linux builds
       # keep the normal projection and never have to execute cswinrt.exe.
       - name: Publish embedded portable x64
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x64
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x64
 
       - name: Publish embedded portable x86
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:IncludeWindowsSDKRefFrameworkReferences=false -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x86
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x86
+
+      - name: Upload generated projection on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # actions/upload-artifact@v7.0.2
+        with:
+          name: embedded-generated-cswinrt
+          path: src/PrayerAutomation.UI/obj/**/Generated Files/CsWinRT
 
       - name: Prune portable x64
-        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --report out/prune-x64.json
+        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --embedded --report out/prune-x64.json
 
       - name: Prune portable x86
-        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --report out/prune-x86.json
+        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --embedded --report out/prune-x86.json
 
       - name: Receipt portable x64
         run: python installer/make_payload_receipt.py --source out/portable-x64 --arch x64 --output out/receipt-x64.json
@@ -64,6 +73,10 @@ jobs:
             }
             $geo = Get-Item (Join-Path $root 'GeoTimeZone.dll')
             if ($geo.Length -gt 1048576) { throw "GeoTimeZone.dll masih membawa data: $($geo.Length) byte" }
+            $deps = Get-Content (Join-Path $root 'AyoJamaah.deps.json') -Raw
+            foreach ($name in @('Microsoft.Windows.SDK.NET', 'WinRT.Runtime')) {
+              if ($deps -match [regex]::Escape($name)) { throw "$name masih ada di AyoJamaah.deps.json $root" }
+            }
             $ui = Get-Item (Join-Path $root 'AyoJamaah.dll')
             $total = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
             "$arch ui=$($ui.Length) geo=$($geo.Length) total=$total"

@@ -1,5 +1,5 @@
-Offline locality data (schema v2)
-=================================
+Offline locality data (schema v2, with optional timezone_id)
+============================================================
 
 This application includes derived subsets of the GeoNames Gazetteer and the
 Indonesian administrative register, used fully offline. No lookup request is
@@ -32,14 +32,20 @@ Changes made
 - `cities500.tsv.gz`: feature-class P records from GeoNames cities500. Each row
   keeps the locality name, first-level administrative name, country name, WGS84
   latitude/longitude, ISO country code, GeoNames `dem`, sampled elevation,
-  feature code, population, alternate names, elevation source, and elevation
-  quality.
+  feature code, population, alternate names, elevation source, elevation
+  quality, and an optional IANA time zone identifier.
 - `indonesia.tsv.gz`: feature-class P records for Indonesia. Regency and province
   names are taken from the official Kemendagri hierarchy where the GeoNames
   admin2 name could be matched (about 95.5% of rows); unmatched rows keep the
   GeoNames regency name. Sampled elevation is placed after `dem`; elevation
   source/quality columns record the provenance. Alternate names are used only
-  as additional search keys and never rewrite a place's own name.
+  as additional search keys and never rewrite a place's own name. The optional
+  last column is an IANA time zone identifier.
+- The optional `timezone_id` column starts from the GeoNames time zone field.
+  Release builds may refresh it with GeoTimeZone 7.0.0 boundary data so a city
+  row matches the coordinate lookup used by the application. Rows without the
+  column remain valid; arbitrary-coordinate polygon lookup requires the optional
+  accuracy pack containing GeoTimeZoneData.zip.
 - `indonesia.boundary.bin`: derived from Natural Earth 1:10m Admin 0 Countries,
   Indonesia feature (public domain). Only exterior rings are kept. The file is
   used to choose between the Indonesian and global layers; it is not a legal,
@@ -55,6 +61,16 @@ Copernicus DEM data: free and open, attribution required
 https://registry.opendata.aws/copernicus-dem/
 Attribution: Copernicus DEM GLO-90 via Open-Meteo Elevation API
 (https://open-meteo.com/).
+
+Optional time zone boundary enrichment: GeoTimeZone 7.0.0 (code MIT) uses
+timezone boundary data from OpenStreetMap contributors via Timezone Boundary
+Builder, distributed under ODbL 1.0.
+https://github.com/mattjohnsonpint/GeoTimeZone
+https://github.com/evansiroky/timezone-boundary-builder
+https://opendatacommons.org/licenses/odbl/1-0/
+Attribution: © OpenStreetMap contributors, ODbL 1.0.
+The full GeoTimeZone and ODbL notices are included with the application's
+third-party notices; only the optional time zone identifiers are derived here.
 
 Natural Earth data is in the public domain:
 https://www.naturalearthdata.com/about/terms-of-use/

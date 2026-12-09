@@ -107,7 +107,7 @@ Pesan berlabel **“Hadis (ringkasan makna Indonesia)”**, bukan terjemahan har
 
 Nomor/URL sumber ikut tersimpan dalam teks. Pesan berotasi secara deterministik setelah putaran penuh, tanpa internet. Tidak ada nasihat yang diatribusikan kepada Salaf tanpa sumber dalam koleksi ini.
 
-## 6. Gambar lock screen tanpa administrator
+## 6. Gambar lock screen: mode standar tanpa administrator dan opsi cache lanjutan
 
 ### Jalur yang dipakai dan yang tidak dipakai
 
@@ -119,7 +119,9 @@ Windows menyediakan pilihan **Windows Spotlight**, **Picture**, dan **Slideshow*
 
 **Batas implementasi:** mode dikenali dan dipulihkan melalui indikator HKCU `SlideshowEnabled` dan `RotatingLockScreenEnabled`. Sumber Microsoft yang diperiksa tidak menetapkan keduanya sebagai public API pemulihan mode. DWORD hilang, malformed, atau konflik membuat fitur menolak apply; flags readback bukan bukti gambar/mode terlihat di Windows.
 
-Tidak ada write HKLM, Personalization CSP, helper `igcmdWin10.exe`, API desktop wallpaper, atau elevation fallback pada jalur C# ini. **Personalization CSP `LockScreenImageUrl` adalah Device, bukan User**, sehingga dokumentasi Python lama tidak boleh dipakai sebagai panduan jalur pengguna biasa.[4]
+Mode standar tidak memakai write HKLM, Personalization CSP, helper `igcmdWin10.exe`, API desktop wallpaper, atau elevation fallback. **Personalization CSP `LockScreenImageUrl` adalah Device, bukan User**, sehingga dokumentasi Python lama tidak boleh dipakai sebagai panduan jalur pengguna biasa.[4]
+
+Mulai build lokal 2.8.4, satu persetujuan **gambar dan turunan cache lock screen sementara** dapat menjalankan helper elevated per sesi dan menulis turunan `SystemData` hanya untuk SID pengguna. Helper disiapkan pada startup atau saat Simpan, berkomunikasi melalui named pipe ber-ACL, dan berhenti bersama aplikasi; tidak ada Scheduled Task/service. Setiap target dicadangkan dan dijurnal sebelum replace, restore mempertahankan generasi eksternal yang lebih baru, dan ACL Modify dapat bertahan. Detail dan batas penerimaannya dicatat di `docs/LOCKSCREEN_LIMITATIONS_ID.md`.
 
 ### Transaksi dan pemulihan
 

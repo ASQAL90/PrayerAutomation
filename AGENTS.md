@@ -34,6 +34,15 @@ dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release \
   -p:Arch=x86 --self-contained true -o ../AyoJamaah-build/portable-x86
 ```
 
+Untuk rilis, isi `timezone_id` kota sebelum publish (opsional untuk build lokal;
+aplikasi membaca kolom ini bila ada):
+
+```bash
+dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- \
+  src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz \
+  src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz
+```
+
 - Output publish **di luar repo** (`../AyoJamaah-build/`). Jangan commit `dist/`, `target/`,
   `bin/`, `obj/`, atau hasil publish.
 - Installer bukan sekadar hasil publish: buat receipt payload dengan

@@ -270,11 +270,13 @@ Section "Uninstall"
 
   ; NS-04: user data is deleted only when the page's second option was chosen.
   ; un.onInit already refused to run while a lock-screen restore journal is
-  ; pending, so the recovery journal cannot be lost here; both folders are
-  ; per-user and hold only this application's data.
+  ; pending, so the recovery journal cannot be lost here; all folders are
+  ; per-user and hold only this application's data. The offline accuracy pack
+  ; lives under the product folder (AyoJamaah), separate from settings.
   ${If} $UninstallDeleteData == 1
     RMDir /r "$APPDATA\PrayerAutomation"
     RMDir /r "$LOCALAPPDATA\PrayerAutomation"
+    RMDir /r "$LOCALAPPDATA\AyoJamaah"
   ${EndIf}
 
   RMDir "$INSTDIR"
@@ -510,6 +512,7 @@ Function un.UninstallDataPageCreate
   StrCpy $UninstallDeleteData 0
   IfFileExists "$APPDATA\PrayerAutomation" un.DataPageHasData
   IfFileExists "$LOCALAPPDATA\PrayerAutomation" un.DataPageHasData
+  IfFileExists "$LOCALAPPDATA\AyoJamaah" un.DataPageHasData
   ; Nothing to keep or delete: skip the question entirely.
   Abort
 
