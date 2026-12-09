@@ -2758,7 +2758,7 @@ public partial class MainWindow : Window
     {
         UpdateOfflineDataControls();
         if (_loadingSettings || _offlineDataDownloadCancellation is not null) return;
-        PersistFullOfflineDataChoice(enabled);
+        PersistFullOfflineDataChoice(DownloadFullDataCheckBox.IsChecked == true);
     }
 
     /// <summary>Persists the offline-pack consent immediately, independent of the Simpan button.</summary>

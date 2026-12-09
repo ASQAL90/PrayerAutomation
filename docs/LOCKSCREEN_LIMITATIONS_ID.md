@@ -34,6 +34,11 @@ sebelum setter dan identitas baru setelahnya, sehingga kegagalan tetap dapat dip
 untuk LockApp yang sudah aktif, bukan jaminan repaint. Pengujian harus tetap pada permukaan terkunci yang
 sama sampai deadline; `Restored` dan hash yang cocok bukan bukti piksel.
 
+**Hasil uji PC 2.9.0:** setter dengan nama file baru selesai tanpa error dan jurnal mencatat identitas baru,
+tetapi pengguna masih melihat gambar sholat pada sesi terkunci yang sama. Kandidat ini tidak menghasilkan
+repaint; jangan menambah setter lain tanpa bukti piksel. Unlock→lock tetap satu-satunya jalur yang terbukti
+di mesin uji.
+
 Pembuatan embedded projection CsWinRT untuk mengecilkan payload tidak dapat dilakukan di proot Linux karena
 `cswinrt.exe` adalah executable Windows (`Exec format error`). Konfigurasi embedded harus dibangun dan diuji
 di Windows/CI, bukan diklaim dari build lokal.
