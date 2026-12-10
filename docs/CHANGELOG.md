@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## v2.9.4
+- Indikator pilihan di dialog riwayat lock screen dipindah ke samping label Slot, sehingga tidak lagi menutupi thumbnail. Klik di mana saja pada kartu tetap memilih.
+- Panel “Riwayat gambar lock screen” memakai latar yang lebih tegas pada tema gelap; tema terang dan Windows Classic tidak berubah.
+- Judul kartu pengaturan di Windows Classic memakai header bergaya shell klasik agar tidak menyatu dengan latar abu-abu jendela. Tema lain tetap memakai tampilan sekarang.
+- Probe read-only diperbarui: melaporkan objek stream dan hasil pembacaan secara terpisah, mencoba beberapa jalur baca, dan mendeteksi folder Slideshow. Tidak ada penulisan ke lock screen.
+
 ## v2.9.3
 - Dialog pembersihan riwayat memakai grid 8 kolom: tujuh slot ditambah satu sel kosong, slot kedelapan mengisi baris, dan slot berikutnya turun ke baris baru. Tidak ada scroll horizontal.
 - Thumbnail dan pilihan kartu diperbaiki; klik di mana saja pada kartu untuk memilih, tombol hapus menampilkan jumlah pilihan, dan sel kosong tidak ikut terhapus.

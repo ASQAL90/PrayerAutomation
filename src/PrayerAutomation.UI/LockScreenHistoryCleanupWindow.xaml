@@ -109,17 +109,17 @@
                                         <Image Source="{Binding Preview}" Stretch="UniformToFill" />
                                     </Grid>
                                 </Border>
-                                <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="3"
-                                        Padding="2" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                        Margin="4" IsHitTestVisible="False" Opacity="0.95">
-                                    <CheckBox
-                                        IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Mode=OneWay}"
-                                        IsHitTestVisible="False" />
-                                </Border>
                             </Grid>
-                            <TextBlock Grid.Row="1" Text="{Binding SlotLabel}" FontSize="13"
-                                       FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                            <Grid Grid.Row="1" Margin="0,6,0,0">
+                                <CheckBox
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Mode=OneWay}"
+                                    IsHitTestVisible="False" Focusable="False" />
+                                <TextBlock Text="{Binding SlotLabel}" FontSize="13"
+                                           FontWeight="SemiBold" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" Margin="28,0"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                         </Grid>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
