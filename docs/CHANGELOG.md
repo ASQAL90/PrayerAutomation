@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## v2.9.3
+- Dialog pembersihan riwayat memakai grid 8 kolom: tujuh slot ditambah satu sel kosong, slot kedelapan mengisi baris, dan slot berikutnya turun ke baris baru. Tidak ada scroll horizontal.
+- Thumbnail dan pilihan kartu diperbaiki; klik di mana saja pada kartu untuk memilih, tombol hapus menampilkan jumlah pilihan, dan sel kosong tidak ikut terhapus.
+- Paket uji menyertakan probe read-only `GetImageStream` untuk memeriksa apakah gambar lock screen yang sedang tampil dapat dibaca sebelum mode Spotlight/Slideshow dipulihkan.
+
 ## v2.9.2
 - Pemulihan gambar lock screen memakai setter alternatif bila Windows menolak penggantian gambar; jurnal ditutup hanya setelah verifikasi berhasil.
 - Slot gambar sholat dibersihkan setelah semua jalur pemulihan yang berhasil. Untuk Spotlight/Slideshow, pembersihan ditunda sampai unlock/lock berikutnya agar layar kunci tidak kosong.

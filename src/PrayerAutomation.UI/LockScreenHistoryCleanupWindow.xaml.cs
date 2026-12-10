@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 
@@ -18,18 +18,55 @@ internal partial class LockScreenHistoryCleanupWindow : Window
     internal LockScreenHistoryCleanupWindow(IEnumerable<LockScreenHistorySlot> slots)
     {
         InitializeComponent();
-        _items = slots.Select(slot => new LockScreenHistorySlotViewModel(slot)).ToList();
+        List<LockScreenHistorySlotViewModel> realItems = slots
+            .Select(slot => new LockScreenHistorySlotViewModel(slot))
+            .ToList();
+        int realCount = realItems.Count;
+        _items = LockScreenHistoryGrid.PadToGrid(realItems, LockScreenHistoryGrid.Columns,
+            LockScreenHistorySlotViewModel.Placeholder).ToList();
         SlotsList.ItemsSource = _items;
-        StatusText.Text = _items.Count + " slot ditemukan. Pilih gambar sholat yang ingin dihapus.";
+        int rows = Math.Max(1, LockScreenHistoryGrid.Rows(_items.Count, LockScreenHistoryGrid.Columns));
+        Width = Math.Min(1140, Math.Max(640, SystemParameters.WorkArea.Width - 80));
+        Height = Math.Min(430 + (rows - 1) * 124,
+            Math.Max(360, SystemParameters.WorkArea.Height - 80));
+        StatusText.Text = realCount + " slot ditemukan. Pilih gambar sholat yang ingin dihapus.";
+        UpdateSelectionState();
     }
 
     /// <summary>Slot names selected by the user for deletion.</summary>
     internal IReadOnlyList<string> SelectedSlots { get; private set; } = [];
 
+    /// <summary>Returns the selected real slots, excluding padding cells.</summary>
+    internal IReadOnlyList<string> CollectSelectedSlotNames() => SlotsList.SelectedItems
+        .OfType<LockScreenHistorySlotViewModel>()
+        .Where(item => !item.IsPlaceholder)
+        .Select(item => item.SlotName)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    private void SlotsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        UpdateSelectionState();
+
+    private void UpdateSelectionState()
+    {
+        int selected = CollectSelectedSlotNames().Count;
+        DeleteButton.IsEnabled = selected > 0;
+        DeleteButton.Content = selected > 0 ? "Hapus (" + selected + ")" : "Hapus";
+        if (selected == 0)
+        {
+            StatusText.Text = _items.Count(item => !item.IsPlaceholder) +
+                " slot ditemukan. Pilih gambar sholat yang ingin dihapus.";
+        }
+        else
+        {
+            StatusText.Text = selected + " slot dipilih.";
+        }
+    }
+
     private void DeleteSelected_Click(object sender, RoutedEventArgs e)
     {
-        string[] selected = _items.Where(item => item.IsSelected).Select(item => item.SlotName).ToArray();
-        if (selected.Length == 0)
+        IReadOnlyList<string> selected = CollectSelectedSlotNames();
+        if (selected.Count == 0)
         {
             StatusText.Text = "Pilih minimal satu slot terlebih dahulu.";
             return;
@@ -53,49 +90,63 @@ internal partial class LockScreenHistoryCleanupWindow : Window
     {
         if (e.ButtonState == MouseButtonState.Pressed) DragMove();
     }
+}
 
-    /// <summary>View model for one history slot with a preview and selection state.</summary>
-    private sealed class LockScreenHistorySlotViewModel : INotifyPropertyChanged
+/// <summary>One card in the lock-screen history grid, or a non-selectable padding cell.</summary>
+internal sealed class LockScreenHistorySlotViewModel
+{
+    private LockScreenHistorySlotViewModel()
     {
-        private bool _isSelected;
+        SlotName = string.Empty;
+        SlotLabel = string.Empty;
+        IsPlaceholder = true;
+    }
 
-        internal LockScreenHistorySlotViewModel(LockScreenHistorySlot slot)
+    /// <summary>Creates a card for one real history slot and loads its preview.</summary>
+    /// <param name="slot">Slot to display.</param>
+    internal LockScreenHistorySlotViewModel(LockScreenHistorySlot slot)
+    {
+        SlotName = slot.SlotName;
+        SlotLabel = slot.SlotName.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)
+            ? "Slot " + slot.SlotName["LockScreen_".Length..]
+            : slot.SlotName;
+        Preview = LoadPreview(slot.MainPath);
+    }
+
+    /// <summary>Shared padding cell used to keep the last row at eight cells.</summary>
+    internal static LockScreenHistorySlotViewModel Placeholder { get; } = new();
+
+    /// <summary>Real slot name; empty for a padding cell.</summary>
+    internal string SlotName { get; }
+
+    /// <summary>Short label shown below the preview.</summary>
+    public string SlotLabel { get; }
+
+    /// <summary>Decoded preview, or null when the file cannot be read.</summary>
+    public BitmapImage? Preview { get; }
+
+    /// <summary>True for a non-selectable padding cell.</summary>
+    public bool IsPlaceholder { get; }
+
+    private static BitmapImage? LoadPreview(string path)
+    {
+        try
         {
-            SlotName = slot.SlotName;
-            CreatedText = slot.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
-            HashShort = slot.Hash.Length > 16 ? slot.Hash[..16] + "…" : slot.Hash;
-            try { Preview = LoadPreview(slot.MainPath); }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException) { }
-        }
-
-        internal string SlotName { get; }
-        internal string CreatedText { get; }
-        internal string HashShort { get; }
-        internal BitmapImage? Preview { get; }
-        internal bool IsSelected
-        {
-            get => _isSelected;
-            set
-            {
-                if (_isSelected == value) return;
-                _isSelected = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
-            }
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        private static BitmapImage LoadPreview(string path)
-        {
-            using FileStream stream = File.OpenRead(path);
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
             var image = new BitmapImage();
             image.BeginInit();
-            image.DecodePixelWidth = 180;
             image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 320;
             image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
             return image;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+            or ArgumentException or FileFormatException or System.Security.SecurityException)
+        {
+            return null;
         }
     }
 }
