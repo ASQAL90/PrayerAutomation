@@ -131,7 +131,7 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Spotlight capture/restart recovery requires only the saved mode, not an original image URI.");
     }
 
-    /// <summary>Verifies Spotlight restore does not select the prayer image again after restoring its mode.</summary>
+    /// <summary>Verifies Spotlight restore selects the captured bridge image and never the prayer image again.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
     internal static async Task VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(string root)
     {
@@ -148,16 +148,22 @@ internal static class LockScreenNativeBoundarySmoke
 
         Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
             == LockScreenTransactionResult.Applied, "The Spotlight repaint fixture must first apply.");
-        string originalTemporary = store.Load()!.TemporaryImagePath;
+        LockScreenRestoreSnapshot applied = store.Load()!;
+        string originalTemporary = applied.TemporaryImagePath;
         int imageWritesAfterApply = native.ImageWriteCalls;
         Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
                 store.Load() is null,
-            "A Spotlight restore must close its journal after the mode is verified.");
-        Require(native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWritesAfterApply,
-            "Spotlight restoration must not select the prayer image again; the restored mode is enough.");
-        Require(File.Exists(originalTemporary),
-            "The current image file must be retained while Windows may still reference it.");
-        Console.WriteLine("PASS: Spotlight restore keeps its mode without selecting the prayer image again.");
+            "A Spotlight restore must close its journal after the bridge and mode are verified.");
+        Require(native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWritesAfterApply + 1,
+            "Spotlight restoration must select the captured bridge image once, not apply the prayer image again.");
+        Require(native.CurrentImagePath is not null &&
+                Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.BridgeImagePrefix,
+                    StringComparison.Ordinal) &&
+                native.CurrentImagePath != originalTemporary,
+            "The restored Picture URI must be the managed bridge image, never the prayer image.");
+        Require(File.Exists(native.CurrentImagePath!),
+            "The active bridge image must be retained while Windows may still reference it.");
+        Console.WriteLine("PASS: Spotlight restore selects the captured bridge image instead of the prayer image.");
     }
 
     /// <summary>Verifies a missing previous Picture image does not block apply and restores the working Spotlight mode.</summary>
@@ -567,6 +573,27 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
         if (MissingImagePath is not null)
             throw new FileNotFoundException("Synthetic missing lock-screen image file.", MissingImagePath);
         throw new InvalidOperationException("Synthetic unavailable lock-screen image URI.");
+    }
+
+    /// <summary>Bytes written by the synthetic lock-screen stream capture.</summary>
+    internal byte[] CaptureStreamBytes { get; set; } = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+    /// <summary>When true, the synthetic stream capture fails instead of writing bytes.</summary>
+    internal bool FailCaptureStream { get; set; }
+    /// <summary>Number of synthetic stream captures attempted.</summary>
+    internal int CaptureStreamCalls { get; private set; }
+
+    /// <summary>Writes synthetic JPEG bytes and returns their SHA-256, modeling the WinRT stream read.</summary>
+    /// <param name="destinationPath">Destination file that must not exist.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Uppercase SHA-256 of the written bytes.</returns>
+    public async Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken)
+    {
+        CaptureStreamCalls++;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (FailCaptureStream) throw new InvalidOperationException("Synthetic lock-screen stream unavailable.");
+        byte[] bytes = CaptureStreamBytes;
+        await File.WriteAllBytesAsync(destinationPath, bytes, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
     /// <summary>Simulates applying an image after the ownership guard allows it; honors injected callbacks and failures.</summary>

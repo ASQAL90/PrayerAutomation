@@ -1,5 +1,14 @@
 # Riwayat perubahan
 
+## v2.9.5
+- Sebelum mengganti gambar lock screen pada mode Spotlight/Slideshow, aplikasi menyalin gambar yang sedang tampil lewat `LockScreen.GetImageStream()` ke berkas terkelola. Saat durasi selesai, gambar itu dipasang kembali lebih dulu, baru mode asli dipulihkan. Jurnal v2 menyimpan path, hash, dan sumber gambar bridge; jurnal v1 lama tetap dipulihkan dengan mode saja.
+- Bila stream tidak dapat dibaca, kosong, terlalu besar, sama dengan gambar sholat, atau menunjuk berkas milik aplikasi, bridge memakai salah satu dari delapan foto masjid yang ditanam di `AyoJamaah.dll`. Tidak ada berkas gambar lepas di folder portable.
+- Perbaikan cache turunan sekarang memulihkan gambar utama tiap slot lebih dulu, lalu varian resolusinya. Varian lama hanya dihapus bila hash-nya terbukti milik transaksi dan gambar utama sudah dipulihkan serta lebih baru; stempel waktu yang sama dianggap tidak pasti dan varian dipulihkan, bukan dihapus. Gambar pengguna tidak pernah dihapus.
+- Gambar sholat dan logo ikut ditanam di `AyoJamaah.dll`; renderer membacanya dari resource, bukan dari berkas di folder aplikasi.
+- Probe read-only v3 menambahkan perbandingan hash stream dengan `OriginalImageFile`, sehingga hasil Picture, Spotlight, dan Slideshow bisa dinilai tanpa menebak apakah stream mewakili gambar yang terlihat.
+- Delapan foto masjid memakai CC0, public domain, atau CC BY. Kredit lengkap beserta tautan sumber ada di `docs/IMAGE_CREDITS_ID.md`; jendela Tentang menampilkan ringkasan lokasi, fotografer, dan lisensi. Semua foto diperkecil ke maksimal 2400 piksel, JPEG kualitas 80, metadata EXIF dihapus, tanpa pemotongan.
+- Batas verifikasi tidak berubah: status tetap `verification=config-only visual=unverified`. Keberhasilan API, hash, dan flag tidak membuktikan piksel LockApp sudah berubah. Hanya portable x64; installer, x86, dan rilis GitHub belum dibuat.
+
 ## v2.9.4
 - Indikator pilihan di dialog riwayat lock screen dipindah ke samping label Slot, sehingga tidak lagi menutupi thumbnail. Klik di mana saja pada kartu tetap memilih.
 - Panel “Riwayat gambar lock screen” memakai latar yang lebih tegas pada tema gelap; tema terang dan Windows Classic tidak berubah.

@@ -242,6 +242,117 @@ internal static class LockScreenCacheRepairSmoke
         Console.WriteLine("PASS: identical image content does not share artifact ownership across transactions.");
     }
 
+    internal static void VerifyStaleVariantRules(string root)
+    {
+        DateTime baseline = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-owned");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(!File.Exists(variant) && File.ReadAllText(main) == "original-main",
+                "A transaction-owned stale variant older than its restored original master must be deleted.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-external");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.WriteAllText(variant, "external-variant");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "external-variant",
+                "A variant with an external hash must never be deleted as a stale application generation.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-equal-time");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(main, baseline);
+            File.SetLastWriteTimeUtc(variant, baseline);
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "Equal timestamps are indeterminate and must restore original variant bytes, never delete.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-external-master");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "external-master");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "A variant must not be deleted while its master is not the restored original.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-z-slot");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string zSlot = Path.Combine(cacheRoot, "LockScreen_Z");
+            Directory.CreateDirectory(zSlot);
+            string zMain = Path.Combine(zSlot, "LockScreen.jpg");
+            string zVariant = Path.Combine(zSlot, "LockScreen___640_480_notdimmed.jpg");
+            File.WriteAllText(zMain, "z-original-main");
+            File.WriteAllText(zVariant, "z-original-variant");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(zMain, "z-original-main");
+            File.SetLastWriteTimeUtc(zVariant, baseline);
+            File.SetLastWriteTimeUtc(zMain, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(zVariant) == "z-original-variant",
+                "The Windows-managed LockScreen_Z slot must never receive stale-variant deletion.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-delete-failure");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, SyntheticCacheEncoder encoder) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            var failing = new WindowsLockScreenCacheRepair(directory, cacheRoot,
+                new SyntheticCachePermission(), encoder,
+                deleteVariant: _ => throw new IOException("Injected stale-variant delete failure."));
+            failing.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "A failed stale-variant delete must fall back to restoring the verified original bytes.");
+            repair.Cleanup(snapshot);
+        }
+
+        Console.WriteLine("PASS: stale variants are deleted only when transaction-owned, hash-proven, and older than the restored master.");
+    }
+
     internal static void VerifyAppOwnedSlotIsNotBackedUp(string root)
     {
         string directory = Path.Combine(root, "cache-app-owned-slot");

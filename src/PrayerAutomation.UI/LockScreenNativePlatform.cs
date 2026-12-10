@@ -1,6 +1,8 @@
 using System.IO;
+using System.Security.Cryptography;
 using Microsoft.Win32;
 using Windows.Storage;
+using Windows.Storage.Streams;
 using Windows.System.UserProfile;
 
 namespace PrayerAutomation.UI;
@@ -36,6 +38,72 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
         if (!File.Exists(path))
             throw new FileNotFoundException("The current lock-screen image file is not accessible.", path);
         return Path.GetFullPath(path);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken)
+    {
+        const ulong MaxBytes = 256UL * 1024 * 1024;
+        const int ChunkSize = 256 * 1024;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            IRandomAccessStream? stream = LockScreen.GetImageStream();
+            if (stream is null)
+                throw new InvalidOperationException("Windows did not expose a lock-screen image stream.");
+            using (stream)
+            {
+                ulong size = stream.Size;
+                if (!stream.CanRead || size == 0 || size > MaxBytes)
+                    throw new InvalidDataException("The lock-screen image stream is empty, unreadable, or too large.");
+
+                using IInputStream input = stream.GetInputStreamAt(0);
+                using var reader = new DataReader(input) { InputStreamOptions = InputStreamOptions.Partial };
+                await using var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, ChunkSize, FileOptions.Asynchronous);
+                using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+                ulong total = 0;
+                while (total < size)
+                {
+                    uint request = (uint)Math.Min((ulong)ChunkSize, size - total);
+                    uint count = await reader.LoadAsync(request).AsTask(timeout.Token).ConfigureAwait(false);
+                    if (count == 0)
+                        throw new EndOfStreamException("The lock-screen image stream ended before its declared size.");
+                    byte[] bytes = new byte[count];
+                    reader.ReadBytes(bytes);
+                    await output.WriteAsync(bytes, timeout.Token).ConfigureAwait(false);
+                    hash.AppendData(bytes);
+                    total += count;
+                }
+
+                if (stream.Size != size)
+                    throw new InvalidDataException("The lock-screen image stream changed while it was read.");
+
+                await output.FlushAsync(timeout.Token).ConfigureAwait(false);
+                output.Flush(flushToDisk: true);
+                return Convert.ToHexString(hash.GetHashAndReset());
+            }
+        }
+        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            TryDeletePartialCapture(destinationPath);
+            throw new TimeoutException("Reading the lock-screen image stream exceeded 30 seconds.", ex);
+        }
+        catch
+        {
+            TryDeletePartialCapture(destinationPath);
+            throw;
+        }
+    }
+
+    /// <summary>Deletes a partially written stream capture without masking the original failure.</summary>
+    /// <param name="path">Capture destination path.</param>
+    private static void TryDeletePartialCapture(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
     }
 
     /// <inheritdoc/>

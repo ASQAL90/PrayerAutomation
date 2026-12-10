@@ -151,12 +151,12 @@ function Write-SlideshowDirectories {
 }
 
 try {
-    Write-Report "Ayo Jama'ah - probe gambar lock screen v2 (hanya baca)"
+    Write-Report "Ayo Jama'ah - probe gambar lock screen v3 (hanya baca)"
     Write-Report ('Waktu: ' + (Get-Date).ToString('o'))
     Write-Report ('Windows: ' + [System.Environment]::OSVersion.VersionString)
     Write-Report ('PowerShell: ' + $PSVersionTable.PSVersion.ToString())
     Write-Report ('Proses: ' + [System.Diagnostics.Process]::GetCurrentProcess().ProcessName)
-    Write-Report 'probe_version=2'
+    Write-Report 'probe_version=3'
     Write-Report ''
 
     $slideshow = Read-ModeFlag 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen' 'SlideshowEnabled'
@@ -189,6 +189,7 @@ try {
         Write-Report ('pesan=' + $_.Exception.Message)
     }
 
+    $originalSha = $null
     try {
         $original = [Windows.System.UserProfile.LockScreen]::OriginalImageFile
         if ($null -eq $original) {
@@ -199,7 +200,8 @@ try {
             Write-Report ('original_image_path=' + $originalPath)
             if (-not [string]::IsNullOrWhiteSpace($originalPath) -and (Test-Path -LiteralPath $originalPath -PathType Leaf)) {
                 Write-Report ('original_image_bytes=' + (Get-Item -LiteralPath $originalPath).Length)
-                Write-Report ('original_image_sha256=' + (Get-FileHash -LiteralPath $originalPath -Algorithm SHA256).Hash)
+                $originalSha = (Get-FileHash -LiteralPath $originalPath -Algorithm SHA256).Hash
+                Write-Report ('original_image_sha256=' + $originalSha)
             }
             else {
                 Write-Report 'original_image_file=tidak terbaca'
@@ -337,7 +339,17 @@ try {
                 finally {
                     $sha.Dispose()
                 }
-                Write-Report ('stream_sha256=' + ([System.BitConverter]::ToString($hashBytes) -replace '-', ''))
+                $streamSha = ([System.BitConverter]::ToString($hashBytes) -replace '-', '')
+                Write-Report ('stream_sha256=' + $streamSha)
+                if ($null -eq $originalSha) {
+                    Write-Report 'stream_matches_original_image=tidak diketahui'
+                }
+                elseif ([string]::Equals($streamSha, $originalSha, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    Write-Report 'stream_matches_original_image=ya'
+                }
+                else {
+                    Write-Report 'stream_matches_original_image=tidak'
+                }
 
                 $extension = '.bin'
                 if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8 -and $bytes[2] -eq 0xFF) {

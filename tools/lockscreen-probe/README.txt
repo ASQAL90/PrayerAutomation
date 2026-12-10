@@ -1,4 +1,4 @@
-PROBE GAMBAR LOCK SCREEN V2 (HANYA BACA)
+PROBE GAMBAR LOCK SCREEN V3 (HANYA BACA)
 
 Cara menjalankan:
 1. Ekstrak seluruh ZIP ke folder biasa, jangan jalankan dari dalam ZIP.
@@ -23,6 +23,7 @@ Yang dilaporkan:
 - path dan hash OriginalImageFile, bila tersedia;
 - objek GetImageStream terpisah dari hasil pembacaan byte;
 - tipe, ukuran, dan posisi stream;
+- apakah hash stream sama dengan hash OriginalImageFile;
 - percobaan cast IRandomAccessStream, AsStreamForRead, IInputStream,
   dan DataReader, lengkap dengan tipe error dan HRESULT;
 - hash, dimensi, dan salinan gambar hanya bila byte benar-benar terbaca.
