@@ -27,12 +27,21 @@ internal static class LockScreenModeLogic
     }
 }
 
+/// <summary>Source of the bridge image captured before a dynamic lock-screen mode is replaced.</summary>
+internal enum LockScreenBridgeSource
+{
+    None,
+    NativeStream,
+    EmbeddedBundle
+}
+
 /// <summary>Ownership classification of the current lock-screen image.</summary>
 internal enum LockScreenImageOwnership
 {
     TemporaryImage,
     TemporaryImageModeDrift,
     RestorationImage,
+    BridgeImage,
     DifferentImage,
     Unknown
 }
@@ -74,7 +83,11 @@ internal sealed record LockScreenRestoreSnapshot(
     DateTimeOffset RestoreAtUtc,
     bool IsApplied,
     bool RestoreRequested = false,
-    bool PreviousImageUnavailable = false)
+    bool PreviousImageUnavailable = false,
+    string? BridgeImagePath = null,
+    string? BridgeImageSha256 = null,
+    LockScreenBridgeSource BridgeImageSource = LockScreenBridgeSource.None,
+    string? ActiveBridgeImagePath = null)
 {
     /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
     public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];
@@ -88,6 +101,17 @@ internal interface ILockScreenImageBackend
     /// <param name="restoreAtUtc">UTC time at which the image should be restored.</param>
     /// <returns>The captured snapshot.</returns>
     LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc);
+    /// <summary>Captures a snapshot asynchronously, including the dynamic-mode bridge image.</summary>
+    /// <param name="imagePath">Path of the temporary image to apply.</param>
+    /// <param name="restoreAtUtc">UTC time at which the image should be restored.</param>
+    /// <param name="cancellationToken">Token to cancel the capture.</param>
+    /// <returns>The captured snapshot.</returns>
+    Task<LockScreenRestoreSnapshot> CaptureSnapshotAsync(string imagePath, DateTimeOffset restoreAtUtc,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(CaptureSnapshot(imagePath, restoreAtUtc));
+    }
     /// <summary>Applies the temporary image from a snapshot.</summary>
     /// <param name="snapshot">The snapshot to apply.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
@@ -112,7 +136,7 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous restore.</returns>
     Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
-    /// <summary>Checks whether the current state matches the pre-apply snapshot.</summary>
+    /// <summary>Checks whether the previous mode and image are verified restored; a hidden dynamic URI counts only after restore was requested.</summary>
     /// <param name="snapshot">The snapshot to verify against.</param>
     /// <returns>True when the previous mode and image are verified restored.</returns>
     bool IsRestored(LockScreenRestoreSnapshot snapshot);
@@ -256,7 +280,9 @@ internal sealed class LockScreenImageTransaction
             if (_isManagedByPolicy?.Invoke() == true)
                 return LockScreenTransactionResult.ManagedByPolicy;
 
-            LockScreenRestoreSnapshot snapshot = _backend.CaptureSnapshot(imagePath, nowUtc.Add(duration)) with
+            LockScreenRestoreSnapshot snapshot = (await _backend
+                .CaptureSnapshotAsync(imagePath, nowUtc.Add(duration), cancellationToken)
+                .ConfigureAwait(false)) with
             {
                 IsApplied = false
             };
@@ -436,8 +462,10 @@ internal sealed class LockScreenImageTransaction
             return LockScreenTransactionResult.NoActiveTransaction;
         LastRestoredMode = pending.PreviousMode;
 
-        // Spotlight restoration is mode-only; its current image URI is not a recovery requirement.
-        if (pending.PreviousMode == LockScreenBackgroundMode.Spotlight && _backend.IsRestored(pending))
+        // A dynamic mode may already be restored after a crash. IsRestored only accepts
+        // a hidden dynamic URI once restore has been requested, so this shortcut cannot
+        // close a journal while the prayer image may still hold the Picture slot.
+        if (_backend.IsRestored(pending))
         {
             ClearPending(pending);
             return LockScreenTransactionResult.Restored;
@@ -466,10 +494,14 @@ internal sealed class LockScreenImageTransaction
         // until native verification completes, so a failure is retryable.
         await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
         await _backend.RestoreAsync(pending, cancellationToken).ConfigureAwait(false);
-        if (!_backend.IsRestored(pending))
+        // Restore may repaint a fresh bridge/restore copy and persist its new identity.
+        // Always verify and clear against the journal that is actually on disk.
+        LockScreenRestoreSnapshot restored = _store.Load() ??
+            throw new InvalidOperationException("The lock-screen restore journal disappeared during restoration.");
+        if (!_backend.IsRestored(restored))
             throw new InvalidOperationException("Windows did not confirm restoration of the previous lock-screen state.");
 
-        ClearPending(pending, cacheAlreadyRestored: true);
+        ClearPending(restored, cacheAlreadyRestored: true);
         return LockScreenTransactionResult.Restored;
     }
 
@@ -483,20 +515,22 @@ internal sealed class LockScreenImageTransaction
         if (ownership == LockScreenImageOwnership.Unknown)
             return;
 
-        if (ownership == LockScreenImageOwnership.TemporaryImage)
+        if (ownership == LockScreenImageOwnership.DifferentImage)
         {
-            snapshot = snapshot with { RestoreRequested = true };
-            _store.Save(snapshot);
-            await Task.Run(() => _backend.CompleteRecovery(snapshot), CancellationToken.None).ConfigureAwait(false);
-            await _backend.RestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
-            if (!_backend.IsRestored(snapshot))
-                return;
-        }
-        else if (!_backend.IsRestored(snapshot))
-        {
+            // The user (or Windows) selected a different source. Preserve it and release
+            // only the obsolete journal; never write the prayer image back over it.
             ClearPending(snapshot);
             return;
         }
+
+        snapshot = snapshot with { RestoreRequested = true };
+        _store.Save(snapshot);
+        if (ownership == LockScreenImageOwnership.TemporaryImage)
+            await Task.Run(() => _backend.CompleteRecovery(snapshot), CancellationToken.None).ConfigureAwait(false);
+        await _backend.RestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
+        snapshot = _store.Load() ?? snapshot;
+        if (!_backend.IsRestored(snapshot))
+            return;
 
         ClearPending(snapshot, cacheAlreadyRestored: ownership == LockScreenImageOwnership.TemporaryImage);
     }

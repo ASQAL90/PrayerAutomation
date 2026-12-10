@@ -49,6 +49,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     private readonly ILockScreenCachePermission _permission;
     private readonly ILockScreenCacheImageEncoder _encoder;
     private readonly Action<string, string>? _trace;
+    private readonly Action<string> _deleteVariant;
 
     /// <summary>Initializes the cache repair with injectable boundaries for isolated tests.</summary>
     internal WindowsLockScreenCacheRepair(
@@ -56,7 +57,8 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         string? cacheRoot = null,
         ILockScreenCachePermission? permission = null,
         ILockScreenCacheImageEncoder? encoder = null,
-        Action<string, string>? trace = null)
+        Action<string, string>? trace = null,
+        Action<string>? deleteVariant = null)
     {
         _managedDirectory = Path.GetFullPath(managedDirectory);
         _cacheRoot = LockScreenCacheAccess.NormalizeCacheRoot(
@@ -64,6 +66,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         _permission = permission ?? new WindowsLockScreenCachePermission();
         _encoder = encoder ?? new WpfLockScreenCacheImageEncoder();
         _trace = trace;
+        _deleteVariant = deleteVariant ?? DeleteKnownFile;
     }
 
     /// <inheritdoc/>
@@ -92,15 +95,23 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     {
         if (snapshot.CacheBackups.Count == 0) return;
         Trace("restore-start", $"backups={snapshot.CacheBackups.Count} visual=unverified");
-        for (int index = snapshot.CacheBackups.Count - 1; index >= 0; index--)
+        // Restore masters first. Windows regenerates derived variants from the master,
+        // so restoring a variant while the prayer master is still active recreates the
+        // stale variant that this release exists to prevent.
+        for (int pass = 0; pass < 2; pass++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            LockScreenCacheBackup backup = snapshot.CacheBackups[index];
-            WithAccess(() =>
+            for (int index = snapshot.CacheBackups.Count - 1; index >= 0; index--)
             {
-                RestoreOne(backup, cancellationToken);
-                return true;
-            });
+                cancellationToken.ThrowIfCancellationRequested();
+                LockScreenCacheBackup backup = snapshot.CacheBackups[index];
+                bool isMaster = IsMasterTarget(backup.TargetPath);
+                if ((pass == 0) != isMaster) continue;
+                WithAccess(() =>
+                {
+                    RestoreOne(snapshot, backup, cancellationToken);
+                    return true;
+                });
+            }
         }
         Trace("restore-result", $"backups={snapshot.CacheBackups.Count} verification=file-only visual=unverified");
     }
@@ -305,13 +316,21 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
+    /// <summary>Returns true when the target is a slot's master image.</summary>
+    /// <param name="path">Cache target path.</param>
+    /// <returns>True for <c>LockScreen.jpg</c>.</returns>
+    private static bool IsMasterTarget(string path) =>
+        string.Equals(Path.GetFileName(path), MainImageName, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Restores one original only when the target is absent, original, or still application-owned.</summary>
-    private void RestoreOne(LockScreenCacheBackup backup, CancellationToken cancellationToken)
+    private void RestoreOne(LockScreenRestoreSnapshot snapshot, LockScreenCacheBackup backup,
+        CancellationToken cancellationToken)
     {
         ValidateBackup(backup);
         if (!string.Equals(ComputeSha256(backup.BackupPath), backup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A derived-cache original backup failed its hash validation.");
         if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
+        if (!IsMasterTarget(backup.TargetPath) && TryHandleStaleVariant(snapshot, backup)) return;
 
         string expectedReplacedHash = "";
         if (File.Exists(backup.TargetPath))
@@ -348,6 +367,59 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         finally
         {
             TryDelete(staged);
+        }
+    }
+
+    /// <summary>Deletes a derived variant only when this transaction still owns it and its master is original.</summary>
+    /// <param name="snapshot">The transaction snapshot.</param>
+    /// <param name="backup">The variant backup record.</param>
+    /// <returns>True when the variant no longer needs restoring.</returns>
+    private bool TryHandleStaleVariant(LockScreenRestoreSnapshot snapshot, LockScreenCacheBackup backup)
+    {
+        string variant = backup.TargetPath;
+        string? directory = Path.GetDirectoryName(variant);
+        if (directory is null ||
+            string.Equals(Path.GetFileName(directory), "LockScreen_Z", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
+        string master = Path.Combine(directory, MainImageName);
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, master);
+
+        LockScreenCacheBackup? masterBackup = snapshot.CacheBackups.FirstOrDefault(item =>
+            string.Equals(item.TargetPath, master, StringComparison.OrdinalIgnoreCase));
+        if (masterBackup is null || !File.Exists(master) || !File.Exists(variant)) return false;
+        if (!string.Equals(ComputeSha256(master), masterBackup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string variantHash = ComputeSha256(variant);
+        if (string.Equals(variantHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+            !MatchesGeneration(variantHash, backup.AppliedSha256, backup.PendingSha256))
+            return false;
+        if (File.GetLastWriteTimeUtc(master) <= File.GetLastWriteTimeUtc(variant)) return false;
+
+        bool deleteAttempted = false;
+        try
+        {
+            // Recheck every ownership and timestamp guard inside the access boundary.
+            if (!File.Exists(master) || !File.Exists(variant) ||
+                !string.Equals(ComputeSha256(master), masterBackup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ComputeSha256(variant), variantHash, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(variantHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+                !MatchesGeneration(variantHash, backup.AppliedSha256, backup.PendingSha256) ||
+                File.GetLastWriteTimeUtc(master) <= File.GetLastWriteTimeUtc(variant))
+                return false;
+
+            deleteAttempted = true;
+            _deleteVariant(variant);
+            Trace("stale-variant-deleted", $"slot={Path.GetFileName(directory)} visual=unverified");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace("stale-variant-unresolved",
+                $"slot={Path.GetFileName(directory)} category={ex.GetType().Name} visual=unverified");
+            return deleteAttempted && !File.Exists(variant);
         }
     }
 

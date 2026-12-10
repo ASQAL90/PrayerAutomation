@@ -53,6 +53,7 @@ try
         .Any(ctor => ctor.GetParameters().Any(parameter => parameter.ParameterType.Name == "ILockScreenNativePlatform")),
         "The real backend must accept an isolated native platform so its Windows-operation boundaries can be tested safely.");
     await LockScreenModeValueWriteSmoke.VerifyOwnedSlideshowExpiryFromSpotlightAsync(root);
+    await LockScreenBridgeSmoke.RunAsync(root);
     LockScreenModeValueWriteSmoke.VerifyValidTransitionsAndGuards();
     await LockScreenModeValueWriteSmoke.VerifyRestoreSecondValueBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyConfiguredLeaseSurvivesModeDriftAsync(root);
@@ -78,6 +79,7 @@ try
     LockScreenCacheRepairSmoke.VerifyApplicationArtifactCannotReplaceOriginal(root);
     LockScreenCacheRepairSmoke.VerifyOtherTransactionArtifactIgnored(root);
     LockScreenCacheRepairSmoke.VerifySameContentTransactionsHaveDifferentOwnerTokens(root);
+    LockScreenCacheRepairSmoke.VerifyStaleVariantRules(root);
     LockScreenCacheRepairSmoke.VerifyTargetScope(root);
     LockScreenCacheRepairSmoke.VerifyAppOwnedSlotIsNotBackedUp(root);
     LockScreenCacheRepairSmoke.VerifyTemporarySlotCleanup(root);

@@ -134,18 +134,18 @@ public partial class App : Application
             date => PrayerScheduleService.ReminderEntries(PrayerScheduleService.ForDate(date, Settings))
                 .Select(entry => new LockScreenPrayerTrigger(entry.Key, entry.Time)).ToArray(),
             () => PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId),
-            Path.Combine(AppContext.BaseDirectory, "sedang_sholat.png"),
-            new LockScreenImageTransaction(
+            imagePath: null,
+            transaction: new LockScreenImageTransaction(
                 new WindowsLockScreenImageBackend(AppLogger.Write, trace: AppLogger.WriteInfo,
                     cacheRepair: lockScreenCacheRepair,
                     cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
                     persistSnapshot: lockScreenStore.Save),
                 lockScreenStore,
                 () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
-            AppLogger.Write,
-            () => Settings.LockScreenDurationMinutes,
-            new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),
-            AppLogger.WriteInfo,
+            log: AppLogger.Write,
+            durationMinutes: () => Settings.LockScreenDurationMinutes,
+            executionRequest: new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),
+            trace: AppLogger.WriteInfo,
             imagePathProvider: LockScreenImageRenderer.RenderPrayerImage);
         _lockScreenScheduler.StatusChanged += message => _mainWindow?.SetLockScreenStatus(message);
         // Session events are only interesting while a temporary image is active;

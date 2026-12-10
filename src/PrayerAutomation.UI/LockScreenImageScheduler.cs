@@ -33,7 +33,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     private readonly Func<DateTime, IReadOnlyList<LockScreenPrayerTrigger>> _scheduleForDate;
     private readonly Func<TimeZoneInfo> _timeZone;
     private readonly Func<int> _durationMinutes;
-    private readonly string _imagePath;
+    private readonly string? _imagePath;
     private readonly LockScreenImageTransaction _transaction;
     private readonly Action<string, Exception>? _log;
     private readonly Action<string, string>? _trace;
@@ -59,7 +59,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     /// <param name="isEnabled">Returns whether the lock-screen feature is enabled.</param>
     /// <param name="scheduleForDate">Returns prayer triggers for a local date.</param>
     /// <param name="timeZone">Resolves the configured time zone.</param>
-    /// <param name="imagePath">Path of the temporary image to apply.</param>
+    /// <param name="imagePath">Fallback image path, or null when only <paramref name="imagePathProvider"/> is used.</param>
     /// <param name="transaction">Transaction manager for apply/restore operations.</param>
     /// <param name="log">Optional error log sink.</param>
     /// <param name="durationMinutes">Optional override for the temporary image duration.</param>
@@ -70,7 +70,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
         Func<bool> isEnabled,
         Func<DateTime, IReadOnlyList<LockScreenPrayerTrigger>> scheduleForDate,
         Func<TimeZoneInfo> timeZone,
-        string imagePath,
+        string? imagePath,
         LockScreenImageTransaction transaction,
         Action<string, Exception>? log = null,
         Func<int>? durationMinutes = null,
@@ -78,6 +78,8 @@ internal sealed class LockScreenImageScheduler : IDisposable
         Action<string, string>? trace = null,
         Func<string, TimeSpan, string>? imagePathProvider = null)
     {
+        if (string.IsNullOrWhiteSpace(imagePath) && imagePathProvider is null)
+            throw new ArgumentException("A lock-screen image path or provider is required.", nameof(imagePath));
         _isEnabled = isEnabled;
         _scheduleForDate = scheduleForDate;
         _timeZone = timeZone;
@@ -204,7 +206,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
                     Trace("trigger", nowUtc,
                         $"scheduledUtc={nowUtc.Add(triggerTime - localNow):O} leadSeconds={(triggerTime - localNow).TotalSeconds:F0} deadlineUtc={nowUtc.Add(duration):O}");
                     RequestExecutionUntil(nowUtc.Add(duration), acquireOnly: true);
-                    string imagePath = _imagePathProvider?.Invoke(trigger.Key, trigger.Time) ?? _imagePath;
+                    string imagePath = ResolveImagePath(trigger.Key, trigger.Time);
                     LockScreenTransactionResult result = await _transaction.BeginOrExtendAsync(
                         imagePath, nowUtc, CancellationToken.None, duration);
                     SynchronizeExecutionRequest(result);
@@ -378,10 +380,22 @@ internal sealed class LockScreenImageScheduler : IDisposable
         return next == DateTime.MaxValue ? TimeSpan.FromMinutes(60) : next - after;
     }
 
-    /// <summary>Applies a one-off preview image for a short duration, for the settings test button.</summary>
+    /// <summary>Resolves the image path for one prayer trigger.</summary>
+    /// <param name="triggerKey">Prayer key.</param>
+    /// <param name="scheduledTime">Scheduled prayer time.</param>
+    /// <returns>A non-empty image path.</returns>
+    private string ResolveImagePath(string triggerKey, TimeSpan scheduledTime)
+    {
+        string? path = _imagePathProvider?.Invoke(triggerKey, scheduledTime) ?? _imagePath;
+        if (string.IsNullOrWhiteSpace(path))
+            throw new InvalidOperationException("The lock-screen image provider returned no path.");
+        return path;
+    }
+
+    /// <summary>Applies a test image now, bypassing the schedule.</summary>
     /// <param name="nowUtc">Current UTC time.</param>
-    /// <param name="duration">How long the image stays applied.</param>
-    /// <returns>The transaction result.</returns>
+    /// <param name="duration">How long the test image should remain.</param>
+    /// <returns>The transaction outcome.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the lock-screen feature is disabled.</exception>
     internal async Task<LockScreenTransactionResult> ApplyTestAsync(DateTimeOffset nowUtc, TimeSpan duration)
     {
@@ -390,7 +404,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
             throw new InvalidOperationException("Aktifkan dan setujui gambar lock screen sebelum menguji.");
         if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
         LockScreenPrayerTrigger trigger = ResolveTestTrigger(nowUtc);
-        string imagePath = _imagePathProvider?.Invoke(trigger.Key, trigger.Time) ?? _imagePath;
+        string imagePath = ResolveImagePath(trigger.Key, trigger.Time);
         Trace("test-apply-start", nowUtc, $"scheduled={trigger.Key}@{trigger.Time:hh\\:mm} {DescribeImage(imagePath)}");
         LockScreenTransactionResult result = await _transaction.BeginOrExtendAsync(
             imagePath, nowUtc, CancellationToken.None, duration);

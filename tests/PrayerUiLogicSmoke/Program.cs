@@ -679,7 +679,7 @@ var forcedModeWrite = lockScreenModeWriteCalls.Cast<System.Text.RegularExpressio
     .Single(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal));
 int forcedStart = lockScreenBackend.IndexOf("ForceRestoreAsync", StringComparison.Ordinal);
 int forcedEnd = lockScreenBackend.IndexOf("/// <inheritdoc/>", forcedStart, StringComparison.Ordinal);
-Assert(lockScreenModeWriteCalls.Count == 5 && guardedModeWrites.Count == 4 &&
+Assert(lockScreenModeWriteCalls.Count == 7 && guardedModeWrites.Count == 6 &&
        forcedStart >= 0 && forcedEnd > forcedStart &&
        forcedModeWrite.Index > forcedStart && forcedModeWrite.Index < forcedEnd &&
        string.Equals(forcedModeWrite.Groups[1].Value.Trim(),
@@ -695,9 +695,9 @@ Assert(lockScreenStore.Contains("Flush(flushToDisk: true)", StringComparison.Ord
        lockScreenStore.Contains("QuarantineInvalidJournal", StringComparison.Ordinal) &&
        appStartup.Contains("new LockScreenImageScheduler", StringComparison.Ordinal) &&
        appStartup.Contains("StartAsync(DateTimeOffset.UtcNow)", StringComparison.Ordinal) &&
-       uiProject.Contains("../../sedang_sholat.png", StringComparison.Ordinal) &&
-       uiProject.Contains("CopyToPublishDirectory=\"PreserveNewest\"", StringComparison.Ordinal),
-    "The recovery journal must be durable, startup must recover it before scheduling, and the bundled image must ship with the portable build.");
+       uiProject.Contains("PrayerAutomation.UI.Assets.sedang_sholat.png", StringComparison.Ordinal) &&
+       uiProject.Contains("PrayerAutomation.UI.Assets.Mosques.%(Filename)%(Extension)", StringComparison.Ordinal),
+    "The recovery journal must be durable, startup must recover it before scheduling, and the bundled artwork must be embedded in the assembly.");
 string startupSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StartupRegistration.cs"));
 Assert(startupSource.Contains("Registry.CurrentUser.CreateSubKey", StringComparison.Ordinal) &&
        codeBehind.Contains("StartupRegistration.SetEnabled", StringComparison.Ordinal) &&
