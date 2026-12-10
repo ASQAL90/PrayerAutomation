@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## v2.9.2
+- Pemulihan gambar lock screen memakai setter alternatif bila Windows menolak penggantian gambar; jurnal ditutup hanya setelah verifikasi berhasil.
+- Slot gambar sholat dibersihkan setelah semua jalur pemulihan yang berhasil. Untuk Spotlight/Slideshow, pembersihan ditunda sampai unlock/lock berikutnya agar layar kunci tidak kosong.
+- Dialog pembersihan riwayat kini menampilkan thumbnail sehingga pengguna memilih gambar sholat yang ingin dihapus; gambar pengguna tidak ikut dihapus. Cadangan slot disimpan lebih dulu.
+
 ## v2.9.1
 - Slot gambar sholat tidak lagi dicadangkan sebagai gambar asli, sehingga riwayat lock screen tidak terus terisi gambar sholat setelah setiap transaksi.
 - Pemulihan Spotlight dan Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal dikembalikan tanpa menambah slot baru.

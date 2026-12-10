@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -1939,23 +1940,35 @@ public partial class MainWindow : Window
             : "Cache dibersihkan; sekitar " + StorageMaintenance.FormatBytes(freed) + " ruang dibebaskan.";
     }
 
-    /// <summary>Clears old lock-screen picture history while keeping the current Picture image.</summary>
+    /// <summary>Opens the selective lock-screen history cleanup dialog.</summary>
     private async void ClearLockScreenHistory_Click(object sender, RoutedEventArgs e)
     {
         if (Application.Current is not App app) return;
-        if (!ConfirmDialog.Ask(this, "Bersihkan riwayat gambar lock screen",
-            "Hapus riwayat gambar lock screen selain gambar yang sedang dipakai?\n\n" +
-            "Gambar asli dan gambar aktif tidak dihapus. Aplikasi menyimpan cadangan slot yang dibersihkan. " +
-            "Tindakan ini di luar dukungan resmi Microsoft.",
-            "Bersihkan"))
-            return;
-
         ClearLockScreenHistoryButton.IsEnabled = false;
-        LockScreenHistoryStatusText.Text = "Membersihkan riwayat…";
+        LockScreenHistoryStatusText.Text = "Memeriksa riwayat…";
         try
         {
-            LockScreenHistoryCleanupOutcome outcome = await app.ClearLockScreenHistoryAsync();
+            IReadOnlyList<LockScreenHistorySlot> slots = await app.GetLockScreenHistorySlotsAsync();
+            if (slots.Count == 0)
+            {
+                LockScreenHistoryStatusText.Text = "Tidak ada slot riwayat yang perlu dibersihkan.";
+                return;
+            }
+            var dialog = new LockScreenHistoryCleanupWindow(slots) { Owner = this };
+            if (dialog.ShowDialog() != true)
+            {
+                LockScreenHistoryStatusText.Text = "Pembersihan dibatalkan.";
+                return;
+            }
+            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(dialog.SelectedSlots);
             LockScreenHistoryStatusText.Text = outcome.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLogger.Write("lock-screen.history-cleanup", ex);
+            LockScreenHistoryStatusText.Text = ex is UnauthorizedAccessException
+                ? "Izin sistem ditolak. Setujui permintaan administrator lalu coba lagi."
+                : "Riwayat belum bisa dibersihkan. Coba lagi nanti.";
         }
         finally
         {

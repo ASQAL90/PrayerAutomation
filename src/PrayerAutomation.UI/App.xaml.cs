@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -29,6 +30,7 @@ public partial class App : Application
     private AdditionalReminderScheduler? _additionalReminders;
     private AutoLockScheduler? _autoLock;
     private LockScreenImageScheduler? _lockScreenScheduler;
+    private readonly SemaphoreSlim _historyCleanupGate = new(1, 1);
     private ScheduleWidgetWindow? _widget;
     private ScheduleWidgetWindow? _taskbarWidget;
     private TaskbarCountdownPanel? _taskbarPanel;
@@ -151,6 +153,7 @@ public partial class App : Application
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         await PrepareLockScreenPermissionAsync();
+        _ = ProcessLockScreenHistoryCleanupAsync();
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);
@@ -623,7 +626,10 @@ public partial class App : Application
     /// <summary>Logs session lock/unlock only while a temporary lock-screen image is active.</summary>
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (_isShuttingDown || _lockScreenScheduler?.HasActiveImage != true) return;
+        if (_isShuttingDown) return;
+        if (e.Reason == SessionSwitchReason.SessionUnlock)
+            _ = ProcessLockScreenHistoryCleanupAsync();
+        if (_lockScreenScheduler?.HasActiveImage != true) return;
         string context = e.Reason switch
         {
             SessionSwitchReason.SessionLock => "lock-screen.session.lock",
@@ -652,45 +658,69 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Clears old lock-screen picture history while keeping the current Picture image.</summary>
-    /// <returns>A user-facing outcome for the diagnostics block.</returns>
-    internal async Task<LockScreenHistoryCleanupOutcome> ClearLockScreenHistoryAsync()
+    /// <summary>Enumerates lock-screen history slots for selective cleanup.</summary>
+    internal async Task<IReadOnlyList<LockScreenHistorySlot>> GetLockScreenHistorySlotsAsync()
+    {
+        if (_lockScreenScheduler is { HasPendingRecovery: true })
+            throw new InvalidOperationException("Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
+        var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+        return await Task.Run(() => cleanup.EnumerateSlots(CancellationToken.None));
+    }
+
+    /// <summary>Deletes only explicitly selected lock-screen history slots.</summary>
+    internal async Task<LockScreenHistoryCleanupOutcome> DeleteLockScreenHistorySlotsAsync(
+        IReadOnlyList<string> slotNames)
     {
         if (_lockScreenScheduler is { HasPendingRecovery: true })
             return new LockScreenHistoryCleanupOutcome(false,
                 "Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
+        if (slotNames.Count == 0)
+            return new LockScreenHistoryCleanupOutcome(false, "Tidak ada slot yang dipilih.");
+        try
+        {
+            var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+            LockScreenHistoryCleanupResult result = await Task.Run(
+                () => cleanup.DeleteSlots(slotNames, CancellationToken.None));
+            string message = result.RemovedSlots + " slot dibersihkan; " +
+                result.KeptSlots + " slot lain dipertahankan.";
+            if (result.SkippedSlots > 0) message += " " + result.SkippedSlots + " slot dilewati.";
+            return new LockScreenHistoryCleanupOutcome(true, message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLogger.Write("lock-screen.history-cleanup", ex);
+            return new LockScreenHistoryCleanupOutcome(false,
+                ex is UnauthorizedAccessException
+                    ? "Izin sistem ditolak. Setujui permintaan administrator lalu coba lagi."
+                    : "Riwayat belum bisa dibersihkan. Coba lagi nanti.");
+        }
+    }
+
+    /// <summary>Processes deferred dynamic-mode history cleanup without forcing the active lock screen to change.</summary>
+    private async Task ProcessLockScreenHistoryCleanupAsync()
+    {
+        IReadOnlyList<string> hashes = LockScreenHistoryCleanupQueue.Load();
+        if (hashes.Count == 0) return;
+        await _historyCleanupGate.WaitAsync();
         try
         {
             var native = new WindowsLockScreenNativePlatform();
-            if (!native.IsSupported())
-                return new LockScreenHistoryCleanupOutcome(false,
-                    "Fitur lock screen Windows tidak tersedia di perangkat ini.");
-            (int slideshowEnabled, int spotlightEnabled) = native.ReadModeFlags();
-            if (LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) != LockScreenBackgroundMode.Picture)
-                return new LockScreenHistoryCleanupOutcome(false,
-                    "Pilih mode Picture dan gambar biasa dulu, lalu coba lagi.");
-            string currentImagePath = native.GetCurrentLocalImagePath();
+            string? currentImagePath = null;
+            try { currentImagePath = native.GetCurrentLocalImagePath(); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
             var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
             LockScreenHistoryCleanupResult result = await Task.Run(
-                () => cleanup.ClearExceptCurrent(currentImagePath, CancellationToken.None));
-            string message = result.RemovedSlots == 0
-                ? "Tidak ada riwayat lain yang perlu dibersihkan."
-                : result.RemovedSlots + " slot riwayat dibersihkan; gambar yang sedang dipakai tetap.";
-            if (result.SkippedSlots > 0)
-                message += " " + result.SkippedSlots + " slot dilewati.";
-            return new LockScreenHistoryCleanupOutcome(true, message);
+                () => cleanup.DeleteHashes(hashes, currentImagePath, preserveCurrent: false, CancellationToken.None));
+            if (result.RemovedHashes.Count > 0)
+                LockScreenHistoryCleanupQueue.Remove(result.RemovedHashes);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
-            InvalidOperationException or FileNotFoundException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             AppLogger.Write("lock-screen.history-cleanup", ex);
-            string message = ex switch
-            {
-                UnauthorizedAccessException => "Izin sistem ditolak. Setujui permintaan administrator lalu coba lagi.",
-                FileNotFoundException => "Gambar lock screen yang sedang dipakai tidak dapat dibaca.",
-                _ => "Riwayat belum bisa dibersihkan. Coba lagi nanti."
-            };
-            return new LockScreenHistoryCleanupOutcome(false, message);
+        }
+        finally
+        {
+            _historyCleanupGate.Release();
         }
     }
 

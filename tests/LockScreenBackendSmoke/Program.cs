@@ -63,6 +63,7 @@ try
     await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageFallsBackAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyPictureRestoreFallsBackWhenRejectedAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyRestoreModeBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyApplyModeBoundaryPreservesUserImageAsync(root);
@@ -80,7 +81,9 @@ try
     LockScreenCacheRepairSmoke.VerifyTargetScope(root);
     LockScreenCacheRepairSmoke.VerifyAppOwnedSlotIsNotBackedUp(root);
     LockScreenCacheRepairSmoke.VerifyTemporarySlotCleanup(root);
-    LockScreenHistoryCleanupSmoke.VerifyClearExceptCurrent(root);
+    LockScreenHistoryCleanupSmoke.VerifyDeleteSelectedSlots(root);
+    LockScreenHistoryCleanupSmoke.VerifyDeleteHashesSkipsCurrent(root);
+    LockScreenHistoryCleanupSmoke.VerifyDeleteHashesDoesNotPreserveDynamicSlot(root);
     await LockScreenPermissionPipeSmoke.VerifyServerPipeAcceptsClientAsync();
     Console.WriteLine("PASS: production ownership classifier checks path+hash, unreadable sources, partial restore and mode overrides without native calls.");
 }
