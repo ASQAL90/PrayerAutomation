@@ -287,10 +287,22 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 (LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage))
                 throw new InvalidOperationException("The lock-screen source changed before the fresh restore copy was prepared.");
             finalSnapshot = PrepareRepaintCopy(snapshot);
-            await _native.SetImageForRestoreAsync(finalSnapshot.PreviousImagePath!,
-                () => CheckTemporaryImage(snapshot) is
-                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _native.SetImageForRestoreAsync(finalSnapshot.PreviousImagePath!,
+                    () => CheckTemporaryImage(snapshot) is
+                        LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                // Some Windows sessions reject the replacement setter even though the file
+                // is valid. The file setter is the supported fallback for the same fresh copy.
+                await _native.SetImageAsync(finalSnapshot.PreviousImagePath!,
+                    () => CheckTemporaryImage(snapshot) is
+                        LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+                    cancellationToken).ConfigureAwait(false);
+            }
             _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
                 canWrite: () => CheckTemporaryImage(finalSnapshot) is
                     LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
@@ -301,8 +313,6 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
 
         if (!IsRestored(snapshot))
             throw new InvalidOperationException("The previous lock-screen mode or image could not be verified after restoration.");
-        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
-            _cacheRepair?.CleanupTemporarySlot(snapshot);
         TraceNativeState("restore-after", finalSnapshot);
     }
 
@@ -368,6 +378,19 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     public void Cleanup(LockScreenRestoreSnapshot snapshot)
     {
         _cacheRepair?.Cleanup(snapshot);
+        if (snapshot.RestoreRequested && IsRestored(snapshot))
+        {
+            if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+                _cacheRepair?.CleanupTemporarySlot(snapshot);
+            else
+            {
+                try { LockScreenHistoryCleanupQueue.Enqueue(snapshot.TemporaryImageSha256); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    _log?.Invoke("lock-screen.history-cleanup-queue", ex);
+                }
+            }
+        }
         DeleteManagedFile(snapshot.TemporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
         DeleteManagedFile(snapshot.PreviousImagePath, LockScreenStatePaths.RestoreImagePrefix);
     }

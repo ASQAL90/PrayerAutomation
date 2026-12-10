@@ -147,6 +147,14 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - Lock screen: mode **Picture** mengembalikan gambar sebelumnya pada sesi terkunci yang sama tanpa unlock lalu lock. Mode **Spotlight** dan **Slideshow** mengembalikan pengaturan mode, tetapi tampilan aslinya baru terlihat setelah unlock lalu lock lagi atau Switch user. Status aplikasi dan dokumentasi diperbarui untuk menjelaskan perbedaan ini.
 - Sisa pekerjaan: build rilis 2.9.0 dilanjutkan setelah pengguna mengonfirmasi seluruh uji PC pada 9 Desember 2026, termasuk F08, F09, F10, dan hapus data uninstaller.
 
+### Build uji riwayat lock screen 2.9.2 — 10 Desember 2026
+
+- Perubahan: restore memakai fallback `SetImageFileAsync` jika `TrySetLockScreenImageAsync` menolak gambar; pembersihan slot dipanggil setelah semua jalur restore yang sukses; restore Spotlight/Slideshow menambahkan hash ke antrean pembersihan yang diproses saat startup/unlock. Dialog pembersihan memakai thumbnail dan hanya menghapus slot yang dipilih pengguna, dengan karantina. Hash dinamis tidak dipakai untuk menjaga slot yang masih aktif.
+- Harness Linux: **10 lock-screen check PASS** (slot aplikasi tidak dicadangkan, slot transaksi dibersihkan, seleksi slot, hash dengan slot aktif, hash dinamis, capture/restore Spotlight, restore tanpa gambar sholat, fallback Picture hilang, capture/restore Picture, fallback setter) ditambah assertion status per mode. `AdditionalReminderSmoke` PASS. Build WPF x64 `0 Warning(s)`/`0 Error(s)`.
+- Publish portable x64 self-contained: enrichment **495.068** baris `timezoneUpdated`, `timezoneFailed=0`; prune 171,15 → **152,60 MiB** (16 file). ZIP **71.066.053 byte**, SHA256 `63b7d3b02aa79893eb67652ee06de39a838b3c263df3529b63c627804a1c1496`. `AyoJamaah.dll` SHA256 `306e695242e3ead3694a2abedf5b7d7ce1979634b3e33879425334d29381167d`, assembly `2.9.2.0`, PE `0x8664`. ZIP lolos `unzip -t`.
+- Artefak: `/storage/emulated/0/Develop/AyoJamaah-build-2.9.2-history/AyoJamaah-2.9.2-history-test-win-x64.zip`. Hanya portable x64; tidak ada installer, x86, atau rilis.
+- Belum diuji di Windows: restore yang sebelumnya ditolak Windows, antrean unlock/lock, dan dialog thumbnail. Uji PC harus memastikan slot sholat hilang setelah restore dan slot gambar pengguna tidak ikut terhapus. Pembersihan riwayat tetap tindakan lanjutan di luar dukungan resmi Microsoft.
+
 ### Build uji riwayat lock screen 2.9.1 — 9 Desember 2026
 
 - Perubahan: cache repair melewati slot gambar sholat agar slot itu tidak dicadangkan sebagai gambar asli; restore Spotlight/Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; restore Picture menghapus slot milik transaksi setelah verifikasi. Diagnostik memiliki blok terpisah untuk membersihkan riwayat lama dengan karantina dan hanya mempertahankan slot gambar aktif.

@@ -145,6 +145,8 @@ Windows mengikat turunan gambar lock screen ke **path sumber**, bukan ke isi ber
 
 Perubahan 2.9.1: slot yang berisi gambar sholat tidak dicadangkan sebagai gambar asli, sehingga slot itu tidak dikembalikan ke gambar sholat pada setiap pemulihan. Pemulihan Spotlight/Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal ditulis tanpa memasang gambar baru. Setelah pemulihan Picture berhasil, slot gambar sholat milik aplikasi dihapus.
 
+Perubahan 2.9.2: pemulihan memakai setter alternatif jika Windows menolak salinan restore, dan pembersihan dilakukan setelah semua jalur restore yang berhasil. Untuk Spotlight/Slideshow, hash gambar transaksi masuk antrean pembersihan yang diproses saat unlock/lock berikutnya. Dialog pembersihan menampilkan thumbnail sehingga pengguna memilih slot sendiri; tidak ada penghapusan seluruh riwayat secara default.
+
 Slot lama dari versi sebelumnya bisa dibersihkan lewat **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen**. Pembersihan menyentuh data sistem Windows yang tidak didokumentasikan untuk diedit, jadi statusnya adalah tindakan lanjutan di luar dukungan resmi Microsoft. Slot dicadangkan sebelum dihapus, hanya SID pengguna saat ini yang disentuh, dan slot yang cocok dengan gambar aktif dipertahankan. Jika helper izin gagal, pembersihan dibatalkan dan riwayat dibiarkan.
 
 Bagian ini tidak mengubah batas verifikasi: status tetap `verification=config-only visual=unverified` sampai penerimaan visual dilakukan pada Windows nyata.

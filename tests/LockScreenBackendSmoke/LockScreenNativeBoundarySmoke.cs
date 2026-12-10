@@ -231,6 +231,38 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Picture capture/restore copies and verifies the original image; active restore files survive cleanup.");
     }
 
+    /// <summary>Verifies Picture restore falls back to the file setter when the replacement setter rejects the image.</summary>
+    /// <param name="root">Directory holding the synthetic fixture files.</param>
+    internal static async Task VerifyPictureRestoreFallsBackWhenRejectedAsync(string root)
+    {
+        string directory = Path.Combine(root, "picture-restore-fallback");
+        Directory.CreateDirectory(directory);
+        string original = Path.Combine(directory, "user-original.png");
+        string prayerImage = Path.Combine(directory, "prayer.png");
+        File.WriteAllText(original, "synthetic-original-picture");
+        File.WriteAllText(prayerImage, "synthetic-prayer-image");
+        var native = new IsolatedLockScreenPlatform
+        {
+            ModeFlags = (0, 0),
+            CurrentImagePath = original,
+            RestoreWriteFailures = 1
+        };
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+        string originalHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(original)));
+
+        Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
+            == LockScreenTransactionResult.Applied, "The fallback fixture must first apply.");
+        Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                store.Load() is null && native.ModeFlags == (0, 0) && native.ImageWriteCalls == 3 &&
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == originalHash,
+            "The file setter fallback must restore the previous Picture after TrySetLockScreenImageAsync rejects it.");
+        Console.WriteLine("PASS: Picture restore falls back to the file setter after a rejected replacement setter.");
+    }
+
     /// <summary>Verifies the backend rechecks source ownership at the native setter and refuses a changed user picture.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
     internal static async Task VerifyPreparationRecheckAsync(string root)
@@ -488,6 +520,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal string? MissingImagePath { get; set; }
     /// <summary>When true, Spotlight mode hides the image URI after mode writes.</summary>
     internal bool HideImageInSpotlight { get; set; }
+    /// <summary>Number of restore setters that should reject before falling back to the file setter.</summary>
+    internal int RestoreWriteFailures { get; set; }
     /// <summary>When true, the first Spotlight mode write throws once after restoring Spotlight.</summary>
     internal bool FailOnceAfterSpotlightModeWrite { get; set; }
     /// <summary>Number of confirmed mode writes.</summary>
@@ -549,6 +583,17 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
         CurrentImagePath = imagePath;
         AfterImageWrite?.Invoke();
         return Task.CompletedTask;
+    }
+
+    /// <summary>Simulates a restore setter rejection for the fallback test.</summary>
+    public Task SetImageForRestoreAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+    {
+        if (RestoreWriteFailures > 0)
+        {
+            RestoreWriteFailures--;
+            throw new InvalidOperationException("Synthetic restore setter rejection.");
+        }
+        return SetImageAsync(imagePath, canWrite, cancellationToken);
     }
 
     /// <summary>Simulates writing mode flags through the compatibility path, honoring injected callbacks and one-shot interruption.</summary>
