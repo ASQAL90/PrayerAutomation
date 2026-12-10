@@ -340,6 +340,22 @@ foreach (JsonElement section in sections.EnumerateArray())
     Console.WriteLine("INFO: " + sectionId + " memuat " + count + " entri.");
 }
 
+IReadOnlyList<string> sevenSlots = ["A", "B", "C", "D", "E", "F", "G"];
+IReadOnlyList<string> paddedSeven = LockScreenHistoryGrid.PadToGrid(sevenSlots, 8, "kosong");
+Assert(paddedSeven.Count == 8 && paddedSeven[7] == "kosong" &&
+       paddedSeven.Take(7).SequenceEqual(sevenSlots),
+    "Tujuh slot dipadkan menjadi delapan sel tanpa mengubah urutan.");
+IReadOnlyList<string> eightSlots = ["A", "B", "C", "D", "E", "F", "G", "H"];
+Assert(LockScreenHistoryGrid.PadToGrid(eightSlots, 8, "kosong").Count == 8,
+    "Delapan slot tidak menambah sel kosong.");
+IReadOnlyList<string> nineSlots = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+IReadOnlyList<string> paddedNine = LockScreenHistoryGrid.PadToGrid(nineSlots, 8, "kosong");
+Assert(paddedNine.Count == 16 && paddedNine[15] == "kosong" && paddedNine[8] == "I",
+    "Sembilan slot menjadi dua baris delapan sel.");
+Assert(LockScreenHistoryGrid.Rows(8, 8) == 1 && LockScreenHistoryGrid.Rows(9, 8) == 2 &&
+       LockScreenHistoryGrid.Rows(16, 8) == 2 && LockScreenHistoryGrid.Rows(17, 8) == 3,
+    "Jumlah baris dialog mengikuti jumlah sel dan kolom.");
+
 Console.WriteLine("Semua pemeriksaan tambahan 2.6.0 lulus.");
 
 namespace PrayerAutomation.UI
