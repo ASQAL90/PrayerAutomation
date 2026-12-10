@@ -136,6 +136,39 @@ internal static class Program
                 $"Kasus {slotCount} slot: tidak ada gambar pratinjau yang terpasang lewat binding.");
             Check(Descendants(list).OfType<TextBlock>().Any(text => text.Text == "Slot A"),
                 $"Kasus {slotCount} slot: kartu pertama tidak menampilkan label \"Slot A\".");
+            ListBoxItem? firstCard = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
+            Check(firstCard is not null, $"Kasus {slotCount} slot: kartu pertama belum direalisasikan.");
+            if (firstCard is not null)
+            {
+                firstCard.ApplyTemplate();
+                firstCard.UpdateLayout();
+                Image? previewImage = Descendants(firstCard).OfType<Image>()
+                    .FirstOrDefault(image => image.Source is BitmapImage);
+                CheckBox? indicator = Descendants(firstCard).OfType<CheckBox>().FirstOrDefault();
+                TextBlock? slotLabel = Descendants(firstCard).OfType<TextBlock>()
+                    .FirstOrDefault(text => text.Text == "Slot A");
+                Check(previewImage is not null && indicator is not null && slotLabel is not null,
+                    $"Kasus {slotCount} slot: gambar, checkbox, dan label Slot A harus ada di kartu pertama.");
+                if (previewImage is not null && indicator is not null && slotLabel is not null)
+                {
+                    Rect imageBounds = previewImage.TransformToAncestor(firstCard)
+                        .TransformBounds(new Rect(previewImage.RenderSize));
+                    Rect checkBounds = indicator.TransformToAncestor(firstCard)
+                        .TransformBounds(new Rect(indicator.RenderSize));
+                    Rect labelBounds = slotLabel.TransformToAncestor(firstCard)
+                        .TransformBounds(new Rect(slotLabel.RenderSize));
+                    Check(!checkBounds.IntersectsWith(imageBounds) && checkBounds.Top >= imageBounds.Bottom - 0.5,
+                        $"Kasus {slotCount} slot: checkbox tidak boleh menutupi thumbnail.");
+                    Check(checkBounds.Left <= firstCard.ActualWidth * 0.25,
+                        $"Kasus {slotCount} slot: checkbox harus di sisi kiri baris label.");
+                    double cardCenter = firstCard.ActualWidth / 2;
+                    double labelCenter = labelBounds.Left + labelBounds.Width / 2;
+                    Check(Math.Abs(labelCenter - cardCenter) <= 2,
+                        $"Kasus {slotCount} slot: label Slot A harus tetap di tengah kartu.");
+                    Check(!indicator.IsHitTestVisible && !indicator.Focusable,
+                        $"Kasus {slotCount} slot: checkbox hanya indikator, bukan target klik.");
+                }
+            }
             if (brokenPreview)
             {
                 object brokenItem = list.Items[slotCount - 1];

@@ -122,6 +122,36 @@ internal static class ThemeCatalog
     public static (string Foreground, string Background) WeekendHeaderColors(ThemePalette palette) =>
         (palette.PrimaryText, BlendHex(palette.SurfaceAlt, palette.MutedText, 0.18));
 
+    /// <summary>True when the palette is one of the dark themes.</summary>
+    /// <param name="palette">Palette to classify.</param>
+    /// <returns>True for dark themes.</returns>
+    public static bool IsDark(ThemePalette palette) =>
+        palette.Id is "dark" or "nord" or "dracula";
+
+    /// <summary>Background color of the lock-screen history callout for the palette.</summary>
+    /// <param name="palette">Palette to derive the color from.</param>
+    /// <returns>Hex color for the callout background.</returns>
+    public static string CalloutBackground(ThemePalette palette) =>
+        IsDark(palette) ? BlendHex(palette.SurfaceAlt, palette.Border, 0.40) : palette.SurfaceAlt;
+
+    /// <summary>Background color behind a settings card header.</summary>
+    /// <param name="palette">Palette to derive the color from.</param>
+    /// <returns>Hex color, or Transparent for themes that keep the header outside the card.</returns>
+    public static string CardGroupHeaderBackground(ThemePalette palette) =>
+        palette.Id == "classic" ? palette.Canvas : "Transparent";
+
+    /// <summary>Border color around a settings card header.</summary>
+    /// <param name="palette">Palette to derive the color from.</param>
+    /// <returns>Hex color, or Transparent when the header has no border.</returns>
+    public static string CardGroupHeaderBorder(ThemePalette palette) =>
+        palette.Id == "classic" ? palette.Border : "Transparent";
+
+    /// <summary>Border thickness around a settings card header.</summary>
+    /// <param name="palette">Palette to derive the thickness from.</param>
+    /// <returns>Thickness in DIP.</returns>
+    public static double CardGroupHeaderThickness(ThemePalette palette) =>
+        palette.Id == "classic" ? 1 : 0;
+
     /// <summary>Resolves the calendar cell colors for a marker against the given palette.</summary>
     /// <param name="palette">Palette to derive colors from.</param>
     /// <param name="marker">Marker visual state of the calendar cell.</param>
