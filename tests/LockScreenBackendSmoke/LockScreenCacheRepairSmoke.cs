@@ -326,8 +326,8 @@ internal static class LockScreenCacheRepairSmoke
             File.SetLastWriteTimeUtc(zVariant, baseline);
             File.SetLastWriteTimeUtc(zMain, baseline.AddMinutes(5));
             repair.Restore(snapshot, CancellationToken.None);
-            Require(File.ReadAllText(zVariant) == "z-original-variant",
-                "The Windows-managed LockScreen_Z slot must never receive stale-variant deletion.");
+            Require(!File.Exists(zVariant) && File.ReadAllText(zMain) == "z-original-main",
+                "LockScreen_Z must follow the same ownership, hash and generation rules as other slots.");
             repair.Cleanup(snapshot);
         }
 
@@ -384,6 +384,14 @@ internal static class LockScreenCacheRepairSmoke
         string appVariant = Path.Combine(appSlot, "LockScreen___640_480_notdimmed.jpg");
         File.Copy(source, appMain);
         File.WriteAllText(appVariant, "prayer-variant");
+        string appNumbered = Path.Combine(appSlot, "LockScreen___1920_1080.jpg");
+        File.WriteAllText(appNumbered, "mosque-derivative");
+        string zSlot = Path.Combine(cacheRoot, "LockScreen_Z");
+        Directory.CreateDirectory(zSlot);
+        string zMain = Path.Combine(zSlot, "LockScreen.jpg");
+        string zNumbered = Path.Combine(zSlot, "LockScreen___1920_1080.jpg");
+        File.Copy(source, zMain);
+        File.WriteAllText(zNumbered, "mosque-derivative");
         string userMain = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
         LockScreenRestoreSnapshot pictureSnapshot = snapshot with
         {
@@ -392,8 +400,9 @@ internal static class LockScreenCacheRepairSmoke
             PreviousSpotlightEnabled = 0
         };
         repair.CleanupTemporarySlot(pictureSnapshot);
-        Require(!File.Exists(appMain) && !File.Exists(appVariant) && File.Exists(userMain),
-            "Successful Picture restore must remove only the application-owned slot.");
+        Require(!File.Exists(appMain) && !File.Exists(appVariant) && !File.Exists(appNumbered) &&
+                !File.Exists(zMain) && !File.Exists(zNumbered) && File.Exists(userMain),
+            "Successful Picture restore must remove every supported image of the application-owned slots.");
         Console.WriteLine("PASS: Picture restore removes the application-owned lock-screen slot.");
     }
 

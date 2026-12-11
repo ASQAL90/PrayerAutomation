@@ -89,6 +89,9 @@ internal static class LockScreenCacheAccess
     /// <returns>Validated full paths; empty when the slot has no supported image.</returns>
     internal static IReadOnlyList<string> EnumerateSupportedImages(string root, string directory)
     {
+        // Reuse the target validator so the slot path itself (prefix and reparse points)
+        // is checked even when the slot has no master image.
+        ValidateCacheTarget(root, Path.Combine(directory, MainImageFileName));
         var images = new List<string>();
         string main = Path.Combine(directory, MainImageFileName);
         if (File.Exists(main))

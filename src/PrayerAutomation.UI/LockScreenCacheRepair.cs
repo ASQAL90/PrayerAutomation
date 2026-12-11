@@ -144,15 +144,12 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*",
                          SearchOption.TopDirectoryOnly))
             {
-                string slotName = Path.GetFileName(directory);
-                if (string.Equals(slotName, "LockScreen_Z", StringComparison.OrdinalIgnoreCase)) continue;
-                string main = Path.Combine(directory, MainImageName);
-                LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
-                if (!File.Exists(main) ||
-                    !string.Equals(ComputeSha256(main), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
-                    continue;
+                bool ownsSlot = LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory)
+                    .Any(path => string.Equals(ComputeSha256(path), snapshot.TemporaryImageSha256,
+                        StringComparison.OrdinalIgnoreCase));
+                if (!ownsSlot) continue;
                 DeleteKnownFiles(directory);
-                Trace("cleanup-application-slot", $"slot={slotName} visual=unverified");
+                Trace("cleanup-application-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -161,13 +158,11 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
-    /// <summary>Deletes only known image files from one cache slot, leaving unknown Windows files.</summary>
-    private static void DeleteKnownFiles(string directory)
+    /// <summary>Deletes every supported image from one cache slot, leaving unknown Windows files.</summary>
+    private void DeleteKnownFiles(string directory)
     {
-        DeleteKnownFile(Path.Combine(directory, MainImageName));
-        foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix,
-                     SearchOption.TopDirectoryOnly))
-            DeleteKnownFile(variant);
+        foreach (string path in LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory))
+            DeleteKnownFile(path);
     }
 
     /// <summary>Deletes one cache image after clearing a read-only attribute.</summary>
@@ -378,9 +373,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     {
         string variant = backup.TargetPath;
         string? directory = Path.GetDirectoryName(variant);
-        if (directory is null ||
-            string.Equals(Path.GetFileName(directory), "LockScreen_Z", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (directory is null) return false;
 
         LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
         string master = Path.Combine(directory, MainImageName);
