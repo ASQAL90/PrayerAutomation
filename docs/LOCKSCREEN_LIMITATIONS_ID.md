@@ -163,13 +163,15 @@ Bagian ini tidak mengubah batas verifikasi: status tetap `verification=config-on
 
 ## Pembersihan bridge pada 2.9.6
 
-Setelah restore Spotlight/Slideshow, Windows menurunkan gambar bridge (masjid bawaan atau hasil tangkapan stream) ke slot cache turunan. Sejak 2.9.6 hash bridge ikut diantrekan, sehingga slot yang berisi gambar itu dikarantina lalu dihapus pada unlock atau startup berikutnya, sama seperti slot gambar sholat.
+Setelah restore Spotlight/Slideshow, Windows menurunkan gambar bridge ke slot cache turunan. Sejak 2.9.6 hash bridge diantrekan **hanya bila bridge berasal dari delapan foto masjid bawaan**; slot yang berisi gambar itu dikarantina lalu dihapus pada unlock atau startup berikutnya, sama seperti slot gambar sholat.
 
+- Bridge hasil `LockScreen.GetImageStream()` sengaja tidak diantrekan. Byte-nya adalah gambar pengguna sendiri, jadi hash-nya juga menandai cache pengguna yang sah; penghapusan hanya akan memaksa Windows membuat ulang cache dan menghilangkan entri recent images yang benar. Tanpa pencatatan provenance slot sebelum apply, SHA-256 tidak bisa membedakan keduanya.
 - Menghapus berkas slot tidak membuat layar kunci kosong. Layar yang sedang terkunci mempertahankan frame terakhir; tampilan Spotlight/Slideshow muncul setelah unlock lalu lock lagi.
 - Satu slot diperlakukan sebagai kumpulan berkas: `LockScreen.jpg`, varian `LockScreen___<lebar>_<tinggi>.jpg`, dan varian `_notdimmed`. Hash yang cocok pada salah satu berkas membuat seluruh berkas yang didukung di slot itu dihapus; berkas lain tidak disentuh.
+- Nama di luar pola `LockScreen___<angka>_<angka>[_notdimmed].jpg` diabaikan, termasuk segmen dimensi kosong. Berkas seperti itu tidak membatalkan transaksi apply.
 - `LockScreen_Z` diperlakukan sama, karena pengujian pengguna menunjukkan Z dibangun ulang Windows dan bukan salinan cadangan permanen. Jalur apply/restore tetap hanya mencadangkan `LockScreen.jpg` dan `*_notdimmed.jpg`, karena jalur itu punya jurnal dan menambah target baru akan memperbesar risiko transaksi.
-- Varian bernomor tidak ikut dicadangkan. Penghapusan hanya terjadi bila hash berkas itu ada di antrean aplikasi; bila Windows meng-encode ulang gambar, hash tidak cocok dan tidak ada yang dihapus.
-- Folder karantina dipangkas setelah 7 hari. Cadangan singkat ini tetap ada agar operator bisa memeriksa apa yang dihapus bila hasilnya tidak sesuai.
+- Varian bernomor tidak ikut dicadangkan. Penghapusan hanya terjadi bila hash berkas itu ada di antrean aplikasi; bila Windows meng-encode ulang gambar, hash tidak cocok dan tidak ada yang dihapus. Dialog riwayat tetap bisa menghapusnya secara manual dengan karantina.
+- Folder karantina dipangkas setelah 7 hari. Pemangkasan hanya membaca berkas tingkat atas; junction dihapus sebagai link tanpa menyentuh targetnya, dan folder dengan subfolder tak terduga dibiarkan untuk pass berikutnya. Cadangan singkat ini tetap ada agar operator bisa memeriksa apa yang dihapus bila hasilnya tidak sesuai.
 
 ## Updater menunggu pemulihan
 

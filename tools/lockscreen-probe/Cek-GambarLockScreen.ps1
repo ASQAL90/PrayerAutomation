@@ -7,9 +7,13 @@
     Calls Windows.System.UserProfile.LockScreen.GetImageStream() and records
     whether the object is returned and whether its bytes can actually be read.
     It reports the current mode flags, the original Picture path when available,
-    and the configured Slideshow folders. This script never changes the
-    lock-screen image, mode, or history. Run it with Windows PowerShell 5.1,
-    not PowerShell 7.
+    and the configured Slideshow folders. Version 4 also lists every
+    LockScreen_* cache slot (files, sizes, timestamps, SHA-256, dimensions),
+    matches hashes against the eight bundled mosque images, and reports the
+    application's pending cleanup queue and quarantine folders. Reading the
+    SystemData slots usually requires an elevated prompt. This script never
+    changes the lock-screen image, mode, or history. Run it with Windows
+    PowerShell 5.1, not PowerShell 7.
 #>
 [CmdletBinding()]
 param(
@@ -150,13 +154,129 @@ function Write-SlideshowDirectories {
     }
 }
 
+function Write-SlotReport {
+    $root = Join-Path $env:ProgramData 'Microsoft\Windows\SystemData'
+    Write-Report ('cache_root=' + $root)
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+        Write-Report 'cache_root=tidak ada'
+        return
+    }
+    $known = @{
+        '3CCB8C0770194E2CCA7EA2EC9E0C3001DBEC8251E1025A439E9247BE11B519EC' = 'masjid-al-aqsa'
+        '4A01F62E3D6FAA6ABC1F0821B5801445C45AFD6EAAC0441F43B783F943171A70' = 'masjid-al-haram'
+        '6F15F062D122906F71EFE17F20CC637595E58D6B69FC3D58F433992FFD09E33E' = 'masjid-hassan-ii'
+        '6D77FF67DC3E7BB181F97BE315F78507289D5DCBB54BE1F94ADC25DB1B890779' = 'masjid-samarinda'
+        'C3C7C87C5676250ED6DBF6E78F88B5DBE278941B2C49AABD891BB84C166498A1' = 'masjid-nabawi'
+        'D496BE7D5C09A06B35CBFBC44B4473D1C2CF583988C72A10A1E826EDD9132D57' = 'masjid-raya-bayur'
+        '9434808732F8C72B579836C718EE3D2BBA5FA856BFA240B6919D0960D1F51BF2' = 'masjid-selimiye'
+        '182C282B074FB411DE0AE03E962389E7E2DB3AA2360AB00B8B330A9AFCD513BD' = 'masjid-sultan-ahmed'
+    }
+    $sids = @()
+    try { $sids = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop) }
+    catch {
+        Write-Report ('cache_root.read=error:' + (Format-Error $_))
+        Write-Report ('pesan=' + $_.Exception.Message)
+        Write-Report 'petunjuk=jalankan Cek-GambarLockScreen.cmd sebagai Administrator'
+        return
+    }
+    try { Add-Type -AssemblyName System.Drawing }
+    catch { }
+    foreach ($sid in $sids) {
+        $readOnly = Join-Path $sid.FullName 'ReadOnly'
+        if (-not (Test-Path -LiteralPath $readOnly -PathType Container)) { continue }
+        $slots = @()
+        try { $slots = @(Get-ChildItem -LiteralPath $readOnly -Directory -Filter 'LockScreen_*' -ErrorAction Stop) }
+        catch {
+            Write-Report ('slot.read_error sid=' + $sid.Name + ' ' + (Format-Error $_))
+            continue
+        }
+        Write-Report ('sid=' + $sid.Name + ' slots=' + $slots.Count)
+        # Ordered so that Z (the Windows-managed slot) is easy to find in the report.
+        foreach ($slot in ($slots | Sort-Object Name)) {
+            $files = @()
+            try { $files = @(Get-ChildItem -LiteralPath $slot.FullName -File -ErrorAction Stop | Sort-Object Name) }
+            catch {
+                Write-Report ('slot=' + $slot.Name + ' read_error=' + (Format-Error $_))
+                continue
+            }
+            $hasMaster = @($files | Where-Object { $_.Name -ieq 'LockScreen.jpg' }).Count -gt 0
+            $hasNotDimmed = @($files | Where-Object { $_.Name -like '*_notdimmed.jpg' }).Count -gt 0
+            $hasNumbered = @($files | Where-Object { $_.Name -like 'LockScreen___*' -and $_.Name -notlike '*_notdimmed.jpg' }).Count -gt 0
+            Write-Report ('slot=' + $slot.Name + ' files=' + $files.Count +
+                ' master=' + $(if ($hasMaster) { 'ya' } else { 'tidak' }) +
+                ' notdimmed=' + $(if ($hasNotDimmed) { 'ya' } else { 'tidak' }) +
+                ' numbered=' + $(if ($hasNumbered) { 'ya' } else { 'tidak' }))
+            foreach ($file in $files) {
+                $sha = 'tidak terbaca'
+                try { $sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
+                catch { }
+                $dimensions = '-'
+                if ($file.Extension -ieq '.jpg' -or $file.Extension -ieq '.png') {
+                    try {
+                        $image = [System.Drawing.Image]::FromFile($file.FullName)
+                        try { $dimensions = $image.Width.ToString() + 'x' + $image.Height.ToString() }
+                        finally { $image.Dispose() }
+                    }
+                    catch { $dimensions = 'decode-error' }
+                }
+                $match = '-'
+                if ($known.ContainsKey($sha)) { $match = $known[$sha] }
+                Write-Report ('  file=' + $file.Name + ' bytes=' + $file.Length +
+                    ' mtime=' + $file.LastWriteTimeUtc.ToString('o') + ' sha256=' + $sha +
+                    ' dim=' + $dimensions + ' dikenal=' + $match)
+            }
+        }
+    }
+}
+
+function Write-AppState {
+    $app = Join-Path $env:LOCALAPPDATA 'PrayerAutomation\LockScreen'
+    Write-Report ('app_state_root=' + $app)
+    if (-not (Test-Path -LiteralPath $app -PathType Container)) {
+        Write-Report 'app_state=tidak ada'
+        return
+    }
+    $queue = Join-Path $app 'history-cleanup-hashes.json'
+    if (Test-Path -LiteralPath $queue -PathType Leaf) {
+        try {
+            $hashes = @(Get-Content -LiteralPath $queue -Raw | ConvertFrom-Json)
+            Write-Report ('queue.count=' + $hashes.Count)
+            foreach ($hash in $hashes) { Write-Report ('queue.hash=' + $hash) }
+        }
+        catch { Write-Report ('queue=error:' + (Format-Error $_)) }
+    }
+    else {
+        Write-Report 'queue=none'
+    }
+    $files = @(Get-ChildItem -LiteralPath $app -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    Write-Report ('app_files=' + $files.Count)
+    foreach ($file in $files) {
+        Write-Report ('  app_file=' + $file.Name + ' bytes=' + $file.Length +
+            ' mtime=' + $file.LastWriteTimeUtc.ToString('o'))
+    }
+    $quarantines = @(Get-ChildItem -LiteralPath $app -Directory -Filter 'HistoryQuarantine-*' -ErrorAction SilentlyContinue)
+    Write-Report ('quarantine.count=' + $quarantines.Count)
+    foreach ($folder in $quarantines) {
+        $bytes = 0
+        $count = 0
+        try {
+            $items = @(Get-ChildItem -LiteralPath $folder.FullName -File -ErrorAction Stop)
+            $count = $items.Count
+            foreach ($item in $items) { $bytes += $item.Length }
+        }
+        catch { }
+        Write-Report ('quarantine=' + $folder.Name + ' files=' + $count + ' bytes=' + $bytes +
+            ' mtime=' + $folder.LastWriteTimeUtc.ToString('o'))
+    }
+}
+
 try {
-    Write-Report "Ayo Jama'ah - probe gambar lock screen v3 (hanya baca)"
+    Write-Report "Ayo Jama'ah - probe gambar lock screen v4 (hanya baca)"
     Write-Report ('Waktu: ' + (Get-Date).ToString('o'))
     Write-Report ('Windows: ' + [System.Environment]::OSVersion.VersionString)
     Write-Report ('PowerShell: ' + $PSVersionTable.PSVersion.ToString())
     Write-Report ('Proses: ' + [System.Diagnostics.Process]::GetCurrentProcess().ProcessName)
-    Write-Report 'probe_version=3'
+    Write-Report 'probe_version=4'
     Write-Report ''
 
     $slideshow = Read-ModeFlag 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen' 'SlideshowEnabled'
@@ -167,6 +287,10 @@ try {
     Write-Report ('mode_tebakan=' + $modeGuess)
     Write-Report ''
     Write-SlideshowDirectories
+    Write-Report ''
+    Write-SlotReport
+    Write-Report ''
+    Write-AppState
     Write-Report ''
 
     try {
