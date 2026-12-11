@@ -1,5 +1,12 @@
 # Riwayat perubahan
 
+## v2.9.6
+- Gambar bridge (hasil tangkapan stream maupun foto masjid bawaan) kini dibersihkan dari slot cache lock screen pada unlock berikutnya, sama seperti gambar sholat. `Cleanup` mengantrekan hash gambar sholat dan hash bridge; antrean yang sama diproses saat startup dan unlock.
+- Slot cache yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg` atau `_notdimmed`) sekarang dikenali, ditampilkan di dialog riwayat, dan bisa dihapus berdasarkan hash. `LockScreen_Z` ikut diperlakukan sama dan diberi label “cadangan Windows” di dialog.
+- Penghapusan berbasis hash mencocokkan semua berkas yang didukung di satu slot, bukan hanya berkas utamanya. Berkas yang tidak dikenal tetap tidak disentuh.
+- Folder karantina `HistoryQuarantine-*` dipangkas otomatis setelah 7 hari, saat startup dan saat tombol bersih-bersih dipakai; pemangkasan tetap berjalan walau ada jurnal pemulihan tertunda.
+- Tidak berubah: apply/restore hanya mencadangkan `LockScreen.jpg` dan `*_notdimmed.jpg`, status tetap `verification=file-only visual=unverified`, dan layar yang sedang terkunci masih menampilkan frame terakhir sampai unlock. Hanya portable x64; installer, x86, dan rilis GitHub belum dibuat.
+
 ## v2.9.5
 - Sebelum mengganti gambar lock screen pada mode Spotlight/Slideshow, aplikasi menyalin gambar yang sedang tampil lewat `LockScreen.GetImageStream()` ke berkas terkelola. Saat durasi selesai, gambar itu dipasang kembali lebih dulu, baru mode asli dipulihkan. Jurnal v2 menyimpan path, hash, dan sumber gambar bridge; jurnal v1 lama tetap dipulihkan dengan mode saja.
 - Bila stream tidak dapat dibaca, kosong, terlalu besar, sama dengan gambar sholat, atau menunjuk berkas milik aplikasi, bridge memakai salah satu dari delapan foto masjid yang ditanam di `AyoJamaah.dll`. Tidak ada berkas gambar lepas di folder portable.

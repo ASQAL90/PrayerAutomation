@@ -161,6 +161,16 @@ Slot lama dari versi sebelumnya bisa dibersihkan lewat **Pengaturan → Penyimpa
 
 Bagian ini tidak mengubah batas verifikasi: status tetap `verification=config-only visual=unverified` sampai penerimaan visual dilakukan pada Windows nyata.
 
+## Pembersihan bridge pada 2.9.6
+
+Setelah restore Spotlight/Slideshow, Windows menurunkan gambar bridge (masjid bawaan atau hasil tangkapan stream) ke slot cache turunan. Sejak 2.9.6 hash bridge ikut diantrekan, sehingga slot yang berisi gambar itu dikarantina lalu dihapus pada unlock atau startup berikutnya, sama seperti slot gambar sholat.
+
+- Menghapus berkas slot tidak membuat layar kunci kosong. Layar yang sedang terkunci mempertahankan frame terakhir; tampilan Spotlight/Slideshow muncul setelah unlock lalu lock lagi.
+- Satu slot diperlakukan sebagai kumpulan berkas: `LockScreen.jpg`, varian `LockScreen___<lebar>_<tinggi>.jpg`, dan varian `_notdimmed`. Hash yang cocok pada salah satu berkas membuat seluruh berkas yang didukung di slot itu dihapus; berkas lain tidak disentuh.
+- `LockScreen_Z` diperlakukan sama, karena pengujian pengguna menunjukkan Z dibangun ulang Windows dan bukan salinan cadangan permanen. Jalur apply/restore tetap hanya mencadangkan `LockScreen.jpg` dan `*_notdimmed.jpg`, karena jalur itu punya jurnal dan menambah target baru akan memperbesar risiko transaksi.
+- Varian bernomor tidak ikut dicadangkan. Penghapusan hanya terjadi bila hash berkas itu ada di antrean aplikasi; bila Windows meng-encode ulang gambar, hash tidak cocok dan tidak ada yang dihapus.
+- Folder karantina dipangkas setelah 7 hari. Cadangan singkat ini tetap ada agar operator bisa memeriksa apa yang dihapus bila hasilnya tidak sesuai.
+
 ## Updater menunggu pemulihan
 
 Updater 2.4.0 memanggil pemulihan paksa sebelum memasang. Ia menahan hingga **60 detik**, mencoba ulang tiap **5 detik**, dan membatalkan pembaruan bila jurnal masih ada; jurnal tidak dihapus. Opsi **Nanti saja** menutup jendela, menghitung mundur di tray sampai pemulihan lock screen selesai (fallback 15 menit bila tidak ada pemulihan aktif), lalu popup aplikasi menanyakan lagi apakah pembaruan mau dipasang. Menutup jendela saat menunggu juga membatalkan pembaruan dan mengembalikan penjadwalan normal tanpa menghapus jurnal. Ini hanya gerbang keselamatan berbasis jurnal dan verifikasi konfigurasi, bukan bukti visual; status tetap `visual=unverified`.
