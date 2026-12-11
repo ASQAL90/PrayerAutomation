@@ -204,4 +204,62 @@ internal sealed class WindowsLockScreenHistoryCleanup
 
     /// <summary>Returns the first eight hash characters used by diagnostic traces.</summary>
     private static string Short(string hash) => hash.Length <= 8 ? hash : hash[..8];
+
+    /// <summary>Deletes quarantine folders older than the supplied age; returns the bytes freed.</summary>
+    /// <param name="lockScreenDirectory">Folder that owns the quarantine folders.</param>
+    /// <param name="maxAge">Maximum age a quarantine copy is kept.</param>
+    /// <param name="utcNow">Reference time for the age comparison.</param>
+    /// <returns>Bytes freed, or zero when nothing was pruned.</returns>
+    internal static long PruneQuarantine(string lockScreenDirectory, TimeSpan maxAge, DateTime utcNow)
+    {
+        long freed = 0;
+        try
+        {
+            var folder = new DirectoryInfo(lockScreenDirectory);
+            if (!folder.Exists) return 0;
+            DateTime cutoff = utcNow - maxAge;
+            foreach (DirectoryInfo quarantine in folder.EnumerateDirectories(
+                         QuarantinePrefix + "*", SearchOption.TopDirectoryOnly))
+            {
+                if ((quarantine.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (quarantine.LastWriteTimeUtc >= cutoff) continue;
+                try
+                {
+                    freed += FolderBytes(quarantine);
+                    foreach (FileInfo file in quarantine.EnumerateFiles("*", SearchOption.AllDirectories))
+                    {
+                        if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        file.Delete();
+                    }
+                    quarantine.Delete(recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+                {
+                    // A stale quarantine that cannot be removed is retried on the next pass.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+            return freed;
+        }
+        return freed;
+    }
+
+    /// <summary>Returns a folder's byte count without following reparse points.</summary>
+    private static long FolderBytes(DirectoryInfo folder)
+    {
+        long total = 0;
+        foreach (FileInfo file in folder.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+        {
+            try { total += file.Length; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        foreach (DirectoryInfo child in folder.EnumerateDirectories())
+        {
+            if ((child.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            total += FolderBytes(child);
+        }
+        return total;
+    }
 }
