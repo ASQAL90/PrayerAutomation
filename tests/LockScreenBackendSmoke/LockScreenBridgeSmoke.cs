@@ -1,5 +1,6 @@
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
 using PrayerAutomation.UI;
 
 /// <summary>Verifies bridge-image capture, journaling, restore ordering, and fail-closed cleanup.</summary>
@@ -21,6 +22,10 @@ internal static class LockScreenBridgeSmoke
         VerifyRestoredVerificationRules(root);
         VerifyCleanupFailsClosed(root);
         await VerifyOrphanCleanupIncludesBridgeAsync(root);
+        VerifyDynamicCleanupQueuesBridge(root, LockScreenBridgeSource.EmbeddedBundle);
+        VerifyDynamicCleanupQueuesBridge(root, LockScreenBridgeSource.NativeStream);
+        VerifyVersionOneCleanupQueuesPrayerOnly(root);
+        VerifyPictureCleanupQueuesNothing(root);
         VerifyJournalVersionRules(root);
         Console.WriteLine("PASS: bridge capture, v2 journaling, restore ordering, and fail-closed cleanup.");
     }
@@ -288,6 +293,67 @@ internal static class LockScreenBridgeSmoke
                 first.BridgeImagePath != second.BridgeImagePath && !File.Exists(first.BridgeImagePath) &&
                 File.Exists(second.BridgeImagePath),
             "Orphan cleanup must remove stale bridge captures but never the new capture.");
+    }
+
+    private static void VerifyDynamicCleanupQueuesBridge(string root, LockScreenBridgeSource source)
+    {
+        string directory = NewDirectory(root, "bridge-cleanup-queue-" + source.ToString().ToLowerInvariant());
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [131, 132]);
+        string bridge = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
+        var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: Hash(bridge),
+            BridgeImageSource: source);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = bridge };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+
+        backend.Cleanup(snapshot);
+
+        string[] queued = ReadQueue(directory);
+        Require(queued.Length == 2 && queued.Contains(Hash(temporary)) && queued.Contains(Hash(bridge)),
+            "Dynamic cleanup must queue both the prayer image and the bridge image hash.");
+        Require(!File.Exists(bridge) && !File.Exists(temporary),
+            "The managed bridge and prayer files are still deleted after queueing.");
+    }
+
+    private static void VerifyVersionOneCleanupQueuesPrayerOnly(string root)
+    {
+        string directory = NewDirectory(root, "bridge-cleanup-queue-v1");
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [141, 142]);
+        var snapshot = new LockScreenRestoreSnapshot(1, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = temporary };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+
+        backend.Cleanup(snapshot);
+
+        string[] queued = ReadQueue(directory);
+        Require(queued.Length == 1 && queued[0] == Hash(temporary),
+            "A version 1 dynamic journal has no bridge and may queue only the prayer image.");
+    }
+
+    private static void VerifyPictureCleanupQueuesNothing(string root)
+    {
+        string directory = NewDirectory(root, "bridge-cleanup-queue-picture");
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [151, 152]);
+        string previous = WriteManaged(directory, LockScreenStatePaths.RestoreImagePrefix, ".jpg", [153, 154]);
+        var snapshot = new LockScreenRestoreSnapshot(1, LockScreenBackgroundMode.Picture, 0, 0,
+            previous, Hash(previous), temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = previous };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+
+        backend.Cleanup(snapshot);
+
+        Require(!File.Exists(Path.Combine(directory, "history-cleanup-hashes.json")),
+            "Picture cleanup must keep using the cache-repair slot removal without queueing hashes.");
+    }
+
+    private static string[] ReadQueue(string directory)
+    {
+        string path = Path.Combine(directory, "history-cleanup-hashes.json");
+        return File.Exists(path) ? JsonSerializer.Deserialize<string[]>(File.ReadAllText(path)) ?? [] : [];
     }
 
     private static void VerifyJournalVersionRules(string root)
