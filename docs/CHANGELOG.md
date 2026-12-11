@@ -1,7 +1,7 @@
 # Riwayat perubahan
 
 ## v2.9.6
-- Gambar bridge (hasil tangkapan stream maupun foto masjid bawaan) kini dibersihkan dari slot cache lock screen pada unlock berikutnya, sama seperti gambar sholat. `Cleanup` mengantrekan hash gambar sholat dan hash bridge; antrean yang sama diproses saat startup dan unlock.
+- Foto masjid bawaan yang dipakai sebagai bridge kini dibersihkan dari slot cache lock screen pada unlock berikutnya, sama seperti gambar sholat. `Cleanup` mengantrekan hash gambar sholat dan, bila bridge berasal dari bundel, hash bridge; antrean yang sama diproses saat startup dan unlock. Hash bridge hasil tangkapan stream sengaja tidak diantrekan: byte-nya adalah gambar pengguna sendiri, sehingga menghapusnya berarti menghapus cache pengguna yang sah.
 - Slot cache yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg` atau `_notdimmed`) sekarang dikenali, ditampilkan di dialog riwayat, dan bisa dihapus berdasarkan hash. `LockScreen_Z` ikut diperlakukan sama dan diberi label “cadangan Windows” di dialog.
 - Penghapusan berbasis hash mencocokkan semua berkas yang didukung di satu slot, bukan hanya berkas utamanya. Berkas yang tidak dikenal tetap tidak disentuh.
 - Folder karantina `HistoryQuarantine-*` dipangkas otomatis setelah 7 hari, saat startup dan saat tombol bersih-bersih dipakai; pemangkasan tetap berjalan walau ada jurnal pemulihan tertunda.
