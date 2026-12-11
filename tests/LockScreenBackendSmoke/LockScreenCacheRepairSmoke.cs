@@ -414,6 +414,18 @@ internal static class LockScreenCacheRepairSmoke
         catch (UnauthorizedAccessException) { unexpectedNameRefused = true; }
         Require(outsideRefused && unexpectedNameRefused,
             "Cache writes must reject out-of-root paths and unknown image names.");
+        string numbered = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___1920_1080.jpg");
+        LockScreenCacheAccess.ValidateCacheTarget(cacheRoot, numbered);
+        LockScreenCacheAccess.ValidateCacheTarget(cacheRoot,
+            Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___1920_1080_notdimmed.jpg"));
+        foreach (string bad in new[] { "LockScreen___abc_def.jpg", "LockScreen___1920.jpg",
+                     "LockScreen___1920_1080.png", "LockScreen___1920_1080_2160.jpg" })
+        {
+            bool refused = false;
+            try { LockScreenCacheAccess.ValidateCacheTarget(cacheRoot, Path.Combine(cacheRoot, "LockScreen_A", bad)); }
+            catch (UnauthorizedAccessException) { refused = true; }
+            Require(refused, "Unsupported derived-image names must be refused: " + bad);
+        }
         Console.WriteLine("PASS: derived-cache path scope rejects outside and unexpected targets.");
     }
 
