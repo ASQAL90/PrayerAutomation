@@ -88,6 +88,7 @@ try
     LockScreenHistoryCleanupSmoke.VerifyDeleteHashesDoesNotPreserveDynamicSlot(root);
     LockScreenHistoryCleanupSmoke.VerifyNumberedVariantOnlySlot(root);
     LockScreenHistoryCleanupSmoke.VerifyZSlotIsCleanedByHashAndSelection(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantinePrune(root);
     await LockScreenPermissionPipeSmoke.VerifyServerPipeAcceptsClientAsync();
     Console.WriteLine("PASS: production ownership classifier checks path+hash, unreadable sources, partial restore and mode overrides without native calls.");
 }

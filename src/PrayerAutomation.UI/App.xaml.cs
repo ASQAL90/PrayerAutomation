@@ -154,6 +154,8 @@ public partial class App : Application
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         await PrepareLockScreenPermissionAsync();
         _ = ProcessLockScreenHistoryCleanupAsync();
+        _ = Task.Run(() => WindowsLockScreenHistoryCleanup.PruneQuarantine(
+            LockScreenStatePaths.DefaultDirectory, TimeSpan.FromDays(7), DateTime.UtcNow));
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);

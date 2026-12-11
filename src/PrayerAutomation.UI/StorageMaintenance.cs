@@ -175,18 +175,19 @@ internal static partial class StorageMaintenance
     }
 
     /// <summary>
-    /// Removes stale temporary lock-screen images. Pending restore journals are
-    /// left untouched so an unfinished recovery is never broken by cleanup.
+    /// Removes stale temporary lock-screen images and quarantine copies. Pending restore
+    /// journals are left untouched so an unfinished recovery is never broken by cleanup.
     /// </summary>
-    /// <returns>Number of bytes freed, or 0 when recovery is pending.</returns>
+    /// <returns>Number of bytes freed; quarantine pruning still runs while recovery is pending.</returns>
     internal static long ClearLockScreenImages()
     {
+        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(
+            LockScreenFolder, LockScreenImageAge, DateTime.UtcNow);
         try
         {
-            if (HasPendingLockScreenRecovery) return 0;
+            if (HasPendingLockScreenRecovery) return freed;
             var folder = new DirectoryInfo(LockScreenFolder);
-            if (!folder.Exists) return 0;
-            long freed = 0;
+            if (!folder.Exists) return freed;
             DateTime cutoff = DateTime.UtcNow - LockScreenImageAge;
             foreach (FileInfo file in folder.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
             {
@@ -206,7 +207,7 @@ internal static partial class StorageMaintenance
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
-            return 0;
+            return freed;
         }
     }
 

@@ -131,6 +131,31 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: LockScreen_Z is cleaned by hash and by explicit selection.");
     }
 
+    internal static void VerifyQuarantinePrune(string root)
+    {
+        string lockScreen = Path.Combine(root, "prune");
+        string old = Path.Combine(lockScreen, "HistoryQuarantine-old");
+        string recent = Path.Combine(lockScreen, "HistoryQuarantine-recent");
+        string unrelated = Path.Combine(lockScreen, "KeepMe-old");
+        foreach (string directory in new[] { old, recent, unrelated })
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "LockScreen.jpg"), "cached-image");
+        }
+        DateTime now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(old, now.AddDays(-8));
+        Directory.SetLastWriteTimeUtc(unrelated, now.AddDays(-8));
+        Directory.SetLastWriteTimeUtc(recent, now.AddDays(-1));
+
+        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(lockScreen, TimeSpan.FromDays(7), now);
+
+        Require(freed > 0 && !Directory.Exists(old), "A quarantine older than seven days must be pruned.");
+        Require(Directory.Exists(recent) && File.Exists(Path.Combine(recent, "LockScreen.jpg")),
+            "A recent quarantine must be kept.");
+        Require(Directory.Exists(unrelated), "Folders that are not HistoryQuarantine-* must never be pruned.");
+        Console.WriteLine("PASS: lock-screen quarantine folders are pruned by age only.");
+    }
+
     private static (string CacheRoot, string CurrentMain, string CurrentVariant, string PrayerMain,
         string OlderMain, string Quarantine, SyntheticCachePermission Permission) CreateFixture(string root)
     {
