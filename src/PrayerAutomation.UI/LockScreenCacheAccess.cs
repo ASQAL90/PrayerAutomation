@@ -79,7 +79,10 @@ internal static class LockScreenCacheAccess
         if (stem.EndsWith("_notdimmed", StringComparison.OrdinalIgnoreCase))
             stem = stem[..^"_notdimmed".Length];
         int separator = stem.IndexOf('_');
-        return separator > 0 && separator == stem.LastIndexOf('_') &&
+        // Both dimension segments must be non-empty, so `LockScreen___1920_.jpg` and
+        // `..._1920__notdimmed.jpg` stay outside the supported grammar.
+        return separator > 0 && separator < stem.Length - 1 &&
+            separator == stem.LastIndexOf('_') &&
             stem[..separator].All(char.IsAsciiDigit) && stem[(separator + 1)..].All(char.IsAsciiDigit);
     }
 

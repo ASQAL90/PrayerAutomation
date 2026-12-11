@@ -125,7 +125,11 @@ internal static class LockScreenHistoryCleanupSmoke
             "LockScreen_Z must be quarantined before deletion.");
 
         File.WriteAllText(main, "z-master-2");
-        LockScreenHistoryCleanupResult bySelection = cleanup.DeleteSlots(["LockScreen_Z"], CancellationToken.None);
+        // A fresh quarantine keeps the second operation independent from the first copy.
+        var selectionCleanup = new WindowsLockScreenHistoryCleanup(cacheRoot,
+            Path.Combine(directory, "quarantine-selection"), new SyntheticCachePermission());
+        LockScreenHistoryCleanupResult bySelection =
+            selectionCleanup.DeleteSlots(["LockScreen_Z"], CancellationToken.None);
         Require(bySelection.RemovedSlots == 1 && !File.Exists(main),
             "Selecting LockScreen_Z in the dialog must delete its supported images.");
         Console.WriteLine("PASS: LockScreen_Z is cleaned by hash and by explicit selection.");
@@ -153,6 +157,32 @@ internal static class LockScreenHistoryCleanupSmoke
         Require(Directory.Exists(recent) && File.Exists(Path.Combine(recent, "LockScreen.jpg")),
             "A recent quarantine must be kept.");
         Require(Directory.Exists(unrelated), "Folders that are not HistoryQuarantine-* must never be pruned.");
+
+        // A junction inside a quarantine must be removed without touching its target.
+        string outside = Path.Combine(root, "prune-outside");
+        Directory.CreateDirectory(outside);
+        string sentinel = Path.Combine(outside, "keep.txt");
+        File.WriteAllText(sentinel, "must-survive");
+        string linked = Path.Combine(lockScreen, "HistoryQuarantine-linked");
+        Directory.CreateDirectory(linked);
+        string junction = Path.Combine(linked, "junction");
+        var startInfo = new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            $"/c mklink /J \"{junction}\" \"{outside}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(startInfo)!)
+        {
+            process.WaitForExit();
+            Require(process.ExitCode == 0, "The quarantine junction fixture must be created.");
+        }
+        Directory.SetLastWriteTimeUtc(linked, now.AddDays(-8));
+
+        WindowsLockScreenHistoryCleanup.PruneQuarantine(lockScreen, TimeSpan.FromDays(7), now);
+
+        Require(!Directory.Exists(linked) && File.Exists(sentinel),
+            "Pruning must remove a junction without deleting files in its target.");
         Console.WriteLine("PASS: lock-screen quarantine folders are pruned by age only.");
     }
 

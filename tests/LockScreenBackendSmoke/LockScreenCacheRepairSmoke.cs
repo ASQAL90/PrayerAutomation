@@ -428,6 +428,7 @@ internal static class LockScreenCacheRepairSmoke
         LockScreenCacheAccess.ValidateCacheTarget(cacheRoot,
             Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___1920_1080_notdimmed.jpg"));
         foreach (string bad in new[] { "LockScreen___abc_def.jpg", "LockScreen___1920.jpg",
+                     "LockScreen___1920_.jpg", "LockScreen___1920__notdimmed.jpg",
                      "LockScreen___1920_1080.png", "LockScreen___1920_1080_2160.jpg" })
         {
             bool refused = false;

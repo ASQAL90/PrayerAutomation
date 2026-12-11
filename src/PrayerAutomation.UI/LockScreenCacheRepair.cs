@@ -223,6 +223,9 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             if (File.Exists(main)) targets.Add(main);
             foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix, SearchOption.TopDirectoryOnly))
             {
+                // An unexpected name stays outside the transaction instead of aborting it:
+                // the backup scope is the master plus supported `_notdimmed` derivatives.
+                if (!LockScreenCacheAccess.IsSupportedImageName(Path.GetFileName(variant))) continue;
                 LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
                 targets.Add(variant);
             }

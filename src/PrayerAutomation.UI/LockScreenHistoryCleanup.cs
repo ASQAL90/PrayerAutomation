@@ -225,13 +225,21 @@ internal sealed class WindowsLockScreenHistoryCleanup
                 if (quarantine.LastWriteTimeUtc >= cutoff) continue;
                 try
                 {
-                    freed += FolderBytes(quarantine);
-                    foreach (FileInfo file in quarantine.EnumerateFiles("*", SearchOption.AllDirectories))
+                    long bytes = FolderBytes(quarantine);
+                    bool removable = true;
+                    foreach (DirectoryInfo child in quarantine.EnumerateDirectories("*", SearchOption.TopDirectoryOnly))
                     {
-                        if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                        file.Delete();
+                        // Only a link may be removed here; deleting it never touches its target.
+                        // A real subdirectory is unexpected, so the whole folder waits instead.
+                        if ((child.Attributes & FileAttributes.ReparsePoint) == 0) { removable = false; break; }
+                        child.Delete();
                     }
-                    quarantine.Delete(recursive: true);
+                    if (!removable) continue;
+                    // Quarantine copies are flat by construction; never walk subdirectories.
+                    foreach (FileInfo file in quarantine.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+                        file.Delete();
+                    quarantine.Delete();
+                    freed += bytes;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
                 {

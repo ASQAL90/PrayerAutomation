@@ -695,11 +695,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             else
             {
                 EnqueueHistoryCleanup(snapshot.TemporaryImageSha256, "prayer");
-                // Windows re-derives the restored bridge into the cache slots, so the bridge
-                // needs the same deferred cleanup as the prayer image. Both sources are
-                // application images at this point: the bundle by construction, the stream
-                // because it was captured into the managed directory.
-                if (snapshot.BridgeImageSource is LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.EmbeddedBundle)
+                // Only the bundled mosque is an application image. A captured stream keeps
+                // the user's own bytes, so its hash identifies legitimate user cache too and
+                // must not be used to delete slots.
+                if (snapshot.BridgeImageSource == LockScreenBridgeSource.EmbeddedBundle)
                     EnqueueHistoryCleanup(snapshot.BridgeImageSha256, snapshot.BridgeImageSource.ToString());
             }
         }
