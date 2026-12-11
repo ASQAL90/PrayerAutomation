@@ -70,6 +70,67 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: deferred dynamic cleanup removes the queued slot regardless of the last Picture source.");
     }
 
+    internal static void VerifyNumberedVariantOnlySlot(string root)
+    {
+        string directory = Path.Combine(root, "numbered-only");
+        string cacheRoot = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cacheRoot, "LockScreen_D");
+        Directory.CreateDirectory(slot);
+        string variant = Path.Combine(slot, "LockScreen___1920_1080.jpg");
+        File.WriteAllText(variant, "mosque-derived");
+        File.WriteAllText(Path.Combine(slot, "notes.txt"), "keep-me");
+        File.WriteAllText(Path.Combine(slot, "LockScreen___abc_def.jpg"), "keep-me-too");
+        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot,
+            Path.Combine(directory, "quarantine"), new SyntheticCachePermission());
+
+        IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(variant)));
+        Require(slots.Count == 1 && slots[0].SlotName == "LockScreen_D" &&
+                slots[0].MainPath == variant && slots[0].Hash == hash && slots[0].Files.Count == 1,
+            "A slot holding only a numbered variant must be enumerated with that variant as its representative.");
+
+        LockScreenHistoryCleanupResult result = cleanup.DeleteHashes([hash], null, false, CancellationToken.None);
+        Require(result.RemovedSlots == 1 && result.RemovedHashes.Count == 1 && result.RemovedHashes[0] == hash,
+            "The queued numbered-variant hash must be reported as removed.");
+        Require(!File.Exists(variant) && File.Exists(Path.Combine(slot, "notes.txt")) &&
+                File.Exists(Path.Combine(slot, "LockScreen___abc_def.jpg")),
+            "Only supported images in the slot may be deleted.");
+        Console.WriteLine("PASS: numbered-variant-only slots are visible and removable by hash.");
+    }
+
+    internal static void VerifyZSlotIsCleanedByHashAndSelection(string root)
+    {
+        string directory = Path.Combine(root, "z-slot");
+        string cacheRoot = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cacheRoot, "LockScreen_Z");
+        Directory.CreateDirectory(slot);
+        string main = Path.Combine(slot, "LockScreen.jpg");
+        string variant = Path.Combine(slot, "LockScreen___1920_1080.jpg");
+        File.WriteAllText(main, "z-master");
+        File.WriteAllText(variant, "z-variant");
+        string quarantine = Path.Combine(directory, "quarantine");
+        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, new SyntheticCachePermission());
+
+        IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+        Require(slots.Count == 1 && slots[0].SlotName == "LockScreen_Z" && slots[0].Files.Count == 2,
+            "LockScreen_Z must appear in the history dialog with all of its supported images.");
+
+        string variantHash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(variant)));
+        LockScreenHistoryCleanupResult byHash = cleanup.DeleteHashes([variantHash], null, false, CancellationToken.None);
+        Require(byHash.RemovedSlots == 1 && !File.Exists(main) && !File.Exists(variant),
+            "A matching numbered-variant hash must delete every supported image in LockScreen_Z.");
+        Require(File.Exists(Path.Combine(quarantine, "LockScreen_Z", "LockScreen.jpg")) &&
+                File.Exists(Path.Combine(quarantine, "LockScreen_Z", "LockScreen___1920_1080.jpg")),
+            "LockScreen_Z must be quarantined before deletion.");
+
+        File.WriteAllText(main, "z-master-2");
+        LockScreenHistoryCleanupResult bySelection = cleanup.DeleteSlots(["LockScreen_Z"], CancellationToken.None);
+        Require(bySelection.RemovedSlots == 1 && !File.Exists(main),
+            "Selecting LockScreen_Z in the dialog must delete its supported images.");
+        Console.WriteLine("PASS: LockScreen_Z is cleaned by hash and by explicit selection.");
+    }
+
     private static (string CacheRoot, string CurrentMain, string CurrentVariant, string PrayerMain,
         string OlderMain, string Quarantine, SyntheticCachePermission Permission) CreateFixture(string root)
     {

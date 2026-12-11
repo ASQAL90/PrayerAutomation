@@ -77,7 +77,7 @@
             </Grid>
             <TextBlock Grid.Row="1" FontSize="14" LineHeight="20" TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,12"
-                       Text="Pilih gambar sholat yang ingin dihapus. Gambar pengguna tidak ikut dihapus. Slot yang dihapus dicadangkan lebih dulu. Tindakan ini di luar dukungan resmi Microsoft." />
+                       Text="Pilih gambar yang ingin dihapus. Gambar pengguna tidak ikut dihapus. Slot Z adalah cadangan Windows; slot yang dihapus dicadangkan lebih dulu. Tindakan ini di luar dukungan resmi Microsoft." />
             <ListBox x:Name="SlotsList" Grid.Row="2" Background="Transparent"
                      AutomationProperties.AutomationId="LockScreenHistorySlots"
                      SelectionMode="Multiple"
