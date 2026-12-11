@@ -694,17 +694,38 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 _cacheRepair?.CleanupTemporarySlot(snapshot);
             else
             {
-                try { LockScreenHistoryCleanupQueue.Enqueue(snapshot.TemporaryImageSha256, _directory); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-                {
-                    _log?.Invoke("lock-screen.history-cleanup-queue", ex);
-                }
+                EnqueueHistoryCleanup(snapshot.TemporaryImageSha256, "prayer");
+                // Windows re-derives the restored bridge into the cache slots, so the bridge
+                // needs the same deferred cleanup as the prayer image. Both sources are
+                // application images at this point: the bundle by construction, the stream
+                // because it was captured into the managed directory.
+                if (snapshot.BridgeImageSource is LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.EmbeddedBundle)
+                    EnqueueHistoryCleanup(snapshot.BridgeImageSha256, snapshot.BridgeImageSource.ToString());
             }
         }
         DeleteManagedFile(snapshot.TemporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
         DeleteManagedFile(snapshot.PreviousImagePath, LockScreenStatePaths.RestoreImagePrefix);
         DeleteManagedFile(snapshot.BridgeImagePath, LockScreenStatePaths.BridgeImagePrefix);
         DeleteManagedFile(snapshot.ActiveBridgeImagePath, LockScreenStatePaths.BridgeImagePrefix);
+    }
+
+    /// <summary>Queues one application-image hash for deferred lock-screen slot cleanup.</summary>
+    /// <param name="hash">Uppercase SHA-256 hex digest, or null when the image has no hash.</param>
+    /// <param name="source">Diagnostic label for the queued image.</param>
+    private void EnqueueHistoryCleanup(string? hash, string source)
+    {
+        if (hash is null || hash.Length != 64) return;
+        foreach (char character in hash)
+            if (!char.IsAsciiHexDigit(character)) return;
+        try
+        {
+            LockScreenHistoryCleanupQueue.Enqueue(hash, _directory);
+            _trace?.Invoke("lock-screen.history-cleanup-queue", $"source={source} hash={hash[..8]}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _log?.Invoke("lock-screen.history-cleanup-queue", ex);
+        }
     }
 
     /// <summary>Copies the Picture backup to a fresh managed name and journals that identity.</summary>
