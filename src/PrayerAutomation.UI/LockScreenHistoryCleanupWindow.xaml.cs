@@ -107,9 +107,11 @@ internal sealed class LockScreenHistorySlotViewModel
     internal LockScreenHistorySlotViewModel(LockScreenHistorySlot slot)
     {
         SlotName = slot.SlotName;
-        SlotLabel = slot.SlotName.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)
-            ? "Slot " + slot.SlotName["LockScreen_".Length..]
-            : slot.SlotName;
+        SlotLabel = slot.SlotName.Equals("LockScreen_Z", StringComparison.OrdinalIgnoreCase)
+            ? "Slot Z (cadangan Windows)"
+            : slot.SlotName.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)
+                ? "Slot " + slot.SlotName["LockScreen_".Length..]
+                : slot.SlotName;
         Preview = LoadPreview(slot.MainPath);
     }
 
