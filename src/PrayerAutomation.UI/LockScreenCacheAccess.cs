@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Principal;
 
 namespace PrayerAutomation.UI;
@@ -16,6 +18,8 @@ internal static class LockScreenCacheAccess
 {
     internal const string HelperArgument = "--lockscreen-cache-access";
     internal const string ServerArgument = "--lockscreen-cache-server";
+    internal const string MainImageFileName = "LockScreen.jpg";
+    internal const string NotDimmedSuffix = "_notdimmed.jpg";
 
     /// <summary>Returns the derived-cache root belonging to the current interactive user.</summary>
     internal static string CurrentUserCacheRoot()
@@ -39,7 +43,7 @@ internal static class LockScreenCacheAccess
     internal static string NormalizeCacheRoot(string root) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
-    /// <summary>Validates the exact LockScreen_*/LockScreen.jpg or *_notdimmed.jpg shape and rejects links.</summary>
+    /// <summary>Validates the exact LockScreen_*/LockScreen.jpg or derived-variant shape and rejects links.</summary>
     internal static void ValidateCacheTarget(string root, string target)
     {
         string fullRoot = NormalizeCacheRoot(root);
@@ -51,9 +55,7 @@ internal static class LockScreenCacheAccess
         string relative = fullTarget[prefix.Length..];
         string[] parts = relative.Split(Path.DirectorySeparatorChar);
         if (parts.Length != 2 || !parts[0].StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase) ||
-            !(parts[1].Equals("LockScreen.jpg", StringComparison.OrdinalIgnoreCase) ||
-              parts[1].StartsWith("LockScreen___", StringComparison.OrdinalIgnoreCase) &&
-              parts[1].EndsWith("_notdimmed.jpg", StringComparison.OrdinalIgnoreCase)))
+            !IsSupportedImageName(parts[1]))
             throw new UnauthorizedAccessException("The cache target does not have a supported derived-image path.");
 
         string current = fullRoot;
@@ -61,6 +63,52 @@ internal static class LockScreenCacheAccess
         current = Path.Combine(current, parts[0]);
         RejectReparsePoint(current);
         RejectReparsePoint(fullTarget);
+    }
+
+    /// <summary>True for the slot master or a numbered resolution derivative, with or without the notdimmed suffix.</summary>
+    /// <param name="fileName">File name only, without a directory.</param>
+    /// <returns><c>true</c> when Windows may derive this image from a lock-screen slot.</returns>
+    internal static bool IsSupportedImageName(string fileName)
+    {
+        if (fileName.Equals(MainImageFileName, StringComparison.OrdinalIgnoreCase)) return true;
+        const string prefix = "LockScreen___";
+        const string suffix = ".jpg";
+        if (!fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+            !fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return false;
+        string stem = fileName[prefix.Length..^suffix.Length];
+        if (stem.EndsWith("_notdimmed", StringComparison.OrdinalIgnoreCase))
+            stem = stem[..^"_notdimmed".Length];
+        int separator = stem.IndexOf('_');
+        return separator > 0 && separator == stem.LastIndexOf('_') &&
+            stem[..separator].All(char.IsAsciiDigit) && stem[(separator + 1)..].All(char.IsAsciiDigit);
+    }
+
+    /// <summary>Lists a slot's supported images: master first, then numbered derivatives from largest name.</summary>
+    /// <param name="root">Cache root used for path validation.</param>
+    /// <param name="directory">One <c>LockScreen_*</c> slot directory.</param>
+    /// <returns>Validated full paths; empty when the slot has no supported image.</returns>
+    internal static IReadOnlyList<string> EnumerateSupportedImages(string root, string directory)
+    {
+        var images = new List<string>();
+        string main = Path.Combine(directory, MainImageFileName);
+        if (File.Exists(main))
+        {
+            ValidateCacheTarget(root, main);
+            images.Add(main);
+        }
+        var variants = new List<string>();
+        foreach (string file in Directory.EnumerateFiles(directory, "LockScreen*", SearchOption.TopDirectoryOnly))
+        {
+            if (!IsSupportedImageName(Path.GetFileName(file)) ||
+                string.Equals(file, main, StringComparison.OrdinalIgnoreCase)) continue;
+            ValidateCacheTarget(root, file);
+            variants.Add(file);
+        }
+        // Descending name order keeps the largest resolution first; the master always wins above.
+        variants.Sort((left, right) => string.CompareOrdinal(
+            Path.GetFileName(right), Path.GetFileName(left)));
+        images.AddRange(variants);
+        return images;
     }
 
     /// <summary>Validates an actual-generation artifact retained by File.Replace.</summary>
