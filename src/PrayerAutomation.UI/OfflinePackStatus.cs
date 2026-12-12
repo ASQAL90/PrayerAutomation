@@ -6,20 +6,20 @@ internal static class OfflinePackStatus
 {
     /// <summary>Shown when a partially written or damaged cache exists but cannot be used.</summary>
     internal const string IncompleteCache =
-        "Cache paket akurasi tidak lengkap atau rusak; aplikasi memakai data bawaan. " +
-        "Unduh ulang paket untuk memakai data offline.";
+        "Data tambahan tidak lengkap atau rusak. Aplikasi memakai data bawaan. " +
+        "Unduh ulang data tambahan untuk menggunakannya tanpa internet.";
 
     /// <summary>Returns the status for a complete pack, naming the dataset version only.</summary>
     /// <param name="datasetVersion">Installed dataset version (2 or 3).</param>
     /// <returns>Short Indonesian status text.</returns>
     internal static string Installed(int datasetVersion) => datasetVersion > 0
-        ? $"Paket akurasi lengkap v{datasetVersion} terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet."
-        : "Paket akurasi lengkap terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet.";
+        ? $"Data tambahan v{datasetVersion} terpasang. Data lokasi, batas wilayah, dan zona waktu bisa dipakai tanpa internet."
+        : "Data tambahan terpasang. Data lokasi, batas wilayah, dan zona waktu bisa dipakai tanpa internet.";
 
     /// <summary>Returns the status for a location-only cache without the polygon archive.</summary>
     /// <param name="datasetVersion">Installed dataset version (2 or 3).</param>
     /// <returns>Short Indonesian status text.</returns>
     internal static string LocationOnly(int datasetVersion) => datasetVersion > 0
-        ? $"Data lokasi global v{datasetVersion} terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan."
-        : "Data lokasi global terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan.";
+        ? $"Paket lokasi global v{datasetVersion} belum memuat batas wilayah. Pencarian kota masih memakai data bawaan."
+        : "Paket lokasi global belum memuat batas wilayah. Pencarian kota masih memakai data bawaan.";
 }

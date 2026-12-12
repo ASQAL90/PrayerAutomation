@@ -55,9 +55,9 @@ Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar
 
 ## Unduh
 
-### v2.9.6 (stable terbaru)
+### v2.9.7 (stable terbaru)
 
-Riwayat lock screen tidak lagi terisi gambar sholat, dan slot lama bisa dibersihkan per slot dari **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen**. Sebelum gambar sholat dipasang di mode Spotlight/Slideshow, gambar yang sedang tampil dicadangkan dan dipasang kembali saat durasi selesai. Apply kini fail-closed: aplikasi tidak mengganti gambar bila gambar sebelumnya tidak dapat diverifikasi, dan `LockScreen_Z` selalu dilindungi. Rilis `v2.9.6` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.6.md`](docs/release-notes/2.9.6.md).
+Installer kini menanyakan izin gambar layar kunci saat penyiapan awal, jadi instalasi baru tidak lagi mengaktifkannya diam-diam. Saat sesi masih terkunci setelah durasi gambar sholat, delapan foto masjid berganti tiap 30 detik. Pemulihan memakai gambar asli lebih dulu, lalu salinan `LockScreen_Z` yang lolos verifikasi, lalu riwayat Windows yang memenuhi syarat; tanpa pilihan aman, foto masjid aktif dipertahankan. Pembersihan riwayat mengikuti pilihan pengguna dan melaporkan slot yang dilewati. Rilis `v2.9.7` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.7.md`](docs/release-notes/2.9.7.md).
 
 ### v2.9.0
 
@@ -77,14 +77,14 @@ Tab **Dzikir & Doa** memuat dzikir pagi, dzikir petang, dan kumpulan doa dari Ru
 
 | Berkas | Keterangan |
 |---|---|
-| [AyoJamaah.Setup-2.9.0.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/AyoJamaah.Setup-2.9.0.exe) | Installer universal (x64+x86) |
-| [AyoJamaah.Setup-2.9.0-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/AyoJamaah.Setup-2.9.0-x64.exe) | Installer x64 |
-| [AyoJamaah.Setup-2.9.0-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/AyoJamaah.Setup-2.9.0-x86.exe) | Installer x86 (32-bit) |
-| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/AyoJamaah-win-x64.zip) | Portable x64 |
-| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
-| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.0/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
+| [AyoJamaah.Setup-2.9.7.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7.exe) | Installer universal (x64+x86) |
+| [AyoJamaah.Setup-2.9.7-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7-x64.exe) | Installer x64 |
+| [AyoJamaah.Setup-2.9.7-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7-x86.exe) | Installer x86 (32-bit) |
+| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah-win-x64.zip) | Portable x64 |
+| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
+| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
 
-Aset pembaruan delta (`AyoJamaah-update-2.9.0-*.json`, `.sig`, dan `AyoJamaah-delta-2.9.0-*.zip`) juga tersedia di [rilis v2.9.0](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.0) untuk updater aplikasi. Versi lama tetap ada di [daftar rilis](https://github.com/ASQAL90/PrayerAutomation/releases).
+Aset pembaruan delta (`AyoJamaah-update-2.9.7-*.json`, `.sig`, dan `AyoJamaah-delta-2.9.7-*.zip`) juga tersedia di [rilis v2.9.7](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.7) untuk updater aplikasi. Versi lama tetap ada di [daftar rilis](https://github.com/ASQAL90/PrayerAutomation/releases).
 
 Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan.
 

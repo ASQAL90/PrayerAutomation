@@ -699,7 +699,7 @@ internal partial class LocationMapDialog : Window
         _tilesRequested = false;
         _renderVersion++;
         TileLayer.Children.Clear();
-        MapSelectionStatus.Text = "Peta online dimatikan; tile tidak dimuat. Grid dan pencarian lokal tetap tersedia.";
+        MapSelectionStatus.Text = "Peta online dimatikan. Anda masih bisa memilih titik pada kisi atau mencari tempat dari data lokal.";
     }
 
     /// <summary>Confirms the pending point and closes the dialog.</summary>

@@ -3,6 +3,7 @@ extern alias ProductUi;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -59,7 +60,7 @@ internal static class Program
 
         if (Failures.Count == 0)
         {
-            Console.WriteLine("PASS: dialog riwayat lock screen (grid 8 kolom, pilihan, preview, tanpa scroll horizontal).");
+            Console.WriteLine("PASS: dialog riwayat lock screen (label dan konfirmasi Slot Z, grid 8 kolom, pilihan, preview, tanpa scroll horizontal).");
             return 0;
         }
         foreach (string failure in Failures) Console.WriteLine("FAIL: " + failure);
@@ -144,8 +145,15 @@ internal static class Program
                 $"Kasus {slotCount} slot: tidak ada gambar pratinjau yang terpasang lewat binding.");
             Check(Descendants(list).OfType<TextBlock>().Any(text => text.Text == "Slot A"),
                 $"Kasus {slotCount} slot: kartu pertama tidak menampilkan label \"Slot A\".");
-            Check(Descendants(list).OfType<TextBlock>().Any(text => text.Text == "Slot Z (cadangan Windows)"),
-                $"Kasus {slotCount} slot: label Slot Z harus tampil.");
+            TextBlock zLabel = Descendants(list).OfType<TextBlock>().Single(text => text.Text == "Slot Z (cadangan Windows)");
+            var fullLabel = new FormattedText(zLabel.Text, CultureInfo.CurrentUICulture, zLabel.FlowDirection,
+                new Typeface(zLabel.FontFamily, zLabel.FontStyle, zLabel.FontWeight, zLabel.FontStretch),
+                zLabel.FontSize, zLabel.Foreground, VisualTreeHelper.GetDpi(zLabel).PixelsPerDip)
+            {
+                MaxTextWidth = zLabel.ActualWidth
+            };
+            Check(zLabel.TextTrimming == TextTrimming.None && zLabel.ActualHeight >= fullLabel.Height - 1,
+                $"Kasus {slotCount} slot: label Slot Z harus menyediakan ruang untuk seluruh tulisan dalam kurung.");
             Check(!File.Exists(Path.Combine(caseDirectory, "LockScreen_A", "LockScreen.jpg")),
                 "Preview slot pertama harus benar-benar memakai varian tanpa master.");
             ListBoxItem? firstCard = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
@@ -241,6 +249,50 @@ internal static class Program
         {
             dialog.Close();
             Pump();
+        }
+        if (testSelection) VerifySlotZConfirmation(dialogType, slots, slotCount - 1);
+    }
+
+    private static void VerifySlotZConfirmation(Type dialogType, IList slots, int slotZIndex)
+    {
+        var dialog = (Window)Activator.CreateInstance(dialogType, Members, null, [slots], null)!;
+        dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+        dialog.Left = -3000;
+        dialog.Top = -3000;
+        dialog.Opacity = 0;
+        var list = (ListBox)dialog.FindName("SlotsList");
+        var delete = (Button)dialog.FindName("DeleteButton");
+        var selection = dialogType.GetProperty("SelectedSlots", Members)!;
+        dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        {
+            list.SelectedItems.Add(list.Items[0]);
+            list.SelectedItems.Add(list.Items[slotZIndex]);
+            ClickDelete(false);
+            Check(dialog.IsVisible && list.SelectedItems.Count == 2 &&
+                selection.GetValue(dialog) is IReadOnlyList<string> { Count: 0 },
+                "Membatalkan peringatan Slot Z harus mempertahankan pilihan tanpa menghapus apa pun.");
+            if (dialog.IsVisible) ClickDelete(true);
+            if (dialog.IsVisible) dialog.Close();
+        }));
+        Check(dialog.ShowDialog() == true && selection.GetValue(dialog) is IReadOnlyList<string> selected &&
+            selected.SequenceEqual(["LockScreen_A", "LockScreen_Z"]),
+            "Setelah peringatan disetujui, penghapusan harus menerima semua slot yang dipilih.");
+
+        void ClickDelete(bool accept)
+        {
+            DispatcherOperation closeWarning = dialog.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                Window? warning = dialog.OwnedWindows.Cast<Window>().SingleOrDefault(window => window.IsVisible);
+                Check(warning is not null, "Hapus dengan Slot Z terpilih harus membuka peringatan.");
+                if (warning is null) return;
+                var message = (TextBlock)warning.FindName("MessageText");
+                Check(message.Text.Contains("gambar cadangan") && message.Text.Contains("PIN atau kata sandi") &&
+                    warning.FindName("CancelButton") is Button { IsDefault: true },
+                    "Peringatan harus menjelaskan gambar cadangan dan layar PIN; Batal menjadi pilihan bawaan.");
+                warning.DialogResult = accept;
+            }));
+            delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (closeWarning.Abort()) Check(false, "Konfirmasi Slot Z harus muncul sebelum dialog riwayat ditutup.");
         }
     }
 

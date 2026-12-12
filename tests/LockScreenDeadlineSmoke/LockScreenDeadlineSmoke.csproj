@@ -24,6 +24,8 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="Production/LockScreenCacheRepair.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="Production/LockScreenCacheAccess.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="Production/LockScreenCachePermissionClient.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionHelper.cs" Link="Production/LockScreenCachePermissionHelper.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanup.cs" Link="Production/LockScreenHistoryCleanup.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WpfLockScreenCacheImageEncoder.cs" Link="Production/WpfLockScreenCacheImageEncoder.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs" Link="Production/LockScreenExecutionRequest.cs" Condition="Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />
     <Compile Include="BaselineLeaseShim.cs" Condition="!Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />

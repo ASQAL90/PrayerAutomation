@@ -21,7 +21,6 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         List<LockScreenHistorySlotViewModel> realItems = slots
             .Select(slot => new LockScreenHistorySlotViewModel(slot))
             .ToList();
-        int realCount = realItems.Count;
         _items = LockScreenHistoryGrid.PadToGrid(realItems, LockScreenHistoryGrid.Columns,
             LockScreenHistorySlotViewModel.Placeholder).ToList();
         SlotsList.ItemsSource = _items;
@@ -29,7 +28,6 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         Width = Math.Min(1140, Math.Max(640, SystemParameters.WorkArea.Width - 80));
         Height = Math.Min(430 + (rows - 1) * 124,
             Math.Max(360, SystemParameters.WorkArea.Height - 80));
-        StatusText.Text = realCount + " slot ditemukan. Pilih gambar sholat yang ingin dihapus.";
         UpdateSelectionState();
     }
 
@@ -55,7 +53,7 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         if (selected == 0)
         {
             StatusText.Text = _items.Count(item => !item.IsPlaceholder) +
-                " slot ditemukan. Pilih gambar sholat yang ingin dihapus.";
+                " slot ditemukan. Pilih gambar yang ingin dihapus.";
         }
         else
         {
@@ -71,6 +69,12 @@ internal partial class LockScreenHistoryCleanupWindow : Window
             StatusText.Text = "Pilih minimal satu slot terlebih dahulu.";
             return;
         }
+        if (selected.Contains(LockScreenCacheAccess.FallbackSlotName, StringComparer.OrdinalIgnoreCase) &&
+            !ConfirmDialog.Ask(this, "Hapus gambar di Slot Z?",
+                "Windows menyimpan gambar cadangan di Slot Z. Gambar ini bisa muncul saat Anda memasukkan PIN atau kata sandi. " +
+                "Jika dihapus, gambar di layar masuk mungkin berubah.", "Tetap hapus"))
+            return;
+
         SelectedSlots = selected;
         DialogResult = true;
     }
@@ -107,7 +111,7 @@ internal sealed class LockScreenHistorySlotViewModel
     internal LockScreenHistorySlotViewModel(LockScreenHistorySlot slot)
     {
         SlotName = slot.SlotName;
-        SlotLabel = slot.SlotName.Equals("LockScreen_Z", StringComparison.OrdinalIgnoreCase)
+        SlotLabel = slot.SlotName.Equals(LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase)
             ? "Slot Z (cadangan Windows)"
             : slot.SlotName.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)
                 ? "Slot " + slot.SlotName["LockScreen_".Length..]

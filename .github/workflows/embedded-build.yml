@@ -1,6 +1,5 @@
 # Build uji embedded projection di Windows. Hanya manual; tidak membuat tag/release.
-# DIPARKIR untuk 2.9.0: proyeksi hasil generate belum lengkap tanpa SDK projection.
-# Lihat docs/EMBEDDED_PROJECTION_ID.md sebelum menjalankan ulang.
+# Lihat docs/EMBEDDED_PROJECTION_ID.md untuk status uji Windows.
 name: Embedded build test
 
 on:
@@ -28,28 +27,23 @@ jobs:
         shell: pwsh
         run: choco install nsis --no-progress -y
 
-      # The workflow may also run on a branch whose csproj does not yet carry these
-      # references. Add them only in the CI working tree; no commit is produced.
-      - name: Ensure embedded generator references
-        run: dotnet add src/PrayerAutomation.UI/PrayerAutomation.UI.csproj package Microsoft.Windows.CsWinRT --version 2.3.1
-
       - name: Enrich offline city time zones
         run: dotnet run --project tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release -- src/PrayerAutomation.UI/Data/geonames/cities500.tsv.gz src/PrayerAutomation.UI/Data/geonames/indonesia.tsv.gz
 
       # Embedded properties are deliberately enabled only here. Local Linux builds
       # keep the normal projection and never have to execute cswinrt.exe.
       - name: Publish embedded portable x64
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x64
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true --artifacts-path out/build-x64 -o out/portable-x64
 
       - name: Publish embedded portable x86
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true -p:CsWinRTWindowsMetadata=10.0.26100.0 -o out/portable-x86
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true --artifacts-path out/build-x86 -o out/portable-x86
 
       - name: Upload generated projection on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # actions/upload-artifact@v7.0.2
         with:
           name: embedded-generated-cswinrt
-          path: src/PrayerAutomation.UI/obj/**/Generated Files/CsWinRT
+          path: out/build-*/obj/PrayerAutomation.UI/**/Generated Files/CsWinRT
 
       - name: Prune portable x64
         run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --embedded --report out/prune-x64.json

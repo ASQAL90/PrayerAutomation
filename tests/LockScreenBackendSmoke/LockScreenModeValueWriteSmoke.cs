@@ -115,8 +115,7 @@ internal static class LockScreenModeValueWriteSmoke
         LockScreenRestoreSnapshot captured = store.Load()!;
         bool HasRestoreIntent() => store.Load() is { RestoreRequested: true } intent &&
             intent.RestoreAtUtc == deadline &&
-            (captured.PreviousMode == LockScreenBackgroundMode.Picture ||
-             intent.ActiveBridgeImagePath is not null);
+             intent.DynamicModeRestoreStarted;
         int modeWrites = native.ModeWriteCalls;
         int valueWrites = native.ModeValueWriteCalls;
         int guards = native.ModeGuardCalls;
@@ -137,19 +136,14 @@ internal static class LockScreenModeValueWriteSmoke
         native.BeforeModeWrite = null;
         native.AfterFirstModeValueWrite = null;
         LockScreenRestoreSnapshot? pending = store.Load();
-        bool bridgeRestored = native.CurrentImagePath is not null &&
-            captured.BridgeImageSha256 is not null &&
-            Hash(native.CurrentImagePath) == captured.BridgeImageSha256 &&
-            Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.BridgeImagePrefix,
-                StringComparison.Ordinal) && File.Exists(native.CurrentImagePath);
-        Console.WriteLine($"LOCKSCREEN_PARTIAL_MODE_EXPIRY result={result}; error_type={failure?.GetType().Name}; mode={native.ModeFlags}; first_flags={firstFlags}; last_value_writes={native.LastModeValueWriteCalls}; guards={native.ModeGuardCalls - guards}; journal_present={pending is not null}; restore_requested={pending?.RestoreRequested}; deadline_preserved={pending?.RestoreAtUtc == deadline}; bridge_selected_and_hash_verified={bridgeRestored}; real_native_writes=0.");
+        Console.WriteLine($"LOCKSCREEN_PARTIAL_MODE_EXPIRY result={result}; error_type={failure?.GetType().Name}; mode={native.ModeFlags}; first_flags={firstFlags}; last_value_writes={native.LastModeValueWriteCalls}; guards={native.ModeGuardCalls - guards}; journal_present={pending is not null}; real_native_writes=0.");
         Require(result == LockScreenTransactionResult.Restored && failure is null && native.ModeFlags == (1, 0) &&
                 firstFlags == (0, 0) && persistedIntentBeforeWrite && persistedIntentAfterFirstWrite &&
                 captured.RestoreAtUtc == deadline && pending is null && transaction.RestoreAtUtc is null &&
                 native.ModeWriteCalls == modeWrites + 1 && native.ModeValueWriteCalls == valueWrites + 2 &&
                 native.LastModeValueWriteCalls == 2 && native.ModeGuardCalls == guards + 2 &&
-                native.ImageWriteCalls == imageWrites + 1 && bridgeRestored,
-            "Owned Slideshow expiry from Spotlight drift must select a fresh bridge image, then restore with the real two-value writer, without creating a conflict, extending the deadline, or retaining its journal.");
+                native.ImageWriteCalls == imageWrites,
+            "Unlocked Slideshow expiry must restore mode directly with the two-value writer without extending or retaining its journal.");
         Console.WriteLine("LOCKSCREEN_PARTIAL_MODE_EXPIRY PASS: restored=1; persisted_restore_intent=1; deadline_extended=0; own_journal_cleared=1; compiled_production_helper=1.");
     }
 
@@ -183,7 +177,7 @@ internal static class LockScreenModeValueWriteSmoke
             bool HasRestoreIntent(LockScreenRestoreSnapshot? intent) => intent is { RestoreRequested: true } &&
                 intent.RestoreAtUtc == deadline &&
                 (captured.PreviousMode == LockScreenBackgroundMode.Picture ||
-                 intent.ActiveBridgeImagePath is not null);
+                  intent.DynamicModeRestoreStarted);
             native.ModeFlags = (slideshow, spotlight) == (0, 1) ? (1, 0) : (0, 1);
             int modeWrites = native.ModeWriteCalls;
             int valueWrites = native.ModeValueWriteCalls;
@@ -198,7 +192,7 @@ internal static class LockScreenModeValueWriteSmoke
                 intentAtBoundary = HasRestoreIntent(intent) &&
                     native.LastModeValueWriteCalls == 1 && native.ModeGuardCalls == guards + 1;
                 LockScreenImageOwnership expectedOwnership = captured.PreviousMode == LockScreenBackgroundMode.Picture
-                    ? LockScreenImageOwnership.RestorationImage : LockScreenImageOwnership.BridgeImage;
+                     ? LockScreenImageOwnership.RestorationImage : LockScreenImageOwnership.TemporaryImage;
                 ownedAfterFirstWrite = intent is not null && backend.CheckTemporaryImage(intent) == expectedOwnership;
                 native.CurrentImagePath = userImage;
                 native.ModeFlags = (0, 0);
@@ -215,7 +209,7 @@ internal static class LockScreenModeValueWriteSmoke
                     native.CurrentImagePath == userImage && Hash(userImage) == userHash &&
                     native.ModeWriteCalls == modeWrites + 1 && native.ModeValueWriteCalls == valueWrites + 1 &&
                     native.LastModeValueWriteCalls == 1 && native.ModeGuardCalls == guards + 2 &&
-                    native.ImageWriteCalls == imageWrites + 1 &&
+                     native.ImageWriteCalls == imageWrites + (captured.PreviousMode == LockScreenBackgroundMode.Picture ? 1 : 0) &&
                     failedIntent && transaction.RestoreAtUtc == deadline,
                 $"A new user picture after the first independent mode value must refuse the second value, retain the original deadline/journal/failure, and avoid rollback: previous=({slideshow},{spotlight}), values={native.LastModeValueWriteCalls}, guards={native.ModeGuardCalls - guards}, failure={failure}.");
             int recoveryImageWrites = native.ImageWriteCalls;

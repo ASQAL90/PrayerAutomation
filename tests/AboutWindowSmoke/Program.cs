@@ -27,13 +27,13 @@ internal static class Program
     private static readonly List<Window> Owned = [];
     private static readonly string[] ExpectedCopy =
     [
-        "author : Muhammad Nashiruddin Al-Asqalani \"I develop as hobby\"",
-        "email : madinalani@gmail.com",
-        "linkedin : https://linkedin.com/in/madinalani",
-        "github : github.com/ASQAL90",
-        "Tim",
+        "Dibuat oleh Muhammad Nashiruddin Al-Asqalani sebagai proyek hobi.",
+        "Email: madinalani@gmail.com",
+        "LinkedIn: https://linkedin.com/in/madinalani",
+        "GitHub: github.com/ASQAL90",
         "Terima kasih.",
-        "Terima kasih."
+        "Terima kasih atas bantuannya.",
+        "Terima kasih atas masukannya."
     ];
     private static Application? Host;
     private static Assembly Product = null!;

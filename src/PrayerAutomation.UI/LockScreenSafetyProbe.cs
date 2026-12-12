@@ -60,25 +60,22 @@ internal static class LockScreenSafetyProbe
 
         bool canChangeTemporarily = !policy.ManagedByPolicy && profileApiSupported && (mode switch
         {
-            LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow => true,
-            LockScreenBackgroundMode.Picture => hasLocalImage && !isAppTemporaryImage,
+            LockScreenBackgroundMode.Picture or LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow => true,
             _ => false
         });
 
         string message = policy.ManagedByPolicy
-            ? "Perangkat ini dikelola oleh kebijakan organisasi (" + (policy.PolicySource ?? "kebijakan perangkat") +
-              "). Gambar lock screen tidak dapat diubah aplikasi. Hubungi admin IT; aplikasi tidak mencoba melewati kebijakan."
+            ? "Pengaturan layar kunci dikelola organisasi (" + (policy.PolicySource ?? "kebijakan perangkat") +
+              "). Aplikasi tidak dapat mengganti gambar."
             : !profileApiSupported
-                ? "Windows belum mengonfirmasi dukungan perubahan gambar lock screen. Fitur tetap nonaktif."
+                ? "Windows tidak menyediakan akses untuk mengganti gambar layar kunci."
                 : mode switch
                 {
-                    LockScreenBackgroundMode.Spotlight when canChangeTemporarily => "Mode Spotlight: gambar saja bisa diganti sementara. Setelah durasi pilihan habis, aplikasi mencoba kembali ke Spotlight. Fitur gambar tidak mengunci komputer.",
-                    LockScreenBackgroundMode.Slideshow when canChangeTemporarily => "Mode slideshow: gambar saja bisa diganti sementara. Setelah durasi pilihan habis, aplikasi mencoba kembali ke slideshow. Fitur gambar tidak mengunci komputer.",
-                    LockScreenBackgroundMode.Picture when isAppTemporaryImage => "Gambar sementara milik aplikasi terdeteksi. Tanpa catatan pemulihan yang sah, gambar tidak ditimpa.",
-                    LockScreenBackgroundMode.Picture when hasLocalImage => "Mode Picture terdeteksi dan file gambar lokal tersedia untuk salinan pemulihan setelah durasi pilihan habis.",
-                    LockScreenBackgroundMode.Picture => "File gambar lock screen lokal untuk pemulihan tidak tersedia. Fitur tetap nonaktif.",
-                    LockScreenBackgroundMode.Unknown => "Mode lock screen tidak dapat dipastikan secara aman dari status Windows; fitur tetap nonaktif.",
-                    _ => "Fitur lock screen tidak tersedia pada kondisi saat ini."
+                    LockScreenBackgroundMode.Spotlight => "Mode Windows saat ini: Spotlight.",
+                    LockScreenBackgroundMode.Slideshow => "Mode Windows saat ini: Slideshow (tayangan slide).",
+                    LockScreenBackgroundMode.Picture when isAppTemporaryImage => "Mode Windows saat ini: Picture (gambar). Windows melaporkan gambar sementara aplikasi.",
+                    LockScreenBackgroundMode.Picture => "Mode Windows saat ini: Picture (gambar).",
+                    _ => "Mode layar kunci Windows belum bisa dipastikan."
                 };
 
         return new LockScreenSafetyInfo(profileApiSupported, mode, hasLocalImage, isAppTemporaryImage,

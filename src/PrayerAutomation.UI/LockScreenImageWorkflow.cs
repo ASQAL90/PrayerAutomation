@@ -32,7 +32,9 @@ internal enum LockScreenBridgeSource
 {
     None,
     NativeStream,
-    EmbeddedBundle
+    EmbeddedBundle,
+    WindowsFallback,
+    WindowsHistory
 }
 
 /// <summary>Ownership classification of the current lock-screen image.</summary>
@@ -75,6 +77,8 @@ internal sealed record LockScreenCacheBackup(
     string PendingSha256 = "",
     string OwnerToken = "");
 
+internal sealed record LockScreenMosqueImage(string Path, string Sha256, string? Resource, string? RenderedSha256 = null);
+
 /// <summary>Journaled snapshot of the lock-screen state before a temporary image is applied.</summary>
 internal sealed record LockScreenRestoreSnapshot(
     int Version,
@@ -92,8 +96,20 @@ internal sealed record LockScreenRestoreSnapshot(
     string? BridgeImagePath = null,
     string? BridgeImageSha256 = null,
     LockScreenBridgeSource BridgeImageSource = LockScreenBridgeSource.None,
-    string? ActiveBridgeImagePath = null)
+    string? ActiveBridgeImagePath = null,
+    string? CapturedImagePath = null,
+    string? CapturedImageSha256 = null,
+    string? ReplacementImagePath = null,
+    string? ReplacementImageSha256 = null,
+    bool DynamicModeRestoreStarted = false,
+    string? FallbackMosqueResource = null,
+    LockScreenMosqueImage? MosqueImage = null,
+    LockScreenMosqueImage? PendingMosqueImage = null,
+    DateTimeOffset? NextMosqueAtUtc = null,
+    string[]? RemainingMosqueResources = null)
 {
+    internal const int CurrentVersion = 3;
+
     /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
     public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];
 }
@@ -122,6 +138,7 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous apply.</returns>
     Task ApplyTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    string? PickFallbackMosque(string? previous = null) => null;
     /// <summary>Repairs a confirmed mode drift on the active application-owned image.</summary>
     /// <param name="snapshot">The snapshot to maintain.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
@@ -141,6 +158,11 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous restore.</returns>
     Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    Task RestoreJournaledAsync(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
+        CancellationToken cancellationToken) => RestoreAsync(snapshot, cancellationToken);
+    /// <summary>Returns true while a locked session is waiting with an app-managed mosque image.</summary>
+    Task<bool> ShowExpiryMosqueAsync(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
+        DateTimeOffset? expiryTickUtc, CancellationToken cancellationToken) => Task.FromResult(false);
     /// <summary>Checks whether the previous mode and image are verified restored; a hidden dynamic URI counts only after restore was requested.</summary>
     /// <param name="snapshot">The snapshot to verify against.</param>
     /// <returns>True when the previous mode and image are verified restored.</returns>
@@ -148,6 +170,7 @@ internal interface ILockScreenImageBackend
     /// <summary>Completes application-owned cache recovery before the journal can be deleted.</summary>
     /// <param name="snapshot">The snapshot whose derived cache files may need restoration.</param>
     void CompleteRecovery(LockScreenRestoreSnapshot snapshot) { }
+    Task RetryInactiveHistoryAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     /// <summary>Deletes managed files associated with a snapshot.</summary>
     /// <param name="snapshot">The snapshot whose files are removed.</param>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
@@ -206,6 +229,18 @@ internal sealed class LockScreenImageTransaction
 
     /// <summary>The mode restored by the most recent recovery, or Unknown when none ran.</summary>
     internal LockScreenBackgroundMode LastRestoredMode { get; private set; } = LockScreenBackgroundMode.Unknown;
+    internal bool LastRestoreUsedPictureFallback { get; private set; }
+
+    /// <summary>Runs cache maintenance without overlapping an apply or recovery.</summary>
+    internal Task<T> InspectCacheAsync<T>(Func<LockScreenRestoreSnapshot?, T> inspect) =>
+        RunCacheMaintenanceAsync(() => inspect(_store.Load()));
+
+    internal async Task<T> RunCacheMaintenanceAsync<T>(Func<T> maintain)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try { return await Task.Run(maintain).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
 
     /// <summary>True while an applied, not-yet-restored image is recorded in the journal.</summary>
     internal bool HasActiveImage
@@ -266,9 +301,16 @@ internal sealed class LockScreenImageTransaction
                 if (ownership == LockScreenImageOwnership.TemporaryImage)
                 {
                     DateTimeOffset requestedDeadline = nowUtc.Add(duration);
-                    if (requestedDeadline > pending.RestoreAtUtc)
+                    string? mosque = pending.Version == LockScreenRestoreSnapshot.CurrentVersion
+                        ? _backend.PickFallbackMosque(pending.FallbackMosqueResource) : null;
+                    if (requestedDeadline > pending.RestoreAtUtc || mosque is not null)
                     {
-                        pending = pending with { RestoreAtUtc = requestedDeadline, IsApplied = true };
+                        pending = pending with
+                        {
+                            RestoreAtUtc = requestedDeadline > pending.RestoreAtUtc ? requestedDeadline : pending.RestoreAtUtc,
+                            IsApplied = true,
+                            FallbackMosqueResource = mosque ?? pending.FallbackMosqueResource
+                        };
                         _store.Save(pending);
                     }
                     return LockScreenTransactionResult.Extended;
@@ -297,6 +339,8 @@ internal sealed class LockScreenImageTransaction
             }
             try
             {
+                if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion)
+                    snapshot = snapshot with { FallbackMosqueResource = _backend.PickFallbackMosque() };
                 _store.Save(snapshot);
             }
             catch
@@ -345,6 +389,15 @@ internal sealed class LockScreenImageTransaction
         }
     }
 
+    internal bool HasConfirmedExpiryMosque
+    {
+        get
+        {
+            try { return _store.Load()?.MosqueImage is not null; }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
     /// <summary>Clears the pending journal without restoring; only for explicit user cancellation.</summary>
     internal void ClearPending()
     {
@@ -386,7 +439,16 @@ internal sealed class LockScreenImageTransaction
             catch (Exception) { pending = null; }
 
             bool preserveForNextStartup = false;
-            if (pending is not null)
+            if (pending is { Version: LockScreenRestoreSnapshot.CurrentVersion })
+            {
+                try
+                {
+                    preserveForNextStartup = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false) ==
+                        LockScreenTransactionResult.PendingVerification;
+                }
+                catch (Exception) { preserveForNextStartup = true; }
+            }
+            else if (pending is not null)
             {
                 try { await _backend.ForceRestoreAsync(pending, cancellationToken).ConfigureAwait(false); }
                 catch (Exception) { }
@@ -430,10 +492,14 @@ internal sealed class LockScreenImageTransaction
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
             if (pending is null)
+            {
+                await _backend.RetryInactiveHistoryAsync(cancellationToken).ConfigureAwait(false);
                 return LockScreenTransactionResult.NoActiveTransaction;
+            }
 
             if (!isEnabled || nowUtc >= pending.RestoreAtUtc || pending.RestoreRequested || !pending.IsApplied)
-                return await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false);
+                return await RestoreUnderGateAsync(cancellationToken,
+                    isEnabled && pending.IsApplied && nowUtc >= pending.RestoreAtUtc ? nowUtc : null).ConfigureAwait(false);
 
             LockScreenImageOwnership ownership = _backend.CheckTemporaryImage(pending);
             if (ownership == LockScreenImageOwnership.TemporaryImageModeDrift)
@@ -469,18 +535,21 @@ internal sealed class LockScreenImageTransaction
     /// <summary>Restore implementation assuming the gate is held; never runs concurrently.</summary>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The transaction outcome.</returns>
-    private async Task<LockScreenTransactionResult> RestoreUnderGateAsync(CancellationToken cancellationToken)
+    private async Task<LockScreenTransactionResult> RestoreUnderGateAsync(CancellationToken cancellationToken,
+        DateTimeOffset? expiryTickUtc = null)
     {
         LockScreenRestoreSnapshot? pending = _store.Load();
         if (pending is null)
             return LockScreenTransactionResult.NoActiveTransaction;
         LastRestoredMode = pending.PreviousMode;
+        LastRestoreUsedPictureFallback = false;
 
         // A dynamic mode may already be restored after a crash. IsRestored only accepts
         // a hidden dynamic URI once restore has been requested, so this shortcut cannot
         // close a journal while the prayer image may still hold the Picture slot.
         if (_backend.IsRestored(pending))
         {
+            RecordRestoreOutcome(pending);
             ClearPending(pending);
             return LockScreenTransactionResult.Restored;
         }
@@ -500,23 +569,42 @@ internal sealed class LockScreenImageTransaction
 
         if (ownership == LockScreenImageOwnership.RestorationImage && !pending.RestoreRequested)
             return LockScreenTransactionResult.PendingVerification;
+        // A manual restore already in progress must not start a slideshow on a later tick.
+        if (pending.RestoreRequested && pending.MosqueImage is null && pending.PendingMosqueImage is null)
+            expiryTickUtc = null;
         pending = pending with { RestoreRequested = true };
+        if (await _backend.ShowExpiryMosqueAsync(pending, _store.Save, expiryTickUtc, cancellationToken).ConfigureAwait(false))
+            return LockScreenTransactionResult.PendingVerification;
         _store.Save(pending);
         // Restore derived cache bytes before the final native image/mode operation.
         // This gives Windows a chance to reread the original generation instead of
         // leaving LockApp on the temporary cached image. The journal stays in place
         // until native verification completes, so a failure is retryable.
         await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
-        await _backend.RestoreAsync(pending, cancellationToken).ConfigureAwait(false);
+        await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
         // Restore may repaint a fresh bridge/restore copy and persist its new identity.
         // Always verify and clear against the journal that is actually on disk.
         LockScreenRestoreSnapshot restored = _store.Load() ??
             throw new InvalidOperationException("The lock-screen restore journal disappeared during restoration.");
         if (!_backend.IsRestored(restored))
+        {
+            if (restored.Version == LockScreenRestoreSnapshot.CurrentVersion)
+                return LockScreenTransactionResult.PendingVerification;
             throw new InvalidOperationException("Windows did not confirm restoration of the previous lock-screen state.");
+        }
 
+        RecordRestoreOutcome(restored);
         ClearPending(restored, cacheAlreadyRestored: true);
         return LockScreenTransactionResult.Restored;
+    }
+
+    private void RecordRestoreOutcome(LockScreenRestoreSnapshot snapshot)
+    {
+        LastRestoredMode = snapshot.PreviousMode;
+        LastRestoreUsedPictureFallback = snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion &&
+            snapshot.PreviousMode == LockScreenBackgroundMode.Picture &&
+            snapshot.ReplacementImageSha256 is not null &&
+            !string.Equals(snapshot.ReplacementImageSha256, snapshot.PreviousImageSha256, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Rolls back a failed apply, deleting the journal when restoration is confirmed.</summary>
@@ -541,7 +629,7 @@ internal sealed class LockScreenImageTransaction
         _store.Save(snapshot);
         if (ownership == LockScreenImageOwnership.TemporaryImage)
             await Task.Run(() => _backend.CompleteRecovery(snapshot), CancellationToken.None).ConfigureAwait(false);
-        await _backend.RestoreAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
+        await _backend.RestoreJournaledAsync(snapshot, _store.Save, CancellationToken.None).ConfigureAwait(false);
         snapshot = _store.Load() ?? snapshot;
         if (!_backend.IsRestored(snapshot))
             return;
