@@ -50,9 +50,9 @@ Hierarki administrasi Indonesia berasal dari [cahyadsn/wilayah](https://github.c
 
 Sampel ketinggian diambil saat penyusunan data melalui [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api) dari Copernicus DEM GLO-90. Median jendela `3×3` dipakai untuk menekan puncak DSM dari atap atau kanopi. Sumber dan kualitas ketinggian ditulis pada kolom `elevation_source` dan `elevation_quality`; baris tanpa sampel memakai `dem` GeoNames sebagai fallback. Aplikasi tidak memanggil API ini saat berjalan dan tetap bekerja offline. Atribusi: Copernicus DEM GLO-90 via Open-Meteo; data disediakan "as is" tanpa jaminan akurasi atau kelengkapan.
 
-### Foto masjid lock screen (2.9.5)
+### Foto masjid lock screen (2.9.5–2.9.6)
 
-Delapan foto masjid ditanam di `AyoJamaah.dll` sebagai gambar cadangan ketika stream lock screen Windows tidak dapat dibaca. Empat foto CC0/public domain, dua CC BY 2.0, dan dua CC BY 4.0. Lokasi, fotografer, tautan halaman sumber, lisensi, ukuran, serta perubahan (diperkecil ke maksimal 2400 piksel, JPEG kualitas 80, metadata dihapus) tercantum lengkap di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md). Berkas gambar tidak disalin sebagai berkas lepas ke folder aplikasi.
+Delapan foto masjid ditanam di `AyoJamaah.dll`. Pada 2.9.5 foto itu dipakai sebagai gambar cadangan ketika stream lock screen Windows tidak dapat dibaca; sejak 2.9.6 fallback tersebut dihapus dan foto tidak lagi dipakai sebagai bridge, tetapi tetap tertanam beserta kreditnya. Empat foto CC0/public domain, dua CC BY 2.0, dan dua CC BY 4.0. Lokasi, fotografer, tautan halaman sumber, lisensi, ukuran, serta perubahan (diperkecil ke maksimal 2400 piksel, JPEG kualitas 80, metadata dihapus) tercantum lengkap di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md). Berkas gambar tidak disalin sebagai berkas lepas ke folder aplikasi.
 
 ### Tile peta OpenStreetMap (opsional, 2.7.0)
 

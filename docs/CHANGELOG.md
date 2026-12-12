@@ -1,42 +1,38 @@
 # Riwayat perubahan
 
 ## v2.9.6
-- Foto masjid bawaan yang dipakai sebagai bridge kini dibersihkan dari slot cache lock screen pada unlock berikutnya, sama seperti gambar sholat. `Cleanup` mengantrekan hash gambar sholat dan, bila bridge berasal dari bundel, hash bridge; antrean yang sama diproses saat startup dan unlock. Hash bridge hasil tangkapan stream sengaja tidak diantrekan: byte-nya adalah gambar pengguna sendiri, sehingga menghapusnya berarti menghapus cache pengguna yang sah.
-- Slot cache yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg` atau `_notdimmed`) sekarang dikenali, ditampilkan di dialog riwayat, dan bisa dihapus berdasarkan hash. `LockScreen_Z` ikut diperlakukan sama dan diberi label “cadangan Windows” di dialog.
-- Penghapusan berbasis hash mencocokkan semua berkas yang didukung di satu slot, bukan hanya berkas utamanya. Berkas yang tidak dikenal tetap tidak disentuh.
-- Folder karantina `HistoryQuarantine-*` dipangkas otomatis setelah 7 hari, saat startup dan saat tombol bersih-bersih dipakai; pemangkasan tetap berjalan walau ada jurnal pemulihan tertunda.
-- Tidak berubah: apply/restore hanya mencadangkan `LockScreen.jpg` dan `*_notdimmed.jpg`, status tetap `verification=file-only visual=unverified`, dan layar yang sedang terkunci masih menampilkan frame terakhir sampai unlock. Hanya portable x64; installer, x86, dan rilis GitHub belum dibuat.
 
-## v2.9.5
-- Sebelum mengganti gambar lock screen pada mode Spotlight/Slideshow, aplikasi menyalin gambar yang sedang tampil lewat `LockScreen.GetImageStream()` ke berkas terkelola. Saat durasi selesai, gambar itu dipasang kembali lebih dulu, baru mode asli dipulihkan. Jurnal v2 menyimpan path, hash, dan sumber gambar bridge; jurnal v1 lama tetap dipulihkan dengan mode saja.
-- Bila stream tidak dapat dibaca, kosong, terlalu besar, sama dengan gambar sholat, atau menunjuk berkas milik aplikasi, bridge memakai salah satu dari delapan foto masjid yang ditanam di `AyoJamaah.dll`. Tidak ada berkas gambar lepas di folder portable.
-- Perbaikan cache turunan sekarang memulihkan gambar utama tiap slot lebih dulu, lalu varian resolusinya. Varian lama hanya dihapus bila hash-nya terbukti milik transaksi dan gambar utama sudah dipulihkan serta lebih baru; stempel waktu yang sama dianggap tidak pasti dan varian dipulihkan, bukan dihapus. Gambar pengguna tidak pernah dihapus.
-- Gambar sholat dan logo ikut ditanam di `AyoJamaah.dll`; renderer membacanya dari resource, bukan dari berkas di folder aplikasi.
-- Probe read-only v3 menambahkan perbandingan hash stream dengan `OriginalImageFile`, sehingga hasil Picture, Spotlight, dan Slideshow bisa dinilai tanpa menebak apakah stream mewakili gambar yang terlihat.
-- Delapan foto masjid memakai CC0, public domain, atau CC BY. Kredit lengkap beserta tautan sumber ada di `docs/IMAGE_CREDITS_ID.md`; jendela Tentang menampilkan ringkasan lokasi, fotografer, dan lisensi. Semua foto diperkecil ke maksimal 2400 piksel, JPEG kualitas 80, metadata EXIF dihapus, tanpa pemotongan.
-- Batas verifikasi tidak berubah: status tetap `verification=config-only visual=unverified`. Keberhasilan API, hash, dan flag tidak membuktikan piksel LockApp sudah berubah. Hanya portable x64; installer, x86, dan rilis GitHub belum dibuat.
+Selisih neto dari rilis publik terakhir, v2.9.0. Build 2.9.1–2.9.5 adalah versi uji lokal yang tidak pernah dirilis, jadi tidak dicantumkan sebagai versi terpisah.
 
-## v2.9.4
-- Indikator pilihan di dialog riwayat lock screen dipindah ke samping label Slot, sehingga tidak lagi menutupi thumbnail. Klik di mana saja pada kartu tetap memilih.
-- Panel “Riwayat gambar lock screen” memakai latar yang lebih tegas pada tema gelap; tema terang dan Windows Classic tidak berubah.
-- Judul kartu pengaturan di Windows Classic memakai header bergaya shell klasik agar tidak menyatu dengan latar abu-abu jendela. Tema lain tetap memakai tampilan sekarang.
-- Probe read-only diperbarui: melaporkan objek stream dan hasil pembacaan secara terpisah, mencoba beberapa jalur baca, dan mendeteksi folder Slideshow. Tidak ada penulisan ke lock screen.
+### Lock screen
 
-## v2.9.3
-- Dialog pembersihan riwayat memakai grid 8 kolom: tujuh slot ditambah satu sel kosong, slot kedelapan mengisi baris, dan slot berikutnya turun ke baris baru. Tidak ada scroll horizontal.
-- Thumbnail dan pilihan kartu diperbaiki; klik di mana saja pada kartu untuk memilih, tombol hapus menampilkan jumlah pilihan, dan sel kosong tidak ikut terhapus.
-- Paket uji menyertakan probe read-only `GetImageStream` untuk memeriksa apakah gambar lock screen yang sedang tampil dapat dibaca sebelum mode Spotlight/Slideshow dipulihkan.
+- Riwayat lock screen tidak lagi terisi gambar sholat. Slot gambar sholat tidak disimpan sebagai gambar asli, dan slot milik aplikasi dibersihkan setelah pemulihan berhasil. Untuk Spotlight/Slideshow pembersihan ditunda sampai unlock berikutnya agar layar yang sedang terkunci tidak kosong.
+- Sebelum gambar sholat dipasang pada mode Spotlight/Slideshow, gambar yang sedang tampil disalin lebih dulu lewat `LockScreen.GetImageStream()`. Saat durasi selesai, gambar itu dipasang kembali sebelum mode asal dipulihkan, sehingga layar tidak sempat menampilkan gambar yang salah. Jurnal v2 menyimpan path, hash, dan sumber gambar; jurnal v1 lama tetap dipulihkan dengan mode saja.
+- Apply kini fail-closed: transaksi hanya mengganti gambar bila gambar sebelumnya bisa dibuktikan. Spotlight memerlukan SHA-256 stream yang sama dengan berkas di folder `Assets` provider yang dirujuk registry `...\CurrentVersion\LockScreen\Creative` (`LandscapeAssetPath`/`PortraitAssetPath`), tanpa reparse point. Slideshow dan Picture memerlukan kecocokan dengan berkas lokal yang dilaporkan Windows dan bukan berkas terkelola. Bila verifikasi gagal, tidak ada setter, jurnal, atau perubahan mode; status menjelaskan bahwa jadwal dan pengingat tetap berjalan.
+- Fallback ke delapan foto masjid bawaan dihapus. Aplikasi membiarkan gambar pengguna daripada memasang gambar yang tidak bisa dipulihkan. Foto masjid tetap tertanam di `AyoJamaah.dll` beserta kreditnya, tetapi tidak lagi dipakai sebagai bridge.
+- Gambar Picture yang hilang tidak lagi diganti dengan mode Spotlight; transaksi dilewati karena gambar sebelumnya tidak dapat diverifikasi.
+- Pemulihan memakai setter alternatif bila Windows menolak penggantian, dan jurnal ditutup hanya setelah verifikasi berhasil.
+- Perbaikan cache turunan memulihkan gambar utama slot lebih dulu, lalu varian resolusinya. Varian hanya dihapus bila hash-nya terbukti milik transaksi dan master sudah dipulihkan; gambar pengguna tidak pernah dihapus. Perbaikan mode dinamis dibatasi ke target transaksi dan melewati slot Z.
 
-## v2.9.2
-- Pemulihan gambar lock screen memakai setter alternatif bila Windows menolak penggantian gambar; jurnal ditutup hanya setelah verifikasi berhasil.
-- Slot gambar sholat dibersihkan setelah semua jalur pemulihan yang berhasil. Untuk Spotlight/Slideshow, pembersihan ditunda sampai unlock/lock berikutnya agar layar kunci tidak kosong.
-- Dialog pembersihan riwayat kini menampilkan thumbnail sehingga pengguna memilih gambar sholat yang ingin dihapus; gambar pengguna tidak ikut dihapus. Cadangan slot disimpan lebih dulu.
+### Dialog riwayat
 
-## v2.9.1
-- Slot gambar sholat tidak lagi dicadangkan sebagai gambar asli, sehingga riwayat lock screen tidak terus terisi gambar sholat setelah setiap transaksi.
-- Pemulihan Spotlight dan Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal dikembalikan tanpa menambah slot baru.
-- Setelah pemulihan Picture berhasil, slot gambar sholat milik aplikasi dibersihkan.
-- Pengaturan → Penyimpanan & diagnostik memiliki tombol **Bersihkan riwayat gambar lock screen** untuk membersihkan slot lama dengan cadangan; gambar aktif dan berkas asli tidak dihapus. Tindakan ini di luar dukungan resmi Microsoft.
+- **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen** menampilkan thumbnail dalam grid 8 kolom. Klik di mana saja pada kartu untuk memilih; tombol hapus menampilkan jumlah pilihan; sel kosong tidak ikut terhapus.
+- Slot yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg`) dikenali dan bisa dihapus. Satu slot diperlakukan sebagai kumpulan berkas: master, varian bernomor, dan `_notdimmed`.
+- Penghapusan manual hanya berjalan untuk slot terpilih yang tidak aktif, berada di mode Picture, dan identitasnya (hash + timestamp tiap berkas) tidak berubah antara inspeksi, karantina, dan hapus. Di Spotlight/Slideshow slot dilaporkan dilewati, bukan dihapus.
+- `LockScreen_Z` selalu dilindungi dan tidak pernah dihapus; dialog tetap menampilkannya dengan label “Slot Z (cadangan Windows)”.
+- Slot dicadangkan ke folder `HistoryQuarantine-*` sebelum dihapus. Folder itu dipangkas otomatis setelah 7 hari, memakai handle terpin, tidak rekursif; junction dihapus sebagai link tanpa menyentuh target.
+- Helper izin memberi akses ke semua berkas yang didukung di slot, termasuk varian bernomor. Sebelumnya master yang sudah hilang membuat varian bernomor gagal dihapus karena akses ditolak.
+
+### Aset dan tampilan
+
+- Gambar sholat dan logo dibaca dari resource di dalam `AyoJamaah.dll`; folder portable tidak lagi memuat berkas PNG/JPG lepas.
+- Panel riwayat memakai latar lebih tegas pada tema gelap, dan judul kartu pengaturan Windows Classic memakai header bergaya shell klasik.
+
+### Catatan
+
+- Antrean hash `history-cleanup-hashes.json` dari build uji tidak diproses lagi saat startup atau unlock; slot cache tidak dihapus otomatis. Berkas antrean lama dibiarkan utuh.
+- Status verifikasi tetap `verification=file-only visual=unverified`. Hash yang cocok dan berkas yang terhapus tidak membuktikan piksel LockApp sudah berubah.
+- Spotlight hanya dapat diuji pada Windows yang benar-benar menampilkan foto native dan mengganti foto otomatis. Uji visual **Pulihkan** Picture, recovery setelah restart, Slideshow, dan pemasangan ulang di tengah siklus belum dilakukan.
 
 ## v2.9.0
 - Data lokasi bawaan menyimpan zona waktu setiap kota. Memilih kota mengisi zona waktu tanpa paket tambahan; paket akurasi opsional menambah batas wilayah dan zona untuk koordinat arbitrer.

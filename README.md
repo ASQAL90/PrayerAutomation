@@ -55,7 +55,11 @@ Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar
 
 ## Unduh
 
-### v2.9.0 (stable terbaru)
+### v2.9.6 (stable terbaru)
+
+Riwayat lock screen tidak lagi terisi gambar sholat, dan slot lama bisa dibersihkan per slot dari **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen**. Sebelum gambar sholat dipasang di mode Spotlight/Slideshow, gambar yang sedang tampil dicadangkan dan dipasang kembali saat durasi selesai. Apply kini fail-closed: aplikasi tidak mengganti gambar bila gambar sebelumnya tidak dapat diverifikasi, dan `LockScreen_Z` selalu dilindungi. Rilis `v2.9.6` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.6.md`](docs/release-notes/2.9.6.md).
+
+### v2.9.0
 
 Data lokasi kini menyimpan zona waktu setiap kota, dan paket akurasi opsional menambah batas wilayah untuk koordinat yang tidak ada di daftar kota. Persetujuan lock screen cukup sekali per sesi, pemulihan gambar lebih aman, dan paket offline punya status serta penguncian unduhan yang lebih jelas. Rilis [`v2.9.0`](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.0) dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.0.md`](docs/release-notes/2.9.0.md).
 
