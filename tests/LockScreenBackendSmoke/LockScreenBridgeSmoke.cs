@@ -12,22 +12,58 @@ internal static class LockScreenBridgeSmoke
     /// <param name="root">Scratch directory supplied by the smoke runner.</param>
     internal static async Task RunAsync(string root)
     {
+        VerifySpotlightAssetProof(root);
+        await VerifyUnverifiedOriginalSkipsApplyAsync(root);
         await VerifyStreamCaptureAndJournalAsync(root);
-        await VerifyPrayerHashFallsBackToBundleAsync(root);
-        await VerifyManagedSourceFallsBackToBundleAsync(root);
-        await VerifyEmbeddedBundleFailureIsFatalAsync(root);
+        await VerifyUncorroboratedStreamSkipsAsync(root);
+        await VerifyCreativeChangeAtApplySkipsAsync(root);
         await VerifyVersionOneRestoresModeOnlyAsync(root);
         await VerifyBridgeRestoreSelectsBeforeFlagsAsync(root);
         await VerifyCrashAfterBridgeSkipsSecondSelectionAsync(root);
         VerifyRestoredVerificationRules(root);
         VerifyCleanupFailsClosed(root);
         await VerifyOrphanCleanupIncludesBridgeAsync(root);
-        VerifyDynamicCleanupQueuesBridge(root);
+        VerifyLegacyCleanupQueuePreserved(root);
         VerifyNativeStreamBridgeIsNotQueued(root);
-        VerifyVersionOneCleanupQueuesPrayerOnly(root);
+        VerifyCleanupPreservesActiveOrUnreadableBridge(root);
         VerifyPictureCleanupQueuesNothing(root);
         VerifyJournalVersionRules(root);
         Console.WriteLine("PASS: bridge capture, v2 journaling, restore ordering, and fail-closed cleanup.");
+    }
+
+    private static void VerifySpotlightAssetProof(string root)
+    {
+        string directory = NewDirectory(root, "spotlight-asset-proof");
+        string assets = Path.Combine(directory, "Assets");
+        Directory.CreateDirectory(assets);
+        string providerPhoto = Path.Combine(assets, "provider-image");
+        string fallback = Path.Combine(directory, "fallback.jpg");
+        File.WriteAllBytes(providerPhoto, SyntheticJpeg);
+        File.Copy(providerPhoto, fallback);
+        string hash = Hash(providerPhoto);
+        Require(WindowsLockScreenNativePlatform.MatchesSpotlightAsset(assets, providerPhoto, hash) &&
+                !WindowsLockScreenNativePlatform.MatchesSpotlightAsset(assets, fallback, hash) &&
+                !WindowsLockScreenNativePlatform.MatchesSpotlightAsset(assets, providerPhoto, new string('0', 64)),
+            "Spotlight verification requires the exact bytes in a file belonging to the provider's asset directory.");
+    }
+
+    private static async Task VerifyUnverifiedOriginalSkipsApplyAsync(string root)
+    {
+        string directory = NewDirectory(root, "bridge-unverified-original");
+        string prayer = Path.Combine(root, "bridge-unverified-prayer.png");
+        File.WriteAllBytes(prayer, [8, 4, 2, 1]);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), FailCaptureStream = true };
+        var store = new FileLockScreenRestoreStore(directory);
+        var transaction = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: directory, native: native), store);
+
+        LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
+            prayer, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified && native.ImageWriteCalls == 0 &&
+                native.ModeWriteCalls == 0 && native.ModeFlags == (0, 1) && store.Load() is null &&
+                !Directory.EnumerateFiles(directory).Any(),
+            "An unavailable Spotlight original must skip apply without Windows writes, a journal, or orphan files.");
     }
 
     private static async Task VerifyStreamCaptureAndJournalAsync(string root)
@@ -61,86 +97,45 @@ internal static class LockScreenBridgeSmoke
             "Capture must journal only the original bridge and it must differ from the prayer image.");
     }
 
-    private static async Task VerifyPrayerHashFallsBackToBundleAsync(string root)
+    private static async Task VerifyUncorroboratedStreamSkipsAsync(string root)
     {
-        string directory = NewDirectory(root, "bridge-prayer-hash");
-        string prayer = Path.Combine(root, "bridge-prayer-hash.png");
-        File.WriteAllBytes(prayer, [5, 4, 3, 2, 1]);
-        var native = new IsolatedLockScreenPlatform
+        foreach (bool isSpotlight in new[] { true, false })
         {
-            ModeFlags = (0, 1),
-            CurrentImagePath = null,
-            CaptureStreamBytes = File.ReadAllBytes(prayer)
-        };
-        int bundleCalls = 0;
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
-            bridgeBundleProvider: (destination, _) =>
+            string directory = NewDirectory(root, "bridge-uncorroborated-" + isSpotlight);
+            string prayer = Path.Combine(directory, "prayer.png");
+            File.WriteAllBytes(prayer, [5, 4, 3, 2, 1]);
+            string managed = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
+            var native = new IsolatedLockScreenPlatform
             {
-                bundleCalls++;
-                File.WriteAllBytes(destination, SyntheticJpeg);
-                return Hash(destination);
-            });
-        LockScreenRestoreSnapshot snapshot = await backend.CaptureSnapshotAsync(prayer,
-            DateTimeOffset.UtcNow.AddMinutes(5), CancellationToken.None);
-
-        Require(bundleCalls == 1 && snapshot.BridgeImageSource == LockScreenBridgeSource.EmbeddedBundle,
-            "A stream equal to the prayer image must fall back to an embedded mosque image.");
-        Require(snapshot.BridgeImagePath is not null && File.Exists(snapshot.BridgeImagePath) &&
-                Hash(snapshot.BridgeImagePath) != snapshot.TemporaryImageSha256,
-            "The bundle fallback must be a distinct, existing bridge image.");
-    }
-
-    private static async Task VerifyManagedSourceFallsBackToBundleAsync(string root)
-    {
-        string directory = NewDirectory(root, "bridge-managed-source");
-        string prayer = Path.Combine(root, "bridge-managed-source.png");
-        File.WriteAllBytes(prayer, [11, 12, 13, 14]);
-        string managedTemporary = Path.Combine(directory,
-            LockScreenStatePaths.TemporaryImagePrefix + "prior.png");
-        File.WriteAllBytes(managedTemporary, [21, 22, 23, 24]);
-        var native = new IsolatedLockScreenPlatform
-        {
-            ModeFlags = (0, 1),
-            CurrentImagePath = managedTemporary
-        };
-        int bundleCalls = 0;
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
-            bridgeBundleProvider: (destination, _) =>
-            {
-                bundleCalls++;
-                File.WriteAllBytes(destination, SyntheticJpeg);
-                return Hash(destination);
-            });
-        LockScreenRestoreSnapshot snapshot = await backend.CaptureSnapshotAsync(prayer,
-            DateTimeOffset.UtcNow.AddMinutes(5), CancellationToken.None);
-
-        Require(bundleCalls == 1 && snapshot.BridgeImageSource == LockScreenBridgeSource.EmbeddedBundle,
-            "A managed native image URI must never become the bridge source.");
-    }
-
-    private static async Task VerifyEmbeddedBundleFailureIsFatalAsync(string root)
-    {
-        string directory = NewDirectory(root, "bridge-bundle-failure");
-        string prayer = Path.Combine(root, "bridge-bundle-failure.png");
-        File.WriteAllBytes(prayer, [31, 32, 33]);
-        var native = new IsolatedLockScreenPlatform
-        {
-            ModeFlags = (0, 1),
-            FailCaptureStream = true
-        };
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
-            bridgeBundleProvider: (_, _) => throw new InvalidDataException("Synthetic bundle failure."));
-        bool failed = false;
-        try
-        {
-            await backend.CaptureSnapshotAsync(prayer, DateTimeOffset.UtcNow.AddMinutes(5),
-                CancellationToken.None);
+                ModeFlags = isSpotlight ? (0, 1) : (1, 0),
+                CurrentImagePath = managed,
+                SpotlightCreativeAvailable = false
+            };
+            var store = new FileLockScreenRestoreStore(directory);
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+            var transaction = new LockScreenImageTransaction(backend, store);
+            Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
+                    LockScreenTransactionResult.PreviousImageUnverified && native.CaptureStreamCalls == 1 &&
+                    native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 && store.Load() is null &&
+                    File.Exists(managed) && Directory.EnumerateFiles(directory).Count() == 2,
+                "A readable stream without a verified provider or Slideshow source must not change Windows.");
         }
-        catch (InvalidDataException) { failed = true; }
+    }
 
-        Require(failed && Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly).All(path =>
-                !Path.GetFileName(path).StartsWith(LockScreenStatePaths.BridgeImagePrefix, StringComparison.Ordinal)),
-            "A failed bundle fallback must not leave a bridge file behind.");
+    private static async Task VerifyCreativeChangeAtApplySkipsAsync(string root)
+    {
+        string directory = NewDirectory(root, "spotlight-changed-before-write");
+        string prayer = Path.Combine(directory, "prayer.png");
+        File.WriteAllBytes(prayer, [8, 4, 2, 1]);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1) };
+        native.BeforeImageWrite = () => native.SpotlightCreativeAvailable = false;
+        var store = new FileLockScreenRestoreStore(directory);
+        var transaction = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: directory, native: native), store);
+        Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
+                LockScreenTransactionResult.PreviousImageUnverified && store.Load() is null &&
+                native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0,
+            "If Spotlight refreshes its creative before the setter, skip without leaving a recovery journal.");
     }
 
     private static async Task VerifyVersionOneRestoresModeOnlyAsync(string root)
@@ -295,7 +290,7 @@ internal static class LockScreenBridgeSmoke
             "Orphan cleanup must remove stale bridge captures but never the new capture.");
     }
 
-    private static void VerifyDynamicCleanupQueuesBridge(string root)
+    private static void VerifyLegacyCleanupQueuePreserved(string root)
     {
         string directory = NewDirectory(root, "bridge-cleanup-queue-bundle");
         string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [131, 132]);
@@ -306,16 +301,21 @@ internal static class LockScreenBridgeSmoke
             null, null, temporary, temporaryHash, DateTimeOffset.UtcNow.AddMinutes(5), true,
             RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: bridgeHash,
             BridgeImageSource: LockScreenBridgeSource.EmbeddedBundle);
-        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = bridge };
+        string currentUser = Path.Combine(directory, "current-user.jpg");
+        File.WriteAllBytes(currentUser, [211, 212]);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = currentUser };
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+        string queue = Path.Combine(directory, "history-cleanup-hashes.json");
+        string originalQueue = JsonSerializer.Serialize(new[] { bridgeHash });
+        File.WriteAllText(queue, originalQueue);
 
         backend.Cleanup(snapshot);
 
-        string[] queued = ReadQueue(directory);
-        Require(queued.Length == 2 && queued.Contains(temporaryHash) && queued.Contains(bridgeHash),
-            "Cleanup of the bundled bridge must queue both the prayer image and the bridge image hash.");
+        Require(File.ReadAllText(queue) == originalQueue,
+            "Recovery must leave the legacy hash-only queue untouched.");
         Require(!File.Exists(bridge) && !File.Exists(temporary),
-            "The managed bridge and prayer files are still deleted after queueing.");
+            "Inactive managed copies can still be removed without changing Windows history.");
+        Require(File.Exists(currentUser), "Cleanup must preserve the selected user image.");
     }
 
     private static void VerifyNativeStreamBridgeIsNotQueued(string root)
@@ -329,34 +329,41 @@ internal static class LockScreenBridgeSmoke
             null, null, temporary, temporaryHash, DateTimeOffset.UtcNow.AddMinutes(5), true,
             RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: bridgeHash,
             BridgeImageSource: LockScreenBridgeSource.NativeStream);
-        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = bridge };
+        string currentUser = Path.Combine(directory, "current-user.jpg");
+        File.WriteAllBytes(currentUser, [213, 214]);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = currentUser };
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
 
         backend.Cleanup(snapshot);
 
         string[] queued = ReadQueue(directory);
-        Require(queued.Length == 1 && queued[0] == temporaryHash && !queued.Contains(bridgeHash),
-            "A captured stream keeps the user's own bytes, so only the prayer hash may be queued.");
+        Require(queued.Length == 0, "Dynamic recovery must not queue any hash-only Windows history deletion.");
         Require(!File.Exists(bridge) && !File.Exists(temporary),
             "The managed bridge and prayer files are still deleted after queueing.");
+        Require(File.Exists(currentUser), "Cleanup must preserve the selected user image.");
     }
 
-    private static void VerifyVersionOneCleanupQueuesPrayerOnly(string root)
+    private static void VerifyCleanupPreservesActiveOrUnreadableBridge(string root)
     {
-        string directory = NewDirectory(root, "bridge-cleanup-queue-v1");
-        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [141, 142]);
-        string temporaryHash = Hash(temporary);
-        var snapshot = new LockScreenRestoreSnapshot(1, LockScreenBackgroundMode.Spotlight, 0, 1,
-            null, null, temporary, temporaryHash, DateTimeOffset.UtcNow.AddMinutes(5), true,
-            RestoreRequested: true);
-        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), CurrentImagePath = temporary };
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
-
-        backend.Cleanup(snapshot);
-
-        string[] queued = ReadQueue(directory);
-        Require(queued.Length == 1 && queued[0] == temporaryHash,
-            "A version 1 dynamic journal has no bridge and may queue only the prayer image.");
+        foreach (bool unreadable in new[] { false, true })
+        {
+            string directory = NewDirectory(root, "bridge-cleanup-protected-" + unreadable);
+            string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [215, 216]);
+            string bridge = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
+            var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Spotlight, 0, 1,
+                null, null, temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+                RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: Hash(bridge),
+                BridgeImageSource: LockScreenBridgeSource.EmbeddedBundle);
+            var native = new IsolatedLockScreenPlatform
+            {
+                ModeFlags = (0, 1), CurrentImagePath = unreadable ? null : bridge
+            };
+            new WindowsLockScreenImageBackend(directory: directory, native: native).Cleanup(snapshot);
+            Require(File.Exists(bridge), "An active bridge or unreadable current URI must not authorize deletion.");
+            Require(!unreadable || File.Exists(temporary), "Unknown current source must retain all managed candidates.");
+            Require(ReadQueue(directory).Length == 0, "An unverified bridge cannot authorize history cleanup.");
+        }
+        Console.WriteLine("PASS: cleanup retains active or unreadable bridge sources without enqueueing them.");
     }
 
     private static void VerifyPictureCleanupQueuesNothing(string root)

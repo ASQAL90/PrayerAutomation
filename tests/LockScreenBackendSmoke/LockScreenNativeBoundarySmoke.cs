@@ -54,6 +54,7 @@ internal static class LockScreenNativeBoundarySmoke
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             File.WriteAllText(userImage, "synthetic-user-new-picture");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight), CurrentImagePath = originalImage };
+            if (slideshow == 1) File.WriteAllBytes(originalImage, native.CaptureStreamBytes);
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
@@ -166,9 +167,9 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: Spotlight restore selects the captured bridge image instead of the prayer image.");
     }
 
-    /// <summary>Verifies a missing previous Picture image does not block apply and restores the working Spotlight mode.</summary>
+    /// <summary>Verifies an unavailable Picture source cannot trigger a mode substitution.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
-    internal static async Task VerifyMissingPictureImageFallsBackAsync(string root)
+    internal static async Task VerifyMissingPictureImageSkipsAsync(string root)
     {
         string directory = Path.Combine(root, "picture-missing");
         Directory.CreateDirectory(directory);
@@ -187,20 +188,10 @@ internal static class LockScreenNativeBoundarySmoke
         DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
         Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
-            == LockScreenTransactionResult.Applied,
-            "A missing previous Picture image must not block the prayer-image test.");
-        LockScreenRestoreSnapshot captured = store.Load()!;
-        Require(captured.PreviousMode == LockScreenBackgroundMode.Spotlight &&
-                captured.PreviousSlideshowEnabled == 0 && captured.PreviousSpotlightEnabled == 1 &&
-                captured.PreviousImagePath is null && captured.PreviousImageSha256 is null,
-            "An inaccessible Picture source must journal Spotlight as the safe restore target, without a fake image backup.");
-        Require(native.ModeFlags == (0, 0) && native.CurrentImagePath is not null &&
-                native.CurrentImagePath != missingImage,
-            "The prayer image must still apply as Picture after the fallback journal is saved.");
-        Require(await transaction.RecoverAsync(false, start.AddMinutes(1), CancellationToken.None)
-                == LockScreenTransactionResult.Restored && native.ModeFlags == (0, 1) && store.Load() is null,
-            "Restoration after a missing Picture source must return the working Spotlight mode and close the journal.");
-        Console.WriteLine("PASS: a missing previous Picture image falls back to Spotlight, applies, and restores without blocking the user.");
+             == LockScreenTransactionResult.PreviousImageUnverified && native.ModeFlags == (0, 0) &&
+             native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 && store.Load() is null,
+             "A missing previous Picture image must leave the current mode and image untouched.");
+        Console.WriteLine("PASS: a missing previous Picture image skips apply without changing Windows.");
     }
 
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>
@@ -286,14 +277,10 @@ internal static class LockScreenNativeBoundarySmoke
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
         var store = new FileLockScreenRestoreStore(directory);
         var transaction = new LockScreenImageTransaction(backend, store);
-        bool refused = false;
-        try
-        {
-            await transaction.BeginOrExtendAsync(prayerImage,
-                new DateTimeOffset(2026, 10, 22, 5, 0, 0, TimeSpan.Zero), CancellationToken.None);
-        }
-        catch (InvalidOperationException) { refused = true; }
-        Require(refused && native.CurrentImagePath == replacement && native.ImageWriteCalls == 0 &&
+        LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(prayerImage,
+            new DateTimeOffset(2026, 10, 22, 5, 0, 0, TimeSpan.Zero), CancellationToken.None);
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                native.CurrentImagePath == replacement && native.ImageWriteCalls == 0 &&
                 native.ModeWriteCalls == 0 && store.Load() is null,
             "A changed user picture while the native setter prepares its file must refuse the write and preserve that user picture.");
         Console.WriteLine("PASS: production backend rechecks ownership at the injected native setter boundary and preserves a changed user picture.");
@@ -314,6 +301,11 @@ internal static class LockScreenNativeBoundarySmoke
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             File.WriteAllText(userImage, "synthetic-user-new-picture");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight) };
+            if (slideshow == 1)
+            {
+                native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+                File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+            }
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
@@ -341,6 +333,7 @@ internal static class LockScreenNativeBoundarySmoke
                 "Lease expiry must restore the original dynamic mode, without choosing an old dynamic image.");
             checks++;
             // A dynamic mode can initially retain the managed URI; model its later content refresh before a new lease.
+            if (slideshow == 1) File.WriteAllBytes(userImage, native.CaptureStreamBytes);
             native.CurrentImagePath = userImage;
             Require(await transaction.BeginOrExtendAsync(prayerImage, start.AddMinutes(10), CancellationToken.None, TimeSpan.FromMinutes(7))
                     == LockScreenTransactionResult.Applied, "A new isolated lease must initially apply.");
@@ -370,18 +363,24 @@ internal static class LockScreenNativeBoundarySmoke
             string prayerImage = Path.Combine(directory, "prayer.png");
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight) };
+            if (slideshow == 1)
+            {
+                native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+                File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+            }
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
+            // A seven-minute lease includes the scheduler's two-minute lead-in.
             using var scheduler = new LockScreenImageScheduler(() => true,
-                _ => [new("Asr", start.TimeOfDay)], () => TimeZoneInfo.Utc, prayerImage,
-                transaction, durationMinutes: () => 7);
+                _ => [new("Asr", start.AddMinutes(2).TimeOfDay)], () => TimeZoneInfo.Utc, prayerImage,
+                transaction, durationMinutes: () => 5);
             Require((await scheduler.ProcessTickAsync(start)).Single() == LockScreenTransactionResult.Applied,
                 "The isolated production scheduler must initially apply a seven-minute prayer image.");
             native.ModeFlags = (slideshow, spotlight);
             await scheduler.ProcessTickAsync(start.AddSeconds(3));
             Require(native.ModeFlags == (0, 0) && store.Load()?.RestoreAtUtc == start.AddMinutes(7),
-                "The one-second scheduler must repair confirmed source-owned mode drift promptly, not wait thirty seconds.");
+                $"The one-second scheduler must repair confirmed source-owned mode drift promptly, not wait thirty seconds. mode={native.ModeFlags} deadline={store.Load()?.RestoreAtUtc:O} expected={start.AddMinutes(7):O}");
             checks++;
             int imageWrites = native.ImageWriteCalls;
             int modeWrites = native.ModeWriteCalls;
@@ -399,7 +398,7 @@ internal static class LockScreenNativeBoundarySmoke
                 "Active polling must restore at expiry without an extra thirty-second healthy-state delay.");
             checks++;
         }
-        Console.WriteLine("LOCKSCREEN_SCHEDULER_MODE_HOLD PASS: checks=" + checks + "; modes=2; polling_seconds=1; saved_minutes=7; native_calls=isolated-only.");
+        Console.WriteLine("LOCKSCREEN_SCHEDULER_MODE_HOLD PASS: checks=" + checks + "; modes=2; polling_seconds=1; configured_minutes=5; lead_minutes=2; lease_minutes=7; native_calls=isolated-only.");
     }
 
     /// <summary>Verifies maintenance rechecks source ownership at the image and mode write boundaries and refuses changes.</summary>
@@ -460,9 +459,9 @@ internal static class LockScreenNativeBoundarySmoke
             var transaction = new LockScreenImageTransaction(new WindowsLockScreenImageBackend(directory: directory, native: native), store);
             var errors = new List<Exception>();
             using var scheduler = new LockScreenImageScheduler(() => true,
-                _ => new[] { new LockScreenPrayerTrigger("Asr", start.TimeOfDay) },
+                _ => new[] { new LockScreenPrayerTrigger("Asr", start.AddMinutes(2).TimeOfDay) },
                 () => TimeZoneInfo.Utc, prayerImage, transaction,
-                log: (_, error) => errors.Add(error), durationMinutes: () => 7);
+                log: (_, error) => errors.Add(error), durationMinutes: () => 5);
             Require((await scheduler.ProcessTickAsync(start)).SequenceEqual(new[] { LockScreenTransactionResult.Applied }),
                 "The active backoff fixture must first apply its configured lease.");
             LockScreenRestoreSnapshot captured = store.Load()!;
@@ -518,6 +517,11 @@ internal static class LockScreenNativeBoundarySmoke
 /// <summary>Isolated <see cref="ILockScreenNativePlatform"/> with injectable mode flags, failures, and write-boundary callbacks.</summary>
 internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
 {
+    internal bool SpotlightCreativeAvailable { get; set; } = true;
+
+    public bool MatchesSpotlightCreative(string sha256) => SpotlightCreativeAvailable &&
+        sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+
     /// <summary>Slideshow and spotlight mode flags currently reported by the fake.</summary>
     internal (int SlideshowEnabled, int SpotlightEnabled) ModeFlags { get; set; }
     /// <summary>Current image path reported by the fake, or null when unavailable.</summary>

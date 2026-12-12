@@ -580,6 +580,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
         {
             SetStatus("Perangkat ini dikelola kebijakan organisasi; gambar lock screen tidak diubah. Hubungi admin IT.");
         }
+        else if (result == LockScreenTransactionResult.PreviousImageUnverified)
+        {
+            SetStatus(LockScreenRestoreStatus.PreviousImageUnverified);
+        }
     }
 
     /// <summary>Publishes a status message for recovery transaction results.</summary>

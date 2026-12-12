@@ -71,19 +71,24 @@ internal static class Program
         bool brokenPreview, bool testSelection)
     {
         Type slotType = ui.GetType("PrayerAutomation.UI.LockScreenHistorySlot", true)!;
+        Type fileType = ui.GetType("PrayerAutomation.UI.LockScreenHistoryFile", true)!;
         ConstructorInfo slotConstructor = slotType.GetConstructors(Members)
-            .Single(constructor => constructor.GetParameters().Length == 4);
+            .Single(constructor => constructor.GetParameters().Length == 5);
         IList slots = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(slotType))!;
         string caseDirectory = Path.Combine(scratch, "slots-" + slotCount + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(caseDirectory);
         for (int i = 0; i < slotCount; i++)
         {
-            string slotName = "LockScreen_" + (char)('A' + i);
-            string path = Path.Combine(caseDirectory, slotName + ".png");
+            string slotName = "LockScreen_" + (i == slotCount - 1 ? 'Z' : (char)('A' + i));
+            string slotDirectory = Path.Combine(caseDirectory, slotName);
+            Directory.CreateDirectory(slotDirectory);
+            string path = Path.Combine(slotDirectory, i == 0 ? "LockScreen___0194_0194.jpg" : "LockScreen.jpg");
             if (brokenPreview && i == slotCount - 1) File.WriteAllText(path, "bukan gambar");
             else File.WriteAllBytes(path, Convert.FromBase64String(PngBase64));
             string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-            slots.Add(slotConstructor.Invoke([slotName, path, hash, DateTimeOffset.UtcNow]));
+            Array files = Array.CreateInstance(fileType, 1);
+            files.SetValue(Activator.CreateInstance(fileType, Members, null, [path, hash, File.GetLastWriteTimeUtc(path)], null)!, 0);
+            slots.Add(slotConstructor.Invoke([slotName, path, hash, DateTimeOffset.UtcNow, files]));
         }
 
         Type dialogType = ui.GetType("PrayerAutomation.UI.LockScreenHistoryCleanupWindow", true)!;
@@ -115,8 +120,11 @@ internal static class Program
             UniformGrid panel = Descendants(list).OfType<UniformGrid>().FirstOrDefault()
                 ?? throw new InvalidOperationException("UniformGrid tidak ditemukan.");
             Check(panel.Columns == 8, $"Kasus {slotCount} slot: kolom grid {panel.Columns}, seharusnya 8.");
-            Check(panel.Rows == expectedRows,
-                $"Kasus {slotCount} slot: baris grid {panel.Rows}, seharusnya {expectedRows}.");
+            // Rows=0 means automatic layout; inspect the arranged row positions instead.
+            int renderedRows = panel.Children.Cast<UIElement>()
+                .Select(child => Math.Round(child.TranslatePoint(new Point(), panel).Y, 1)).Distinct().Count();
+            Check(renderedRows == expectedRows,
+                $"Kasus {slotCount} slot: baris grid ter-render {renderedRows}, seharusnya {expectedRows}.");
             Check(panel.Children.Count == expectedCells,
                 $"Kasus {slotCount} slot: child grid {panel.Children.Count}, seharusnya {expectedCells}.");
 
@@ -136,6 +144,10 @@ internal static class Program
                 $"Kasus {slotCount} slot: tidak ada gambar pratinjau yang terpasang lewat binding.");
             Check(Descendants(list).OfType<TextBlock>().Any(text => text.Text == "Slot A"),
                 $"Kasus {slotCount} slot: kartu pertama tidak menampilkan label \"Slot A\".");
+            Check(Descendants(list).OfType<TextBlock>().Any(text => text.Text == "Slot Z (cadangan Windows)"),
+                $"Kasus {slotCount} slot: label Slot Z harus tampil.");
+            Check(!File.Exists(Path.Combine(caseDirectory, "LockScreen_A", "LockScreen.jpg")),
+                "Preview slot pertama harus benar-benar memakai varian tanpa master.");
             ListBoxItem? firstCard = list.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
             Check(firstCard is not null, $"Kasus {slotCount} slot: kartu pertama belum direalisasikan.");
             if (firstCard is not null)
@@ -151,8 +163,10 @@ internal static class Program
                     $"Kasus {slotCount} slot: gambar, checkbox, dan label Slot A harus ada di kartu pertama.");
                 if (previewImage is not null && indicator is not null && slotLabel is not null)
                 {
-                    Rect imageBounds = previewImage.TransformToAncestor(firstCard)
-                        .TransformBounds(new Rect(previewImage.RenderSize));
+                    // UniformToFill may exceed the clipped preview viewport for a 1x1 fixture.
+                    Border previewViewport = Descendants(firstCard).OfType<Border>().Single(border => border.ClipToBounds);
+                    Rect imageBounds = previewViewport.TransformToAncestor(firstCard)
+                        .TransformBounds(new Rect(previewViewport.RenderSize));
                     Rect checkBounds = indicator.TransformToAncestor(firstCard)
                         .TransformBounds(new Rect(indicator.RenderSize));
                     Rect labelBounds = slotLabel.TransformToAncestor(firstCard)

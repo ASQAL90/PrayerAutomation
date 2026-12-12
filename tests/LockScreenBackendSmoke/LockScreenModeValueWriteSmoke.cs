@@ -102,6 +102,8 @@ internal static class LockScreenModeValueWriteSmoke
         string prayerImage = Path.Combine(directory, "prayer.png");
         File.WriteAllText(prayerImage, "synthetic-prayer-image");
         var native = new IsolatedLockScreenPlatform { ModeFlags = (1, 0) };
+        native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+        File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
         var store = new FileLockScreenRestoreStore(directory);
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
             persistSnapshot: store.Save);
@@ -168,6 +170,7 @@ internal static class LockScreenModeValueWriteSmoke
             File.WriteAllText(userImage, "synthetic-user-new-picture");
             string userHash = Hash(userImage);
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight), CurrentImagePath = originalImage };
+            if (slideshow == 1) File.WriteAllBytes(originalImage, native.CaptureStreamBytes);
             var store = new FileLockScreenRestoreStore(directory);
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
                 persistSnapshot: store.Save);
@@ -249,6 +252,11 @@ internal static class LockScreenModeValueWriteSmoke
             string prayerImage = Path.Combine(directory, "prayer.png");
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (requested.Slideshow, requested.Spotlight) };
+            if (requested.Slideshow == 1)
+            {
+                native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+                File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+            }
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);

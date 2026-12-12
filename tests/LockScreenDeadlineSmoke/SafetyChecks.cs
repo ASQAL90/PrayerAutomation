@@ -24,7 +24,10 @@ internal static class SafetyChecks
     {
         var lease = new RecordingLease(); var backend = new FakeBackend(); var store = new MemoryStore();
         var traces = new List<string>();
-        using (var scheduler = Scheduler(backend, store, lease, triggers: [new("Dhuhr", Epoch.TimeOfDay), new("Asr", Epoch.AddMinutes(1).TimeOfDay)],
+        // Each image starts two minutes before its prayer. The second one is due at Epoch + 1 minute.
+        LockScreenPrayerTrigger[] nearbyPrayers = [new("Dhuhr", Epoch.TimeOfDay), new("Asr", Epoch.AddMinutes(3).TimeOfDay)];
+        DateTimeOffset firstDeadline = Epoch.AddMinutes(5);
+        using (var scheduler = Scheduler(backend, store, lease, triggers: nearbyPrayers,
             trace: (context, text) => traces.Add(context + " " + text)))
         {
             await scheduler.ProcessTickAsync(Epoch);
@@ -34,8 +37,8 @@ internal static class SafetyChecks
             Check(traces.Count < 10, "timeline does not spam each second");
             var extension = await scheduler.ProcessTickAsync(Epoch.AddMinutes(1));
             Check(extension.Single() == LockScreenTransactionResult.Extended, "second essential trigger extends real transaction");
-            Check(lease.Acquires == 1 && lease.Updates == 2 && lease.Deadline == Epoch.AddMinutes(4), "extension keeps one lease and uses journal deadline");
-            await scheduler.ProcessTickAsync(Epoch.AddMinutes(5)); // Simulated resumed timer, not SessionUnlock.
+            Check(lease.Acquires == 1 && lease.Updates == 2 && lease.Deadline == Epoch.AddMinutes(6), "extension keeps one lease and uses journal deadline");
+            await scheduler.ProcessTickAsync(Epoch.AddMinutes(7)); // Simulated resumed timer, not SessionUnlock.
             Check(backend.Restored && store.Snapshot is null, "overdue resumed UTC tick restores WITHOUT SessionUnlock");
             Check(!lease.Requested && lease.Clears == 1, "restored transaction releases request");
             Check(traces.Any(t => t.Contains("tick-gap")) && traces.Any(t => t.Contains("restore-start") && t.Contains("due=True")), "delayed tick and due restore logged");
@@ -45,7 +48,7 @@ internal static class SafetyChecks
         backend = new(); store = new();
         using (var scheduler = Scheduler(backend, store,
             new WindowsLockScreenExecutionRequest(native: pendingPower, clock: pendingClock),
-            triggers: [new("Dhuhr", Epoch.TimeOfDay), new("Asr", Epoch.AddMinutes(1).TimeOfDay)]))
+             triggers: nearbyPrayers))
         {
             await scheduler.ProcessTickAsync(Epoch);
             pendingClock.Advance(TimeSpan.FromMinutes(1));
@@ -53,11 +56,11 @@ internal static class SafetyChecks
             backend.OwnershipChecks.Enqueue(LockScreenImageOwnership.Unknown); // Begin cannot verify extension.
             var pendingExtension = await scheduler.ProcessTickAsync(Epoch.AddMinutes(1));
             Check(pendingExtension.Single() == LockScreenTransactionResult.PendingVerification &&
-                store.Snapshot!.RestoreAtUtc == Epoch.AddMinutes(3), "F1 pending extension keeps original journal deadline");
+                store.Snapshot!.RestoreAtUtc == firstDeadline, "F1 pending extension keeps original journal deadline");
             Console.WriteLine($"F1 journal={store.Snapshot!.RestoreAtUtc:O} watchdogDueSeconds={pendingClock.Timer!.DueAt.TotalSeconds} creates={pendingPower.Creates} sets={pendingPower.Sets}");
             Check(pendingPower.Creates == 1 && pendingPower.Sets == 1 &&
-                pendingClock.Timer!.DueAt == TimeSpan.FromSeconds(210), "F1 pending extension retains original lease/watchdog deadline");
-            pendingClock.Advance(TimeSpan.FromSeconds(150)); pendingClock.Fire();
+                pendingClock.Timer!.DueAt == TimeSpan.FromSeconds(330), "F1 pending extension retains original lease/watchdog deadline");
+            pendingClock.Advance(TimeSpan.FromSeconds(270)); pendingClock.Fire();
             Check(pendingPower.Clears == 1 && pendingPower.Closes == 1 && store.Snapshot is not null,
                 "F1 original deadline plus grace releases fake power without deleting pending journal");
         }
@@ -95,23 +98,23 @@ internal static class SafetyChecks
         using (var scheduler = Scheduler(backend, store, lease))
         {
             await scheduler.ProcessTickAsync(Epoch); backend.FailRestore = true;
-            await ExpectIo(() => scheduler.ProcessTickAsync(Epoch.AddMinutes(3)), "restore failure retained");
+            await ExpectIo(() => scheduler.ProcessTickAsync(firstDeadline), "restore failure retained");
             Check(store.Snapshot is { RestoreRequested: true } && lease.Updates == 1, "throwing restore keeps journal without lease renewal");
-            await scheduler.ProcessTickAsync(Epoch.AddMinutes(3).AddSeconds(1));
+            await scheduler.ProcessTickAsync(firstDeadline.AddSeconds(1));
             Check(backend.RestoreCalls == 1, "original 30-second recovery backoff preserved");
             backend.FailRestore = false;
-            await scheduler.ProcessTickAsync(Epoch.AddMinutes(3).AddSeconds(30));
+            await scheduler.ProcessTickAsync(firstDeadline.AddSeconds(30));
             Check(backend.Restored && !lease.Requested, "backoff retry restores and clears");
         }
         lease = new(); backend = new(); store = new();
         using (var scheduler = Scheduler(backend, store, lease))
         {
             await scheduler.ProcessTickAsync(Epoch); backend.Ownership = LockScreenImageOwnership.Unknown;
-            await scheduler.ProcessTickAsync(Epoch.AddMinutes(3));
-            await scheduler.ProcessTickAsync(Epoch.AddMinutes(4));
+            await scheduler.ProcessTickAsync(firstDeadline);
+            await scheduler.ProcessTickAsync(firstDeadline.AddMinutes(1));
             Check(store.Snapshot is not null && lease.Updates == 1, "pending verification never renews request or deletes journal");
             store.Unreadable = true;
-            await ExpectIo(() => scheduler.ProcessTickAsync(Epoch.AddMinutes(5)), "unreadable journal remains fail-closed");
+            await ExpectIo(() => scheduler.ProcessTickAsync(firstDeadline.AddMinutes(2)), "unreadable journal remains fail-closed");
             Check(lease.Updates == 1, "unreadable journal cannot extend lease");
         }
         lease = new(); backend = new() { ApplyBlock = new(TaskCreationOptions.RunContinuationsAsynchronously) }; store = new();
@@ -133,14 +136,14 @@ internal static class SafetyChecks
         lease = new() { ThrowRequest = true }; backend = new(); store = new();
         using (var scheduler = Scheduler(backend, store, lease, trace: (_,_) => throw new IOException("private")))
         {
-            await scheduler.ProcessTickAsync(Epoch); await scheduler.ProcessTickAsync(Epoch.AddMinutes(3));
+            await scheduler.ProcessTickAsync(Epoch); await scheduler.ProcessTickAsync(firstDeadline);
             Check(backend.Restored, "throwing power seam and diagnostic callback never block ordinary apply/restore");
         }
         backend = new(); store = new();
         using (var scheduler = new LockScreenImageScheduler(() => true, _ => [new("Dhuhr",Epoch.TimeOfDay)], () => TimeZoneInfo.Utc,
             "synthetic-private",new LockScreenImageTransaction(backend,store), durationMinutes: () => 3))
         {
-            await scheduler.ProcessTickAsync(Epoch); await scheduler.ProcessTickAsync(Epoch.AddMinutes(3));
+            await scheduler.ProcessTickAsync(Epoch); await scheduler.ProcessTickAsync(firstDeadline);
             Check(backend.Restored, "default lease/trace are inert; old isolated callers need no native support");
         }
         foreach (string failure in new[] { "pending", "throw", "unreadable" })
@@ -153,10 +156,10 @@ internal static class SafetyChecks
             if (failure == "pending") backend.Ownership = LockScreenImageOwnership.Unknown;
             else if (failure == "throw") backend.FailRestore = true;
             else store.Unreadable = true;
-            try { await scheduler.ProcessTickAsync(Epoch.AddMinutes(3)); } catch (IOException) { }
-            clock.Now = Epoch.AddMinutes(3).AddSeconds(30); clock.Fire();
+            try { await scheduler.ProcessTickAsync(firstDeadline); } catch (IOException) { }
+            clock.Now = firstDeadline.AddSeconds(30); clock.Fire();
             Check(power.Clears == 1 && power.Closes == 1 && store.Snapshot is not null, failure + " recovery expires real lease without deleting journal");
-            try { await scheduler.ProcessTickAsync(Epoch.AddMinutes(4)); } catch (IOException) { }
+            try { await scheduler.ProcessTickAsync(firstDeadline.AddMinutes(1)); } catch (IOException) { }
             Check(power.Creates == 1 && power.Sets == 1, failure + " resumed recovery cannot reacquire expired scenario");
         }
     }

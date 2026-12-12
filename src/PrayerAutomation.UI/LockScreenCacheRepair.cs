@@ -32,8 +32,6 @@ internal interface ILockScreenCacheRepair
     void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
     /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
-    /// <summary>Removes a Picture transaction's application-owned cache slot after a verified restore.</summary>
-    void CleanupTemporarySlot(LockScreenRestoreSnapshot snapshot);
 }
 
 /// <summary>
@@ -74,8 +72,13 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(persist);
+        if (snapshot.PreviousMode != LockScreenBackgroundMode.Picture && snapshot.CacheBackups.Count == 0)
+            return;
         Directory.CreateDirectory(_managedDirectory);
-        string[] targets = EnumerateTargetsWithRetry(snapshot, cancellationToken);
+        string[] targets = snapshot.PreviousMode == LockScreenBackgroundMode.Picture
+            ? EnumerateTargetsWithRetry(snapshot, cancellationToken)
+            : snapshot.CacheBackups.Select(backup => backup.TargetPath)
+                .Where(path => !IsFallbackSlot(Path.GetDirectoryName(path))).ToArray();
 
         Trace("apply-start", $"targets={targets.Length} existingBackups={snapshot.CacheBackups.Count} visual=unverified");
         foreach (string target in targets)
@@ -133,38 +136,6 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
-    /// <inheritdoc/>
-    public void CleanupTemporarySlot(LockScreenRestoreSnapshot snapshot)
-    {
-        if (snapshot.PreviousMode != LockScreenBackgroundMode.Picture) return;
-        try
-        {
-            if (!Directory.Exists(_cacheRoot)) return;
-            _permission.EnsureAccess();
-            foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*",
-                         SearchOption.TopDirectoryOnly))
-            {
-                bool ownsSlot = LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory)
-                    .Any(path => string.Equals(ComputeSha256(path), snapshot.TemporaryImageSha256,
-                        StringComparison.OrdinalIgnoreCase));
-                if (!ownsSlot) continue;
-                DeleteKnownFiles(directory);
-                Trace("cleanup-application-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            Trace("cleanup-application-slot-error", $"category={ex.GetType().Name}");
-        }
-    }
-
-    /// <summary>Deletes every supported image from one cache slot, leaving unknown Windows files.</summary>
-    private void DeleteKnownFiles(string directory)
-    {
-        foreach (string path in LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory))
-            DeleteKnownFile(path);
-    }
-
     /// <summary>Deletes one cache image after clearing a read-only attribute.</summary>
     private static void DeleteKnownFile(string path)
     {
@@ -208,6 +179,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         var targets = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*", SearchOption.TopDirectoryOnly))
         {
+            if (IsFallbackSlot(directory)) continue;
             string main = Path.Combine(directory, MainImageName);
             // Validate the slot before following it for any content enumeration.
             LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
@@ -232,6 +204,9 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
         return targets.ToArray();
     }
+
+    private static bool IsFallbackSlot(string? directory) => string.Equals(Path.GetFileName(directory),
+        LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Backs up and replaces one target, preserving its original generation across retries.</summary>
     private void ApplyOne(LockScreenRestoreSnapshot snapshot, string target,
@@ -328,7 +303,8 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         if (!string.Equals(ComputeSha256(backup.BackupPath), backup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A derived-cache original backup failed its hash validation.");
         if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
-        if (!IsMasterTarget(backup.TargetPath) && TryHandleStaleVariant(snapshot, backup)) return;
+        if (!IsMasterTarget(backup.TargetPath) && !IsFallbackSlot(Path.GetDirectoryName(backup.TargetPath)) &&
+            TryHandleStaleVariant(snapshot, backup)) return;
 
         string expectedReplacedHash = "";
         if (File.Exists(backup.TargetPath))
@@ -349,6 +325,12 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         try
         {
             File.Copy(backup.BackupPath, staged, overwrite: false);
+            // File.Copy preserves the old backup timestamp. Publish a successful
+            // Picture restore as a new master generation so the existing stale-variant
+            // guards can request regeneration instead of restoring an obsolete variant.
+            if (IsMasterTarget(backup.TargetPath) && snapshot.PreviousMode == LockScreenBackgroundMode.Picture &&
+                snapshot.IsApplied && snapshot.RestoreRequested)
+                File.SetLastWriteTimeUtc(staged, DateTime.UtcNow);
             if (File.Exists(backup.TargetPath))
             {
                 if (!string.Equals(ComputeSha256(backup.TargetPath), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
@@ -384,9 +366,14 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
 
         LockScreenCacheBackup? masterBackup = snapshot.CacheBackups.FirstOrDefault(item =>
             string.Equals(item.TargetPath, master, StringComparison.OrdinalIgnoreCase));
-        if (masterBackup is null || !File.Exists(master) || !File.Exists(variant)) return false;
+        if (masterBackup is null || !File.Exists(master)) return false;
         if (!string.Equals(ComputeSha256(master), masterBackup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
             return false;
+        // A retry after regeneration must not recreate the old variant from its backup.
+        // Nothing is deleted here; an absent variant waits for its confirmed fresh master.
+        if (!File.Exists(variant))
+            return snapshot.PreviousMode == LockScreenBackgroundMode.Picture && snapshot.IsApplied &&
+                snapshot.RestoreRequested && File.GetLastWriteTimeUtc(master) > File.GetLastWriteTimeUtc(backup.BackupPath);
 
         string variantHash = ComputeSha256(variant);
         if (string.Equals(variantHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||

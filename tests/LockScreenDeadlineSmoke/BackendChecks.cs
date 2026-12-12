@@ -51,6 +51,8 @@ internal static class BackendChecks
 /// <summary>Fake <see cref="ILockScreenNativePlatform"/> recording image writes and mode flags, with injectable read failure.</summary>
 internal sealed class FakeImageNative : ILockScreenNativePlatform
 {
+    public bool MatchesSpotlightCreative(string sha256) => true;
+
     /// <summary>Current image path and mode flags reported by the fake, plus counters and a one-shot read failure switch.</summary>
     internal string Current=""; internal int Slideshow=0,Spotlight=1,Sets,Reads;internal bool ThrowOneRead;
     /// <summary>Reports the platform as supported.</summary>
@@ -63,8 +65,6 @@ internal sealed class FakeImageNative : ILockScreenNativePlatform
     /// <summary>Returns the fake current image path.</summary>
     /// <returns>The current image path.</returns>
     public string GetCurrentLocalImagePath()=>Current;
-    /// <summary>When true, the synthetic stream capture fails instead of writing bytes.</summary>
-    internal bool FailCaptureStream;
     /// <summary>Number of synthetic stream captures attempted.</summary>
     internal int CaptureStreamCalls;
     /// <summary>Writes synthetic JPEG bytes and returns their SHA-256, modeling the WinRT stream read.</summary>
@@ -75,7 +75,6 @@ internal sealed class FakeImageNative : ILockScreenNativePlatform
     {
         CaptureStreamCalls++;
         cancellationToken.ThrowIfCancellationRequested();
-        if(FailCaptureStream)throw new InvalidOperationException("synthetic-private-stream-unavailable");
         byte[] bytes=[0xFF,0xD8,0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46];
         await File.WriteAllBytesAsync(destination,bytes,cancellationToken).ConfigureAwait(false);
         return Convert.ToHexString(SHA256.HashData(bytes));

@@ -19,6 +19,7 @@ internal static class LockScreenCacheAccess
     internal const string HelperArgument = "--lockscreen-cache-access";
     internal const string ServerArgument = "--lockscreen-cache-server";
     internal const string MainImageFileName = "LockScreen.jpg";
+    internal const string FallbackSlotName = "LockScreen_Z";
     internal const string NotDimmedSuffix = "_notdimmed.jpg";
 
     /// <summary>Returns the derived-cache root belonging to the current interactive user.</summary>
