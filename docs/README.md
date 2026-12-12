@@ -1,8 +1,10 @@
 # Indeks dokumentasi Ayo Jama'ah!
 
-## Mulai di sini — ringkasan 2.9.0
+## Mulai di sini — ringkasan 2.9.6
 
-> **Rilis 2.9.0:** stable terbaru adalah `v2.9.0`. Zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
+> **Rilis 2.9.6:** stable terbaru adalah `v2.9.6`. Riwayat lock screen tidak lagi terisi gambar sholat dan bisa dibersihkan per slot dari dialog diagnostik, apply kini fail-closed dengan verifikasi sumber gambar, `LockScreen_Z` dilindungi, dan fallback foto masjid dihapus. Catatan lengkap ada di [`release-notes/2.9.6.md`](release-notes/2.9.6.md).
+>
+> **Catatan 2.9.0:** zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
 >
 > **Catatan 2.7.1:** Pin di peta kini tampil dengan proporsi aslinya, titik putihnya sama besar dengan pin pada kursor, dan teks berjalan di widget bergerak lebih cepat serta tetap halus. Catatan lengkap ada di [`release-notes/2.7.1.md`](release-notes/2.7.1.md).
 >
@@ -20,7 +22,7 @@
 - [Inventaris third-party](THIRD_PARTY_NOTICES.md): komponen yang dipakai source/paket sekarang dan kewajiban atribusinya.
 - [Kredit gambar masjid](IMAGE_CREDITS_ID.md): sumber, fotografer, lisensi, ukuran, perubahan, dan hash delapan foto yang tertanam di `AyoJamaah.dll`; sejak 2.9.6 tidak lagi dipakai sebagai bridge.
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
-- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.0`, unduhan aktif memakai aset rilis terbaru.
+- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.6`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.
 - [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): percobaan pengganti SDK projection, bukti kegagalan, dan alasan diparkir pada 2.9.0.
 - [Metadata publisher](PUBLISHER_METADATA_ID.md): hasil PE, identitas upgrade yang dipertahankan, dan perbedaan metadata/signing.
