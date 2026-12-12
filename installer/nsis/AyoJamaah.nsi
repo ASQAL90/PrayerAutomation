@@ -95,14 +95,14 @@ VIAddVersionKey /LANG=1033 "FileDescription" "Pemasang ${APP_NAME} ${APP_VERSION
 !define MUI_FINISHPAGE_NOAUTOCLOSE
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Jalankan ${APP_NAME} sekarang"
-!define MUI_FINISHPAGE_RUN_NOTCHECKED
 ; Plain welcome text: the default Indonesian MUI text asks users to close every
 ; program; only this application needs to be closed so its files can be replaced.
-!define MUI_TEXT_WELCOME_INFO_TEXT "Program ini memasang ${APP_NAME} di komputer Anda. Pengaturan, jadwal, dan data yang sudah ada tetap disimpan.$\r$\n$\r$\nCukup tutup aplikasi ${APP_NAME} yang sedang berjalan (ikon di area notifikasi > Keluar). Program lain tidak perlu ditutup.$\r$\n$\r$\nTekan Lanjut untuk melanjutkan."
+!define MUI_TEXT_WELCOME_INFO_TEXT "Pemasang ini menyiapkan ${APP_NAME} untuk akun Windows Anda. Pengaturan lama tetap disimpan kecuali Anda memilih mulai dari awal.$\r$\n$\r$\nJika ${APP_NAME} sedang berjalan, klik kanan ikonnya di dekat jam Windows, lalu pilih Keluar. Program lain boleh tetap terbuka."
 
 !insertmacro MUI_PAGE_WELCOME
 Page custom InfoPageCreate InfoPageLeave
 Page custom StartFreshPageCreate StartFreshPageLeave
+Page custom InitialSetupPageCreate InitialSetupPageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -128,6 +128,8 @@ Var StartFreshCheck
 Var StartFreshSelected
 Var DesktopShortcutCheck
 Var DesktopShortcutSelected
+Var InitialLockScreenConsentCheck
+Var InitialLockScreenConsentSelected
 Var UninstallKeepDataRadio
 Var UninstallDeleteDataRadio
 Var UninstallDeleteData
@@ -196,7 +198,7 @@ Section "Finalisasi" SEC_INSTALL_FINAL
   IfFileExists "$INSTDIR\Uninstall.exe" 0 uninstaller_failed
     Goto uninstaller_ok
   uninstaller_failed:
-    MessageBox MB_ICONSTOP "Uninstaller tidak bisa dibuat di $INSTDIR. Pemasangan dibatalkan."
+    MessageBox MB_ICONSTOP "Program penghapus tidak bisa dibuat di $INSTDIR. Pemasangan dibatalkan."
     SetErrorLevel 5
     Quit
   uninstaller_ok:
@@ -233,6 +235,20 @@ Section "Finalisasi" SEC_INSTALL_FINAL
 
   ${If} $StartFreshSelected != 0
     Call ApplyStartFresh
+  ${EndIf}
+
+  ${If} $UpdateMode == 0
+    ${IfNot} ${FileExists} "$APPDATA\PrayerAutomation\config.json"
+      ${If} $InitialLockScreenConsentSelected == 1
+        ClearErrors
+        WriteRegStr HKCU "Software\AyoJamaah" "InitialLockScreenConsent" "$INSTDIR\${APP_EXE}"
+        ${If} ${Errors}
+          DetailPrint "Izin gambar layar kunci belum tersimpan. Anda bisa memberikannya dari Pengaturan aplikasi."
+        ${EndIf}
+      ${Else}
+        DeleteRegValue HKCU "Software\AyoJamaah" "InitialLockScreenConsent"
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 
   Call ReleaseSafetyMutex
@@ -291,6 +307,7 @@ SectionEnd
 Function .onInit
   StrCpy $StartFreshSelected 0
   StrCpy $DesktopShortcutSelected 0
+  StrCpy $InitialLockScreenConsentSelected 0
   StrCpy $UpdateMode 0
 
   ; A 64-bit-only package cannot run on a 32-bit Windows installation. Refuse
@@ -439,7 +456,7 @@ Function IsProcessElevated
 FunctionEnd
 
 Function InfoPageCreate
-  !insertmacro MUI_HEADER_TEXT "Pemasangan untuk pengguna saat ini" "Pengaturan dan data lama tetap disimpan"
+  !insertmacro MUI_HEADER_TEXT "Pemasangan untuk akun Windows Anda" "Pilih apakah pintasan desktop perlu dibuat"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -449,10 +466,9 @@ Function InfoPageCreate
   ${NSD_CreateMLWrap} 0 0 100% 96u ""
   Pop $1
   ${NSD_SetText} $1 \
-    "${APP_NAME} ${APP_VERSION} dipasang untuk pengguna saat ini.$\r$\n$\r$\n\
-Pengaturan di folder profil pengguna dipertahankan, kecuali Anda memilih Mulai dari baru pada halaman berikutnya (halaman itu hanya muncul jika pengaturan lama ditemukan). Skema lama yang tidak dikenal tidak dijamin kompatibel.$\r$\n$\r$\n\
-Jika aplikasi berjalan, pilih Keluar dari menu tray/aplikasi. Tombol X atau minimize hanya menyembunyikan jendela. Jika pemulihan lock screen belum terverifikasi, tunggu pemulihan atau batalkan pemasangan. Penutupan paksa hanya ditawarkan setelah konfirmasi dan dapat mengganggu pemulihan yang belum selesai.$\r$\n$\r$\n\
-Aplikasi tidak dijalankan otomatis. Setelah memilih menjalankannya, periksa pengaturan startup dan lock screen yang tersimpan."
+    "${APP_NAME} ${APP_VERSION} dipasang untuk akun Windows Anda.$\r$\n$\r$\n\
+Jika aplikasi masih berjalan, pilih Keluar dari menu ikon di dekat jam Windows. Tombol X hanya menyembunyikan jendela. Jika pemulihan layar kunci masih berjalan, tunggu sampai selesai atau batalkan pemasangan.$\r$\n$\r$\n\
+Aplikasi akan dibuka saat Anda menekan Selesai. Hapus centang pada halaman terakhir jika ingin membukanya nanti."
   SendMessage $1 ${EM_SETREADONLY} 1 0
 
   ${NSD_CreateCheckBox} 0 102u 100% 12u "Buat pintasan di desktop"
@@ -469,7 +485,7 @@ FunctionEnd
 
 Function StartFreshPageCreate
   IfFileExists "$APPDATA\PrayerAutomation\config.json" 0 skip
-  !insertmacro MUI_HEADER_TEXT "Pengaturan lama ditemukan" "Mulai dari baru?"
+  !insertmacro MUI_HEADER_TEXT "Pengaturan lama ditemukan" "Lanjutkan dengan pengaturan lama atau mulai dari awal"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -479,15 +495,14 @@ Function StartFreshPageCreate
   ${NSD_CreateMLWrap} 0 0 100% 72u ""
   Pop $1
   ${NSD_SetText} $1 \
-    "Pengaturan tersimpan di folder profil pengguna ditemukan.$\r$\n$\r$\n\
-Centang opsi di bawah untuk MENGHAPUS PERMANEN seluruh folder pengaturan pengguna dan menghapus pendaftaran startup PrayerAutomation dari registry Run. Aplikasi akan memakai pengaturan bawaan saat pertama dijalankan.$\r$\n$\r$\n\
-Jurnal pemulihan lock screen TIDAK dihapus; jika pemulihan masih tertunda, pemasangan tetap dibatalkan oleh pengaman.$\r$\n$\r$\n\
-Jika tidak dicentang, pengaturan lama dipertahankan apa adanya."
+    "Pengaturan lama tetap dipakai jika kotak di bawah dibiarkan kosong.$\r$\n$\r$\n\
+Jika Anda memilih Mulai dari awal, folder pengaturan lama beserta cadangannya dihapus permanen. Entri untuk menjalankan aplikasi saat masuk Windows juga dihapus. Saat dibuka lagi, aplikasi memakai pengaturan awal.$\r$\n$\r$\n\
+Pemasangan tidak bisa dilanjutkan selama pemulihan layar kunci masih tertunda."
   SendMessage $1 ${EM_SETREADONLY} 1 0
 
-  ${NSD_CreateCheckBox} 0 78u 100% 24u "Mulai dari baru (hapus pengaturan lama secara permanen)"
+  ${NSD_CreateCheckBox} 0 78u 100% 24u "Mulai dari awal (hapus pengaturan lama secara permanen)"
   Pop $StartFreshCheck
-  ${NSD_Uncheck} $StartFreshCheck
+  ${NSD_SetState} $StartFreshCheck $StartFreshSelected
 
   nsDialogs::Show
   Return
@@ -499,6 +514,35 @@ FunctionEnd
 Function StartFreshPageLeave
   ${NSD_GetState} $StartFreshCheck $0
   StrCpy $StartFreshSelected $0
+FunctionEnd
+
+Function InitialSetupPageCreate
+  ${If} $UpdateMode != 0
+    Abort
+  ${EndIf}
+  ${If} ${FileExists} "$APPDATA\PrayerAutomation\config.json"
+  ${AndIf} $StartFreshSelected == 0
+    Abort
+  ${EndIf}
+
+  !insertmacro MUI_HEADER_TEXT "Penyiapan awal" "Pilih apakah aplikasi boleh mengganti gambar layar kunci"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 38u "Jika Anda mengizinkan, aplikasi dapat menampilkan gambar sementara saat waktu sholat. Windows mungkin meminta izin administrator saat aplikasi pertama dibuka."
+  Pop $0
+  ${NSD_CreateCheckBox} 0 42u 100% 28u "Izinkan ${APP_NAME} mengganti sementara gambar layar kunci"
+  Pop $InitialLockScreenConsentCheck
+  ${NSD_SetState} $InitialLockScreenConsentCheck $InitialLockScreenConsentSelected
+  ${NSD_CreateLabel} 0 76u 100% 24u "Anda juga bisa memberi izin nanti dari Pengaturan aplikasi."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function InitialSetupPageLeave
+  ${NSD_GetState} $InitialLockScreenConsentCheck $InitialLockScreenConsentSelected
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -517,7 +561,7 @@ Function un.UninstallDataPageCreate
   Abort
 
   un.DataPageHasData:
-  !insertmacro MUI_HEADER_TEXT "Pengaturan dan data" "Pilih apa yang dilakukan dengan data pengguna"
+  !insertmacro MUI_HEADER_TEXT "Pengaturan dan data" "Pilih apakah data aplikasi perlu disimpan"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -527,14 +571,14 @@ Function un.UninstallDataPageCreate
   ${NSD_CreateMLWrap} 0 0 100% 72u ""
   Pop $1
   ${NSD_SetText} $1 \
-    "${APP_NAME} menyimpan pengaturan, log, dan unduhan pembaruan di folder profil pengguna.$\r$\n$\r$\n\
-Pilihan pertama mempertahankan semuanya, sehingga pemasangan berikutnya langsung memakai pengaturan lama. Pilihan kedua menghapus permanen folder pengaturan dan data ${APP_NAME} untuk pengguna ini; jadwal dan pengaturan kembali ke bawaan saat aplikasi dipasang lagi.$\r$\n$\r$\n\
-Jurnal pemulihan lock screen tidak akan dihapus. Jika pemulihan masih tertunda, uninstall dibatalkan oleh pengaman sebelum halaman ini muncul."
+    "Simpan data jika Anda ingin memakai pengaturan yang sama saat memasang aplikasi lagi.$\r$\n$\r$\n\
+Pilihan Hapus pengaturan dan data akan menghapus pengaturan, log, unduhan pembaruan, serta data lokasi tambahan milik akun ini secara permanen.$\r$\n$\r$\n\
+Penghapusan aplikasi hanya bisa dilanjutkan setelah pemulihan layar kunci selesai."
   SendMessage $1 ${EM_SETREADONLY} 1 0
 
   ${NSD_CreateRadioButton} 0 78u 100% 12u "Simpan pengaturan dan data saya (disarankan)"
   Pop $UninstallKeepDataRadio
-  ${NSD_CreateRadioButton} 0 94u 100% 12u "Hapus semua pengaturan dan data ${APP_NAME}"
+  ${NSD_CreateRadioButton} 0 94u 100% 12u "Hapus pengaturan dan data ${APP_NAME}"
   Pop $UninstallDeleteDataRadio
   ${NSD_Check} $UninstallKeepDataRadio
 
@@ -748,13 +792,13 @@ Function ApplyStartFresh
   ${If} $R1 != -1
     IntOp $R2 $R1 & 0x400
     ${If} $R2 != 0
-      MessageBox MB_ICONEXCLAMATION "Folder pengaturan adalah tautan, bukan folder biasa. Mulai dari baru dilewati agar lokasi lain tidak terhapus; pengaturan lama tetap ada."
+      MessageBox MB_ICONEXCLAMATION "Folder pengaturan mengarah ke lokasi lain. Aplikasi melewati pilihan Mulai dari awal agar data di lokasi tersebut tidak terhapus."
       Return
     ${EndIf}
   ${EndIf}
   RMDir /r "$APPDATA\PrayerAutomation"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PrayerAutomation"
-  DetailPrint "Mulai dari baru: pengaturan pengguna dihapus; jurnal lock screen tidak disentuh."
+  DetailPrint "Pengaturan lama dihapus. Catatan pemulihan layar kunci tetap disimpan."
 FunctionEnd
 
 ; ---------------------------------------------------------------------------

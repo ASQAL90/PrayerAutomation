@@ -9,4 +9,5 @@ internal static class AppLogger
     /// <param name="context">Context label for the error.</param>
     /// <param name="exception">Exception to ignore.</param>
     public static void Write(string context, Exception exception) { }
+    public static void WriteInfo(string context, string detail) { }
 }

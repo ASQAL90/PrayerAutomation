@@ -80,8 +80,8 @@ internal partial class UpdateWindow : Window
             else if (string.Equals(_app.Settings.IgnoredUpdateVersion, release.Tag,
                          StringComparison.OrdinalIgnoreCase))
             {
-                StatusText.Text = $"Versi {release.Tag} tersedia, tetapi sudah Anda pilih untuk diabaikan. " +
-                    "Gunakan Periksa lagi bila ingin melihatnya kembali.";
+                StatusText.Text = $"Anda memilih untuk mengabaikan versi {release.Tag}. " +
+                    "Versi ini tetap tersedia di halaman rilis GitHub. Aplikasi akan memberi tahu jika ada versi yang lebih baru dan pemeriksaan otomatis aktif.";
                 ProgressText.Text = $"Diperiksa pukul {DateTime.Now:HH:mm:ss}.";
                 ClearReleaseNotesPanel();
             }

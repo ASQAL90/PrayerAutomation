@@ -9,10 +9,13 @@ using PrayerAutomation.UI;
 /// <summary>Checks real DACL coverage only on generated NTFS scratch, never SystemData.</summary>
 internal static class LockScreenCachePermissionSmoke
 {
-    internal static void VerifySupportedImagesGranted(string root)
+    internal static void VerifySupportedImagesGranted(string root, bool fallback = false)
     {
         string cache = Path.Combine(root, "permission-coverage", "ReadOnly");
-        string slot = Path.Combine(cache, "LockScreen_A");
+        string slot = Path.Combine(cache, fallback ? "LockScreen_Z" : "LockScreen_A");
+        FileSystemRights expected = fallback
+            ? FileSystemRights.Read | FileSystemRights.Delete | FileSystemRights.WriteAttributes
+            : FileSystemRights.Modify;
         Directory.CreateDirectory(slot);
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         SecurityIdentifier owner = identity.User!;
@@ -46,8 +49,9 @@ internal static class LockScreenCachePermissionSmoke
                     .Cast<FileSystemAccessRule>().ToArray();
                 Require(rules.Any(rule => rule.IdentityReference.Equals(recipient) &&
                     rule.AccessControlType == AccessControlType.Allow &&
-                    (rule.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify),
-                    "The permission helper must grant Modify to supported image " + name);
+                     (rule.FileSystemRights & expected) == expected &&
+                     (!fallback || (rule.FileSystemRights & FileSystemRights.WriteData) == 0)),
+                     "The permission helper must grant the intended cache rights to " + name);
                 Require(object.Equals(security.GetOwner(typeof(SecurityIdentifier)), beforeOwners[name]) &&
                     rules.Any(rule => rule.IdentityReference.Equals(owner) &&
                         rule.FileSystemRights == FileSystemRights.FullControl),

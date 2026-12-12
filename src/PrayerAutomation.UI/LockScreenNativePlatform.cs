@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using Windows.Storage;
@@ -15,6 +16,32 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
     internal const string SlideshowRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Lock Screen";
     /// <summary>Registry path of the spotlight (rotating) lock-screen setting.</summary>
     internal const string SpotlightRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+
+    /// <summary>Reads lock state for the session running this process, including after restart.</summary>
+    internal static bool? ReadSessionLocked()
+    {
+        const int CurrentSession = -1;
+        const int SessionInfoEx = 25;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, CurrentSession, SessionInfoEx, out IntPtr buffer, out int bytes))
+            return null;
+        try
+        {
+            // WTSINFOEXW starts with Level followed by the 8-byte-aligned union.
+            // In level 1, SessionFlags follows SessionId and SessionState.
+            const int SessionFlagsOffset = 16;
+            if (bytes < SessionFlagsOffset + sizeof(int) || Marshal.ReadInt32(buffer) != 1) return null;
+            return Marshal.ReadInt32(buffer, SessionFlagsOffset) switch { 0 => true, 1 => false, _ => null };
+        }
+        finally { WTSFreeMemory(buffer); }
+    }
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int infoClass,
+        out IntPtr buffer, out int bytes);
+
+    [DllImport("wtsapi32.dll", ExactSpelling = true)]
+    private static extern void WTSFreeMemory(IntPtr buffer);
 
     /// <inheritdoc/>
     public bool MatchesSpotlightCreative(string sha256)
@@ -70,7 +97,34 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
     }
 
     /// <inheritdoc/>
-    public async Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken)
+    public Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken) =>
+        ReadImageStreamAsync(destinationPath, cancellationToken);
+
+    public Task<string> ReadImageStreamHashAsync(CancellationToken cancellationToken) =>
+        ReadImageStreamAsync(null, cancellationToken);
+
+    internal LockScreenActiveImages? ReadActiveImages(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var mode = ReadModeFlags();
+            string rendered = ReadImageStreamHashAsync(cancellationToken).GetAwaiter().GetResult();
+            string? source = null;
+            try
+            {
+                using FileStream file = File.OpenRead(GetCurrentLocalImagePath());
+                source = Convert.ToHexString(SHA256.HashData(file));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException) { }
+            return ReadModeFlags() == mode ? new LockScreenActiveImages(mode, rendered, source) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException or TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string> ReadImageStreamAsync(string? destinationPath, CancellationToken cancellationToken)
     {
         const ulong MaxBytes = 256UL * 1024 * 1024;
         const int ChunkSize = 256 * 1024;
@@ -89,8 +143,8 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
 
                 using IInputStream input = stream.GetInputStreamAt(0);
                 using var reader = new DataReader(input) { InputStreamOptions = InputStreamOptions.Partial };
-                await using var output = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write,
-                    FileShare.None, ChunkSize, FileOptions.Asynchronous);
+                await using var output = destinationPath is null ? null : new FileStream(destinationPath,
+                    FileMode.CreateNew, FileAccess.Write, FileShare.None, ChunkSize, FileOptions.Asynchronous);
                 using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
                 ulong total = 0;
@@ -102,7 +156,7 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
                         throw new EndOfStreamException("The lock-screen image stream ended before its declared size.");
                     byte[] bytes = new byte[count];
                     reader.ReadBytes(bytes);
-                    await output.WriteAsync(bytes, timeout.Token).ConfigureAwait(false);
+                    if (output is not null) await output.WriteAsync(bytes, timeout.Token).ConfigureAwait(false);
                     hash.AppendData(bytes);
                     total += count;
                 }
@@ -110,19 +164,22 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
                 if (stream.Size != size)
                     throw new InvalidDataException("The lock-screen image stream changed while it was read.");
 
-                await output.FlushAsync(timeout.Token).ConfigureAwait(false);
-                output.Flush(flushToDisk: true);
+                if (output is not null)
+                {
+                    await output.FlushAsync(timeout.Token).ConfigureAwait(false);
+                    output.Flush(flushToDisk: true);
+                }
                 return Convert.ToHexString(hash.GetHashAndReset());
             }
         }
         catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            TryDeletePartialCapture(destinationPath);
+            if (destinationPath is not null) TryDeletePartialCapture(destinationPath);
             throw new TimeoutException("Reading the lock-screen image stream exceeded 30 seconds.", ex);
         }
         catch
         {
-            TryDeletePartialCapture(destinationPath);
+            if (destinationPath is not null) TryDeletePartialCapture(destinationPath);
             throw;
         }
     }

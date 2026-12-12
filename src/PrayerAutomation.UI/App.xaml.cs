@@ -30,6 +30,7 @@ public partial class App : Application
     private AdditionalReminderScheduler? _additionalReminders;
     private AutoLockScheduler? _autoLock;
     private LockScreenImageScheduler? _lockScreenScheduler;
+    private LockScreenOwnedHistoryCleanup? _ownedLockScreenHistory;
     private ScheduleWidgetWindow? _widget;
     private ScheduleWidgetWindow? _taskbarWidget;
     private TaskbarCountdownPanel? _taskbarPanel;
@@ -108,6 +109,7 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         bool firstRun = !File.Exists(SettingsStore.ConfigPath);
         Settings = SettingsStore.Load();
+        ApplyInitialLockScreenConsent(firstRun);
         StartupRegistration.SelfHeal(Settings.StartupEnabled, Environment.ProcessPath);
         StartupRegistration.SyncInstalledVersion(
             Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory,
@@ -126,6 +128,11 @@ public partial class App : Application
         _autoLock = new AutoLockScheduler(Settings);
         _autoLock.Start();
         var lockScreenStore = new FileLockScreenRestoreStore();
+        var nativeHistory = new WindowsLockScreenNativePlatform();
+        var ownedHistory = new LockScreenOwnedHistoryCleanup(LockScreenStatePaths.DefaultDirectory,
+            () => new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo),
+            nativeHistory.ReadActiveImages, AppLogger.Write);
+        _ownedLockScreenHistory = ownedHistory;
         var lockScreenCacheRepair = new WindowsLockScreenCacheRepair(
             LockScreenStatePaths.DefaultDirectory, trace: AppLogger.WriteInfo);
         _lockScreenScheduler = new LockScreenImageScheduler(
@@ -138,7 +145,7 @@ public partial class App : Application
                 new WindowsLockScreenImageBackend(AppLogger.Write, trace: AppLogger.WriteInfo,
                     cacheRepair: lockScreenCacheRepair,
                     cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
-                    persistSnapshot: lockScreenStore.Save),
+                    persistSnapshot: lockScreenStore.Save, ownedHistory: ownedHistory),
                 lockScreenStore,
                 () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
             log: AppLogger.Write,
@@ -163,6 +170,7 @@ public partial class App : Application
             AppLogger.Write("lock-screen.startup", ex);
             _mainWindow?.SetLockScreenStatus("Lock screen belum bisa dipastikan; tidak ada perubahan baru yang dijalankan.");
         }
+        _ = RetryOwnedLockScreenHistoryAsync();
         CompleteWidgetStartup();
         _ = Task.Run(() =>
         {
@@ -184,6 +192,33 @@ public partial class App : Application
             AppLogger.Write("app.startup", ex);
             try { MessageBox.Show("Ayo Jama'ah gagal memulai: " + ex.Message, AppBranding.DisplayName, MessageBoxButton.OK, MessageBoxImage.Error); } catch { }
             try { Shutdown(); } catch { }
+        }
+    }
+
+    // The installer leaves a one-time choice for this executable. It does not create
+    // config.json, which would suppress first-run setup and location detection.
+    private void ApplyInitialLockScreenConsent(bool firstRun)
+    {
+        const string consentValue = "InitialLockScreenConsent";
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\AyoJamaah", writable: true);
+            if (key?.GetValue(consentValue) is not string installedExecutable ||
+                !string.Equals(installedExecutable, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) return;
+
+            if (firstRun)
+            {
+                AppSettings candidate = AppSettings.CreateFreshInstall();
+                candidate.LockScreenEnabled = candidate.LockScreenOptIn = true;
+                SettingsStore.Save(candidate);
+                Settings = candidate;
+            }
+            key.DeleteValue(consentValue, throwOnMissingValue: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or System.Text.Json.JsonException)
+        {
+            AppLogger.Write("settings.installer-consent", ex);
         }
     }
 
@@ -552,6 +587,7 @@ public partial class App : Application
     {
         if (_isShuttingDown || !Settings.LockScreenEnabled || !Settings.LockScreenOptIn) return;
         bool alreadyGranted = LockScreenCachePermissionClient.HasGranted;
+        if (!alreadyGranted && !LockScreenSafetyProbe.Inspect().CanChangeTemporarily) return;
         try
         {
             if (alreadyGranted)
@@ -577,7 +613,7 @@ public partial class App : Application
             // ReloadSettingsFromApp resets the status text, so set the message after it.
             _mainWindow?.ReloadSettingsFromApp();
             _mainWindow?.SetLockScreenStatus(
-                "Izin cache belum diberikan. Gambar lock screen tidak diubah; Anda dapat mengaktifkannya kembali dari Pengaturan.");
+                "Windows belum memberi izin administrator untuk fitur gambar. Anda bisa mencoba lagi dari Pengaturan.");
         }
     }
 
@@ -623,19 +659,43 @@ public partial class App : Application
         });
     }
 
-    /// <summary>Logs session lock/unlock only while a temporary lock-screen image is active.</summary>
+    /// <summary>Logs active sessions and resumes deferred restoration on unlock.</summary>
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         if (_isShuttingDown) return;
-        if (_lockScreenScheduler?.HasActiveImage != true) return;
         string context = e.Reason switch
         {
             SessionSwitchReason.SessionLock => "lock-screen.session.lock",
             SessionSwitchReason.SessionUnlock => "lock-screen.session.unlock",
             _ => string.Empty
         };
-        if (context.Length > 0)
+        if (context.Length > 0 && _lockScreenScheduler?.HasActiveImage == true)
             AppLogger.WriteInfo(context, "transaction=active visual=unverified");
+        if (e.Reason == SessionSwitchReason.SessionUnlock)
+            Dispatcher.InvokeAsync(RecoverOnUnlockAsync);
+    }
+
+    private async Task RecoverOnUnlockAsync()
+    {
+        if (_isShuttingDown || _lockScreenScheduler is not { IsRestoreOnly: false } scheduler) return;
+        try { await scheduler.HandleSessionUnlockAsync(DateTimeOffset.UtcNow); }
+        catch (Exception ex) { AppLogger.Write("lock-screen.unlock-recovery", ex); }
+        await RetryOwnedLockScreenHistoryAsync();
+    }
+
+    private async Task RetryOwnedLockScreenHistoryAsync()
+    {
+        if (_isShuttingDown || _lockScreenScheduler is not { IsRestoreOnly: false } scheduler ||
+            _ownedLockScreenHistory is not { } history) return;
+        try
+        {
+            await scheduler.InspectCacheAsync(snapshot =>
+            {
+                history.Retry(snapshot, CancellationToken.None);
+                return true;
+            });
+        }
+        catch (Exception ex) { AppLogger.Write("lock-screen.owned-history", ex); }
     }
 
     /// <summary>Restores the previous lock-screen state immediately, without waiting for the scheduled restore.</summary>
@@ -659,41 +719,35 @@ public partial class App : Application
     /// <summary>Enumerates lock-screen history slots for selective cleanup.</summary>
     internal async Task<IReadOnlyList<LockScreenHistorySlot>> GetLockScreenHistorySlotsAsync()
     {
-        if (_lockScreenScheduler is { HasPendingRecovery: true })
-            throw new InvalidOperationException("Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
         var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
         return await Task.Run(() => cleanup.EnumerateSlots(CancellationToken.None));
     }
+
+    /// <summary>Serializes app-owned image cleanup with lock-screen recovery and history maintenance.</summary>
+    internal Task<(long Freed, bool ManagedImagesKept)> ClearLockScreenImageCopiesAsync() =>
+        _lockScreenScheduler?.RunCacheMaintenanceAsync(StorageMaintenance.ClearLockScreenImages) ??
+        Task.FromResult((0L, true));
 
     /// <summary>Deletes only explicitly selected lock-screen history slots.</summary>
     internal async Task<LockScreenHistoryCleanupOutcome> DeleteLockScreenHistorySlotsAsync(
         IReadOnlyList<LockScreenHistorySlot> slots)
     {
-        if (_lockScreenScheduler is { HasPendingRecovery: true })
-            return new LockScreenHistoryCleanupOutcome(false,
-                "Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
         if (slots.Count == 0)
             return new LockScreenHistoryCleanupOutcome(false, "Tidak ada slot yang dipilih.");
+        if (_lockScreenScheduler is not { } scheduler)
+            return new LockScreenHistoryCleanupOutcome(false, "Lock screen belum siap.");
         try
         {
             var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
-            var native = new WindowsLockScreenNativePlatform();
-            string? ReadActivePictureHash()
-            {
-                if (_lockScreenScheduler is { HasPendingRecovery: true } || native.ReadModeFlags() != (0, 0))
-                    return null;
-                using FileStream source = File.OpenRead(native.GetCurrentLocalImagePath());
-                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
-            }
-            LockScreenHistoryCleanupResult result = await Task.Run(
-                () => cleanup.DeleteSlots(slots, ReadActivePictureHash, CancellationToken.None));
+            LockScreenHistoryCleanupResult result = await scheduler.RunCacheMaintenanceAsync(() =>
+                cleanup.DeleteSelectedSlots(slots, CancellationToken.None));
             string message = result.RemovedSlots + " slot dibersihkan; " +
                 result.KeptSlots + " slot lain dipertahankan.";
             if (result.SkippedSlots > 0)
-                message += " " + result.SkippedSlots + " slot dilewati karena aktif, berubah, atau belum dapat diverifikasi.";
+                message += "\n" + string.Join("\n", result.SkipReasons);
             return new LockScreenHistoryCleanupOutcome(true, message);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             AppLogger.Write("lock-screen.history-cleanup", ex);
             return new LockScreenHistoryCleanupOutcome(false,
@@ -707,6 +761,8 @@ public partial class App : Application
     /// <returns>The outcome of the test transaction.</returns>
     internal async Task<LockScreenTransactionResult> TestLockScreenNowAsync()
     {
+        if (!Settings.LockScreenEnabled || !Settings.LockScreenOptIn)
+            throw new InvalidOperationException("Simpan persetujuan lock screen sebelum menjalankan uji.");
         if (_lockScreenScheduler is null)
             throw new InvalidOperationException("Lock screen belum siap.");
         if (_lockScreenScheduler.HasPendingRecovery)

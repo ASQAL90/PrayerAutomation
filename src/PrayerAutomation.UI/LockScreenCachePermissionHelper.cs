@@ -222,9 +222,16 @@ internal static class LockScreenCachePermissionHelper
         try
         {
             SafeFileHandle rootHandle = OpenPinned(root, isDirectory: true, handles);
-            GrantModify(rootHandle, targetSid, isDirectory: true);
+            GrantAccess(rootHandle, targetSid, isDirectory: true);
             foreach (string directory in Directory.EnumerateDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly))
-                GrantSlotAccess(root, directory, targetSid, handles);
+            {
+                try { GrantSlotAccess(root, directory, targetSid, handles); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+                {
+                    AppLogger.WriteInfo("lock-screen.cache-permission-helper",
+                        $"slot={Path.GetFileName(directory)} action=skip category={ex.GetType().Name}");
+                }
+            }
             AppLogger.WriteInfo("lock-screen.cache-permission-helper",
                 "scope=current-user-cache operation=grant-modify exitCode=0 ownership=unchanged traversal=pinned-no-follow");
             return 0;
@@ -240,17 +247,12 @@ internal static class LockScreenCachePermissionHelper
     {
         LockScreenCacheAccess.ValidateCacheTarget(root, Path.Combine(directory, LockScreenCacheAccess.MainImageFileName));
         SafeFileHandle directoryHandle = OpenPinned(directory, isDirectory: true, handles);
-        GrantModify(directoryHandle, targetSid, isDirectory: true);
+        bool fallbackSlot = Path.GetFileName(directory).Equals(LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase);
+        GrantAccess(directoryHandle, targetSid, isDirectory: true, fallbackSlot);
         foreach (string image in LockScreenCacheAccess.EnumerateSupportedImages(root, directory))
-            GrantFile(image, targetSid, handles);
+            GrantAccess(OpenPinned(image, isDirectory: false, handles), targetSid, isDirectory: false, fallbackSlot);
     }
 
-    /// <summary>Opens and grants one existing derived image without following links.</summary>
-    private static void GrantFile(string path, string targetSid, List<SafeFileHandle> handles)
-    {
-        SafeFileHandle handle = OpenPinned(path, isDirectory: false, handles);
-        GrantModify(handle, targetSid, isDirectory: false);
-    }
 
     /// <summary>Pins a file identity and rejects reparse points and multi-linked files before ACL changes.</summary>
     internal static SafeFileHandle OpenPinned(string path, bool isDirectory, List<SafeFileHandle> handles)
@@ -278,14 +280,16 @@ internal static class LockScreenCachePermissionHelper
         return handle;
     }
 
-    /// <summary>Preserves the existing DACL and appends only the requested SID's Modify ACE.</summary>
-    private static void GrantModify(SafeFileHandle handle, string targetSid, bool isDirectory)
+    /// <summary>Preserves the DACL; the fallback grants only the rights needed for inspection and explicit cleanup.</summary>
+    private static void GrantAccess(SafeFileHandle handle, string targetSid, bool isDirectory, bool fallbackSlot = false)
     {
         string current = ReadDaclSddl(handle);
         // MAXIMUM_ALLOWED on the pinned container handle suppresses descendant
         // propagation; OICI here only supplies rights to future staging files.
         string inheritance = isDirectory ? "OICI" : "";
-        string ace = $"(A;{inheritance};0x001301BF;;;{targetSid})";
+        // FILE_GENERIC_READ + DELETE + FILE_WRITE_ATTRIBUTES for fallback images.
+        string access = fallbackSlot ? (isDirectory ? "0x001200A9" : "0x00130189") : "0x001301BF";
+        string ace = $"(A;{inheritance};{access};;;{targetSid})";
         string updated = (string.IsNullOrWhiteSpace(current) ? "D:" : current.TrimEnd()) + ace;
         IntPtr descriptor = IntPtr.Zero;
         try

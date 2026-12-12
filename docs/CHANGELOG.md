@@ -1,5 +1,33 @@
 # Riwayat perubahan
 
+## v2.9.7
+
+### Izin gambar layar kunci
+
+- Halaman **Penyiapan awal** di installer menawarkan izin mengganti gambar layar kunci sementara untuk pemasangan baru atau setelah memilih mulai dari awal. Kotaknya kosong. Bila dicentang, pilihan disimpan untuk executable yang dipasang lalu diterapkan saat aplikasi pertama dibuka. Izin administrator Windows tetap diminta terpisah.
+- Pembaruan memakai izin yang sudah tersimpan. Pengguna portable dengan profil baru bisa memberi izin lewat **Pengaturan → Simpan pengaturan**.
+- Instalasi baru tidak lagi mengaktifkan gambar layar kunci tanpa izin. Aplikasi hanya mengganti gambar setelah pengguna mencentang opsi di installer atau memberi izin lewat Pengaturan.
+
+### Rotasi foto masjid
+
+- Setelah durasi gambar sholat habis sementara sesi masih terkunci, aplikasi beralih ke foto masjid dalam mode Picture dan menggantinya tiap 30 detik. Urutannya acak tanpa mengulang foto yang sama dalam satu putaran.
+- Aplikasi memeriksa URI dan stream sebelum serta sesudah penggantian, menerima JPEG yang disimpan ulang Windows, dan berhenti bila pergantian berikutnya tidak dapat dikonfirmasi. Setelah unlock, mode asal dipulihkan dan cache masjid dibersihkan setelah Windows benar-benar berganti gambar.
+
+### Pemulihan dan pembersihan
+
+- Gambar sholat tetap dipasang bila mode awal diketahui meski gambar sebelumnya tidak dapat dicadangkan. Jurnal v3 mencatat bukti yang tersedia.
+- Picture memakai gambar asli lebih dulu, lalu salinan `LockScreen_Z` yang lolos verifikasi, lalu entri riwayat Windows lain yang memenuhi syarat. Jika tidak ada pilihan aman, foto masjid yang sedang aktif dipertahankan. `img100.jpg` tidak dipakai sebagai sumber pemulihan.
+- **Bersihkan riwayat gambar layar kunci** mengikuti slot yang dipilih di semua mode, bukan hanya Picture. Dialog melaporkan slot yang dilewati, tetap menyimpan foto sumber, folder Slideshow, dan catatan pemulihan, serta meminta konfirmasi terpisah bila Slot Z dipilih karena gambar itu bisa muncul di layar PIN.
+- Pembersihan otomatis hanya menghapus salinan riwayat milik aplikasi yang terbukti sudah tidak aktif. Slot Z dan salinan yang asalnya belum terbukti dibiarkan. Tombol **Bersihkan cache & log** bisa menghapus salinan milik aplikasi tanpa menunggu masa karantina 7 hari.
+- Aplikasi tetap memverifikasi URI, stream, dan generasi cache sebelum memakai salinan pemulihan. Bila gambar sebelumnya tidak dapat dibaca, jurnal hanya menyimpan bukti yang tersedia dan pemulihan tidak memakai berkas yang belum lolos verifikasi.
+
+### Perbaikan lain
+
+- Centang data lokasi dan zona waktu tambahan tetap terlihat setelah update atau instal ulang. Centang itu hanya menunjukkan data masih terpasang; izin mengunduh versi baru tetap mengikuti pengaturan unduhan.
+- **Jalankan Ayo Jama'ah! sekarang** di halaman akhir installer sudah tercentang. Pilihan membuka aplikasi saat login dan memulai tersembunyi tetap berdiri sendiri.
+- Build uji self-contained bisa memakai proyeksi WinRT tertanam, sehingga `Microsoft.Windows.SDK.NET.dll` dan `WinRT.Runtime.dll` tidak lagi menjadi berkas terpisah. Build rilis tetap memakai proyeksi SDK sampai uji kompatibilitas selesai.
+- Pemulihan visual Spotlight, layar jam, dan layar PIN tetap perlu diamati langsung. Hash dan berkas yang cocok belum membuktikan piksel LockApp berubah.
+
 ## v2.9.6
 
 Selisih neto dari rilis publik terakhir, v2.9.0. Build 2.9.1–2.9.5 adalah versi uji lokal yang tidak pernah dirilis, jadi tidak dicantumkan sebagai versi terpisah.

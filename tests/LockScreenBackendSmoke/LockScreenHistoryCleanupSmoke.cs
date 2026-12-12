@@ -48,6 +48,53 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: active, reused and unverifiable history remains untouched.");
     }
 
+    internal static void VerifyDynamicCleanupAndDeferredOwnership(string root)
+    {
+        foreach (var mode in new[] { (1, 0), (0, 1) })
+        {
+            string directory = Path.Combine(root, "dynamic-history-" + mode);
+            var fixture = CreateFixture(directory);
+            string fallback = Path.Combine(fixture.CacheRoot, "LockScreen_Z", "LockScreen.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(fallback)!);
+            File.WriteAllText(fallback, "windows-fallback");
+            var cleanup = new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, fixture.Quarantine, fixture.Permission);
+            string activeHash = Hash(fixture.CurrentMain);
+            string prayerHash = Hash(fixture.PrayerMain);
+            string managedPrayer = Path.Combine(directory, "managed-prayer.jpg");
+            File.Copy(fixture.PrayerMain, managedPrayer);
+            File.SetCreationTimeUtc(managedPrayer, DateTime.UtcNow.AddMinutes(-1));
+            var active = new LockScreenActiveImages(mode, activeHash, null);
+            var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Slideshow, 1, 0,
+                null, null, managedPrayer, prayerHash, DateTimeOffset.UtcNow, true);
+            var owned = new LockScreenOwnedHistoryCleanup(directory,
+                () => new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, Path.Combine(directory, "auto-" + Guid.NewGuid()), fixture.Permission),
+                _ => active);
+            var slots = cleanup.EnumerateSlots(CancellationToken.None);
+            var result = cleanup.DeleteSlots(slots, () => active, slot => slot.IsNeededForRecovery(snapshot), CancellationToken.None);
+            Require(result.RemovedSlots == 1 && result.SkipReasons.Count == 3 &&
+                    result.SkipReasons.Any(reason => reason.Contains("pemulihan")) &&
+                    !File.Exists(fixture.OlderMain) && File.Exists(fixture.CurrentMain) && File.Exists(fallback),
+                "Dynamic cleanup may remove an old personal slot while preserving the active, recovery, and fallback slots.");
+
+            string queue = Path.Combine(directory, "owned-cache-cleanup.json");
+            File.SetLastWriteTimeUtc(fixture.PrayerMain, DateTime.UtcNow.AddMinutes(-2));
+            owned.Remember(managedPrayer, prayerHash, snapshot, CancellationToken.None);
+            Require(!File.Exists(queue), "An older slot with the same hash is not owned by this transaction.");
+            File.SetLastWriteTimeUtc(fixture.PrayerMain, DateTime.UtcNow);
+            owned.Remember(managedPrayer, prayerHash, snapshot, CancellationToken.None);
+            Require(File.Exists(queue), "The current generation must be queued before deferred removal.");
+            active = active with { RenderedHash = prayerHash };
+            owned.Retry(null, CancellationToken.None);
+            Require(File.Exists(fixture.PrayerMain), "An automatically queued slot must be retained while it is rendered.");
+            active = active with { RenderedHash = activeHash };
+            owned.Retry(null, CancellationToken.None);
+            Require(!File.Exists(fixture.PrayerMain) && !File.Exists(queue) &&
+                    File.Exists(fixture.CurrentMain) && File.Exists(fallback),
+                "A journal-proven generation is quarantined and removed after it becomes inactive.");
+        }
+        Console.WriteLine("PASS: dynamic history works per slot and queued removal waits for an inactive generation.");
+    }
+
     internal static void VerifyNumberedVariantOnlySlot(string root)
     {
         string directory = Path.Combine(root, "numbered-only");
@@ -100,8 +147,30 @@ internal static class LockScreenHistoryCleanupSmoke
 
         LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(slots, () => Hash(main), CancellationToken.None);
         Require(result.SkippedSlots == 1 && File.Exists(main) && File.Exists(variant) && !Directory.Exists(quarantine),
-            "The Windows fallback must be kept even if explicitly selected.");
-        Console.WriteLine("PASS: LockScreen_Z is preserved by manual cleanup.");
+            "The Windows fallback must be kept by guarded automatic cleanup.");
+
+        result = cleanup.DeleteSelectedSlots(slots, CancellationToken.None);
+        Require(result.RemovedSlots == 1 && !File.Exists(main) && !File.Exists(variant) &&
+                File.Exists(Path.Combine(quarantine, "LockScreen_Z", "LockScreen.jpg")),
+            "The user may explicitly remove all images in LockScreen_Z, even when it was active.");
+        Console.WriteLine("PASS: automatic cleanup protects LockScreen_Z; manual cleanup honors the user's selection.");
+    }
+
+    internal static void VerifyManualCleanupHonorsSelection(string root)
+    {
+        var fixture = CreateFixture(Path.Combine(root, "manual-unrestricted"));
+        string source = Path.Combine(root, "user-source.jpg");
+        File.Copy(fixture.CurrentMain, source);
+        var cleanup = new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, fixture.Quarantine, fixture.Permission);
+        var slots = cleanup.EnumerateSlots(CancellationToken.None);
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, "managed-prayer", Hash(fixture.PrayerMain), DateTimeOffset.UtcNow, true);
+        var selected = slots.Where(slot => slot.MainPath == fixture.CurrentMain || slot.IsNeededForRecovery(snapshot)).ToArray();
+
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSelectedSlots(selected, CancellationToken.None);
+        Require(result.RemovedSlots == 2 && result.SkippedSlots == 0 && !File.Exists(fixture.CurrentMain) &&
+                !File.Exists(fixture.PrayerMain) && File.Exists(fixture.OlderMain) && File.Exists(source),
+            "Manual cleanup must honor the selected active and recovery slots while leaving other slots and source photos alone.");
     }
 
     internal static void VerifyQuarantinePrune(string root)
@@ -205,6 +274,31 @@ internal static class LockScreenHistoryCleanupSmoke
             "A quarantine root junction must be left intact.");
         Directory.Delete(rootLink, recursive: false);
         Console.WriteLine("PASS: nested/root junction targets survive; unknown nested shapes are preserved without partial deletion.");
+    }
+
+    internal static void VerifyManualImageCopiesIgnoreAge(string root)
+    {
+        string directory = Path.Combine(root, "manual-image-copies");
+        string quarantine = Path.Combine(directory, "HistoryQuarantine-new", "LockScreen_A");
+        Directory.CreateDirectory(quarantine);
+        File.WriteAllText(Path.Combine(quarantine, "LockScreen.jpg"), "saved-slot");
+        string active = Path.Combine(directory, LockScreenStatePaths.NewRestoreImageName(".jpg"));
+        string inactive = Path.Combine(directory, LockScreenStatePaths.NewTemporaryImageName(".png"));
+        string journal = Path.Combine(directory, LockScreenStatePaths.JournalFileName);
+        File.WriteAllText(active, "active");
+        File.WriteAllText(inactive, "inactive");
+        File.WriteAllText(journal, "journal");
+        var pending = WindowsLockScreenHistoryCleanup.ClearImageCopies(directory, pendingRecovery: true, () => active);
+        Require(pending == ("saved-slot".Length, true) && !Directory.Exists(quarantine) && File.Exists(inactive) && File.Exists(journal),
+            "Manual cleanup removes fresh quarantine copies and retains files while recovery is pending.");
+        var unknown = WindowsLockScreenHistoryCleanup.ClearImageCopies(directory, pendingRecovery: false,
+            () => throw new FileNotFoundException());
+        Require(unknown == (0, true) && File.Exists(inactive), "An unreadable active image must preserve managed files.");
+        File.Delete(journal);
+        var cleared = WindowsLockScreenHistoryCleanup.ClearImageCopies(directory, pendingRecovery: false, () => active);
+        Require(cleared == ("inactive".Length, false) && !File.Exists(inactive) && File.Exists(active),
+            "Manual cleanup removes a fresh inactive managed image and leaves the active source intact.");
+        Console.WriteLine("PASS: manual image cleanup ignores age while protecting active sources and pending recovery.");
     }
 
     private static (string CacheRoot, string CurrentMain, string CurrentVariant, string PrayerMain,

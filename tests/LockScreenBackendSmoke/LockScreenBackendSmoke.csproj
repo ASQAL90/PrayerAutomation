@@ -8,6 +8,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../sedang_sholat.png" LogicalName="PrayerAutomation.UI.Assets.sedang_sholat.png" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Assets/Mosques/*.jpg"
+                      LogicalName="PrayerAutomation.UI.Assets.Mosques.%(Filename)%(Extension)" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageScheduler.cs" Link="LockScreenImageScheduler.cs" />

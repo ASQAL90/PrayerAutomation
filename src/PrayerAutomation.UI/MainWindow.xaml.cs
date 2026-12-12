@@ -38,6 +38,9 @@ public partial class MainWindow : Window
     private readonly Action<bool, bool> _setStartupEnabled;
     private readonly Func<bool> _isStartupEnabled;
     private readonly Func<LockScreenSafetyInfo> _inspectLockScreenSafety;
+    private long _nextLockScreenModeCheck;
+    private bool _lockScreenTestInProgress;
+    private bool _lockScreenHistoryInProgress;
     private readonly Action<string> _applyThemePreview;
     private readonly Action _refreshDependentViews;
     private readonly Action _restoreWidgetAppearancePreview;
@@ -66,7 +69,7 @@ public partial class MainWindow : Window
     private bool _loadingSettings;
     private bool _allowClose;
     private object?[]? _savedFormBaseline;
-    // Position of DownloadFullDataCheckBox.IsChecked in CaptureSettingsFormDraft().
+    // Position of the offline download choice in CaptureSettingsFormDraft().
     private const int FullOfflineDataDraftIndex = 16;
     /// <summary>True once the user edits the height field by hand.</summary>
     private bool _elevationManuallyEdited;
@@ -205,6 +208,7 @@ public partial class MainWindow : Window
         _clockTimer.Tick += (_, _) =>
         {
             UpdateClock();
+            RefreshVisibleLockScreenMode();
 
             DateTime today = GetCalendarToday();
             if (today != _lastCalendarToday)
@@ -215,6 +219,7 @@ public partial class MainWindow : Window
                 RefreshOverview();
             }
         };
+        Activated += (_, _) => RefreshVisibleLockScreenMode(immediate: true);
         _clockTimer.Start();
         Closed += (_, _) => _clockTimer.Stop();
 
@@ -284,6 +289,7 @@ public partial class MainWindow : Window
         if (e.Source != MainTabs) return;
         _settings.LastMainTabIndex = MainTabs.SelectedIndex;
         if (MainTabs.SelectedIndex == 1) EnsureCalendarViewsLoaded();
+        if (SettingsTab?.IsSelected == true) RefreshVisibleLockScreenMode(immediate: true);
     }
 
     /// <summary>Remembers the selected dzikir sub-tab for the next launch.</summary>
@@ -907,7 +913,7 @@ public partial class MainWindow : Window
             if (UseKhgtCalendar && year is < NativePrayerCore.KhgtFirstYear or > NativePrayerCore.KhgtLastYear)
             {
                 HijriYearLabel.Text = $"Tahun {year} H belum tersedia di tabel KHGT resmi ({NativePrayerCore.KhgtFirstYear}–{NativePrayerCore.KhgtLastYear} H).";
-                HijriSelectedDateDetail.Text = "Pilih tahun lain, atau ganti sumber kalender ke Sipil/tabular di Pengaturan.";
+                HijriSelectedDateDetail.Text = "Pilih tahun lain atau pilih Kalender sipil di Pengaturan.";
                 FooterStatus.Text = "Tabel KHGT tidak mencakup tahun ini; tidak ada tanggal yang ditampilkan.";
             }
             else
@@ -1335,7 +1341,6 @@ public partial class MainWindow : Window
             ReminderEnabledCheckBox.IsChecked = _settings.RemindersEnabled;
             SelectNumericComboValue(ReminderMinutesBox, _settings.ReminderMinutes, "menit");
             ReminderMessageBox.Text = _settings.ReminderMessage;
-            DownloadFullDataCheckBox.IsChecked = _settings.FullOfflineDataEnabled;
             SunnahFastingReminderCheckBox.IsChecked = _settings.SunnahFastingReminderEnabled;
             PublicHolidayReminderCheckBox.IsChecked = _settings.PublicHolidayReminderEnabled;
             IslamicHolidayReminderCheckBox.IsChecked = _settings.IslamicHolidayReminderEnabled;
@@ -1461,7 +1466,7 @@ public partial class MainWindow : Window
         _settings.KhgtOfferSeen = true;
         SaveCalendarSourceChange();
         UpdateKhgtOfferPanel();
-        FooterStatus.Text = "Kalender sipil/tabular tetap dipakai; pilihan bisa diubah di Pengaturan atau tab Hijriyah.";
+        FooterStatus.Text = "Kalender sipil tetap dipakai. Anda bisa mengubahnya di Pengaturan atau tab Hijriyah.";
     }
 
     /// <summary>Shows the KHGT offer only until an existing installation answers it once.</summary>
@@ -1661,17 +1666,22 @@ public partial class MainWindow : Window
     /// <param name="e">Routed event arguments.</param>
     private async void LockScreenTestNow_Click(object sender, RoutedEventArgs e)
     {
+        RefreshLockScreenSafety();
+        if (!LockScreenTestNowButton.IsEnabled) return;
         if (Application.Current is not App app)
         {
             LockScreenStatus.Text = "Uji hanya tersedia saat aplikasi berjalan penuh.";
             return;
         }
-        if (!ConfirmDialog.Ask(this, "Uji lock screen",
+        if (!ConfirmDialog.Ask(this, "Coba gambar sholat",
             "Gambar uji akan dipasang selama satu menit, lalu layar dikunci.\n\n" +
-            "Setelah Anda masuk kembali, gambar lock screen dipulihkan otomatis.",
+            "Setelah Anda masuk kembali, aplikasi akan mencoba memulihkan layar kunci semula.",
             "Pasang & kunci layar"))
             return;
 
+        RefreshLockScreenSafety();
+        if (!LockScreenTestNowButton.IsEnabled) return;
+        _lockScreenTestInProgress = true;
         LockScreenTestNowButton.IsEnabled = false;
         LockScreenStatus.Text = "Memasang gambar uji selama satu menit…";
         bool imageApplied = false;
@@ -1726,7 +1736,8 @@ public partial class MainWindow : Window
                 $"result={(imageApplied && screenLocked ? "ok" : "failed")} reason={resultText} " +
                 $"image={(imageApplied ? "applied" : "not-applied")} " +
                 $"lock={(screenLocked ? "ok" : "not-confirmed")} visual=unverified");
-            LockScreenTestNowButton.IsEnabled = true;
+            _lockScreenTestInProgress = false;
+            RefreshLockScreenSafety();
         }
     }
 
@@ -1744,7 +1755,7 @@ public partial class MainWindow : Window
         double width = Math.Min(availableWidth, availableHeight * aspect);
         var window = new Window
         {
-            Title = "Pratinjau gambar lock screen",
+            Title = "Pratinjau gambar layar kunci",
             Owner = this,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Width = width,
@@ -1754,7 +1765,7 @@ public partial class MainWindow : Window
             Background = MakeBrush(ThemeManager.Current.Surface),
             Content = new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(12) }
         };
-        AutomationProperties.SetName(window, "Pratinjau gambar lock screen diperbesar");
+        AutomationProperties.SetName(window, "Pratinjau gambar layar kunci diperbesar");
         window.PreviewKeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape) return;
@@ -1774,21 +1785,39 @@ public partial class MainWindow : Window
         LockScreenSafetyInfo safety = _inspectLockScreenSafety();
         bool alreadyEnabled = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
         LockScreenCheckBox.IsEnabled = !safety.ManagedByPolicy && (safety.CanChangeTemporarily || alreadyEnabled);
+        bool consentChecked = LockScreenCheckBox.IsChecked == true && LockScreenCheckBox.IsEnabled;
+        bool actionsEnabled = consentChecked && alreadyEnabled && !_lockScreenTestInProgress;
         if (LockScreenTestNowButton is not null)
-            LockScreenTestNowButton.IsEnabled = !safety.ManagedByPolicy && (safety.CanChangeTemporarily || alreadyEnabled);
+            LockScreenTestNowButton.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
+        if (LockScreenDurationBox is not null) LockScreenDurationBox.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
+        if (ClearLockScreenHistoryButton is not null)
+            ClearLockScreenHistoryButton.IsEnabled = actionsEnabled && !_lockScreenHistoryInProgress;
         LockScreenSafetyText.Text = safety.Message;
-        LockScreenStatus.Text = status ?? string.Empty;
-        LockScreenStatus.Visibility = Visibility.Visible;
+        if (status is not null) LockScreenStatus.Text = status;
         if (LockScreenOptOutButton is not null)
+        {
             LockScreenOptOutButton.Visibility = safety.ManagedByPolicy || alreadyEnabled
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            LockScreenOptOutButton.IsEnabled = actionsEnabled;
+        }
         if (LockScreenCancelRecoveryButton is not null)
         {
             LockScreenCancelRecoveryButton.Visibility = Visibility.Visible;
-            LockScreenCancelRecoveryButton.IsEnabled =
+            LockScreenCancelRecoveryButton.IsEnabled = actionsEnabled &&
                 Application.Current is App app && app.HasPendingLockScreenRecovery;
         }
+    }
+
+    private void LockScreenConsent_Click(object sender, RoutedEventArgs e) => RefreshLockScreenSafety();
+
+    private void RefreshVisibleLockScreenMode(bool immediate = false)
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized || SettingsTab?.IsSelected != true) return;
+        long now = Environment.TickCount64;
+        if (!immediate && now < _nextLockScreenModeCheck) return;
+        _nextLockScreenModeCheck = now + 5000;
+        RefreshLockScreenSafety();
     }
 
     /// <summary>Restores the lock-screen image immediately, without waiting for the scheduled restore.</summary>
@@ -1923,31 +1952,37 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Clears logs, downloaded updates, and stale lock-screen images after confirmation.</summary>
+    /// <summary>Clears logs, downloaded updates, and unused app-owned lock-screen copies after confirmation.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Event arguments.</param>
-    private void ClearCache_Click(object sender, RoutedEventArgs e)
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDialog.Ask(this, "Bersihkan cache & log",
-            "Hapus log, unduhan pembaruan, dan gambar lock screen lama?\n\n" +
-            "Pengaturan, jadwal, dan catatan pemulihan lock screen tidak dihapus. " +
-            "Gambar lock screen yang masih dibutuhkan pemulihan akan dilewati.",
+            "Hapus log, unduhan pembaruan, dan salinan gambar milik aplikasi yang sudah tidak dipakai? Pembersihan ini tidak menunggu tujuh hari.\n\n" +
+            "Pengaturan, jadwal, gambar aktif, dan berkas pemulihan tetap disimpan. Untuk menghapus entri riwayat Windows, pilih Bersihkan riwayat gambar layar kunci.",
             "Bersihkan"))
             return;
 
-        long freed = StorageMaintenance.ClearLogs()
-            + StorageMaintenance.ClearUpdateDownloads()
-            + StorageMaintenance.ClearLockScreenImages();
-        RefreshStorageSummary();
-        StorageStatusText.Text = StorageMaintenance.HasPendingLockScreenRecovery
-            ? "Cache dibersihkan (" + StorageMaintenance.FormatBytes(freed) + "). Gambar lock screen dilewati karena pemulihan masih tertunda."
-            : "Cache dibersihkan; sekitar " + StorageMaintenance.FormatBytes(freed) + " ruang dibebaskan.";
+        ClearCacheButton.IsEnabled = false;
+        try
+        {
+            long freed = StorageMaintenance.ClearLogs() + StorageMaintenance.ClearUpdateDownloads();
+            (long imageBytes, bool imagesKept) = Application.Current is App app
+                ? await app.ClearLockScreenImageCopiesAsync() : (0L, true);
+            RefreshStorageSummary();
+            StorageStatusText.Text = "Cache dibersihkan; sekitar " + StorageMaintenance.FormatBytes(freed + imageBytes) +
+                " ruang dibebaskan. Riwayat gambar Windows tetap disimpan.";
+            if (imagesKept)
+                StorageStatusText.Text += " Sebagian berkas gambar dipertahankan karena pemulihan tertunda atau gambar aktif belum dapat dipastikan.";
+        }
+        finally { ClearCacheButton.IsEnabled = true; }
     }
 
     /// <summary>Opens the selective lock-screen history cleanup dialog.</summary>
     private async void ClearLockScreenHistory_Click(object sender, RoutedEventArgs e)
     {
-        if (Application.Current is not App app) return;
+        if (Application.Current is not App app || !ClearLockScreenHistoryButton.IsEnabled) return;
+        _lockScreenHistoryInProgress = true;
         ClearLockScreenHistoryButton.IsEnabled = false;
         LockScreenHistoryStatusText.Text = "Memeriksa riwayat…";
         try
@@ -1977,7 +2012,8 @@ public partial class MainWindow : Window
         }
         finally
         {
-            ClearLockScreenHistoryButton.IsEnabled = true;
+            _lockScreenHistoryInProgress = false;
+            RefreshLockScreenSafety();
         }
     }
 
@@ -2734,8 +2770,17 @@ public partial class MainWindow : Window
             return;
         }
         bool canDownload = !_offlinePackComplete || _offlineDataUpdateAvailable;
+        // In the locked state the checkmark shows an installed pack, not download consent.
+        bool isChecked = !canDownload || _settings.FullOfflineDataEnabled;
+        if (DownloadFullDataCheckBox.IsChecked != isChecked)
+        {
+            bool wasLoading = _loadingSettings;
+            _loadingSettings = true;
+            try { DownloadFullDataCheckBox.IsChecked = isChecked; }
+            finally { _loadingSettings = wasLoading; }
+        }
         DownloadFullDataCheckBox.IsEnabled = canDownload;
-        DownloadFullDataButton.IsEnabled = canDownload && DownloadFullDataCheckBox.IsChecked == true;
+        DownloadFullDataButton.IsEnabled = canDownload && isChecked;
     }
 
     /// <summary>Checks GitHub for a newer accuracy pack and enables the controls only then.</summary>
@@ -2828,9 +2873,9 @@ public partial class MainWindow : Window
 
     private void DownloadFullDataCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (_offlineDataDownloadCancellation is null) UpdateOfflineDataControls();
         if (_loadingSettings || _offlineDataDownloadCancellation is not null) return;
         PersistFullOfflineDataChoice(DownloadFullDataCheckBox.IsChecked == true);
+        UpdateOfflineDataControls();
     }
 
     /// <summary>Persists the offline-pack consent immediately, independent of the Simpan button.</summary>
@@ -2849,7 +2894,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _logSettingsError("settings.full-offline-data", ex);
-            SettingsStatusLabel.Text = "Pilihan paket akurasi global belum dapat disimpan; periksa izin penyimpanan.";
+            SettingsStatusLabel.Text = "Pilihan data tambahan belum tersimpan. Periksa izin penyimpanan.";
         }
     }
 
@@ -2893,7 +2938,6 @@ public partial class MainWindow : Window
             DownloadFullDataStatus.Text = result.Message;
             if (result.Installed)
             {
-                DownloadFullDataCheckBox.IsChecked = true;
                 _offlineDataDownloadService.TryLoadCached(out string snapshot, out bool hasPolygon);
                 _offlinePackVersion = _offlineDataDownloadService.GetInstalledDatasetVersion();
                 _offlinePackSnapshot = snapshot;
@@ -2915,7 +2959,7 @@ public partial class MainWindow : Window
         {
             _offlineDataDownloadCancellation.Dispose();
             _offlineDataDownloadCancellation = null;
-            DownloadFullDataButton.Content = "Unduh paket akurasi global";
+            DownloadFullDataButton.Content = "Unduh data tambahan";
             UpdateOfflineDataControls();
             DownloadFullDataProgress.Visibility = Visibility.Collapsed;
         }
@@ -3206,14 +3250,17 @@ public partial class MainWindow : Window
                 {
                     _setStartupEnabled(_settings.StartupEnabled, _settings.StartHidden);
                     bool actualStartup = _isStartupEnabled();
-                    startupStatus = actualStartup == _settings.StartupEnabled
-                        ? "Dijalankan saat masuk Windows aktif."
-                        : "Status dijalankan saat masuk Windows belum bisa dipastikan.";
+                    startupStatus = (actualStartup, _settings.StartupEnabled) switch
+                    {
+                        (true, true) => "Aplikasi dijadwalkan untuk dibuka saat Anda masuk Windows.",
+                        (false, false) => "Aplikasi tidak dijadwalkan untuk dibuka saat Anda masuk Windows.",
+                        _ => "Pilihan untuk membuka aplikasi saat masuk Windows belum berhasil diterapkan."
+                    };
                 }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
                 {
                     _logSettingsError("settings.startup", ex);
-                    startupStatus = "Pengaturan tersimpan, tetapi memasang aplikasi saat masuk Windows gagal.";
+                    startupStatus = "Pilihan untuk membuka aplikasi saat masuk Windows gagal diterapkan.";
                 }
                 _refreshDependentViews();
                 PopulateSettingsForm();
@@ -3341,7 +3388,7 @@ public partial class MainWindow : Window
         if (lockScreenOptIn && !_inspectLockScreenSafety().CanChangeTemporarily &&
             !(_settings.LockScreenEnabled && _settings.LockScreenOptIn))
         {
-            error = "Lock screen tidak bisa dicadangkan dan dikembalikan dengan aman. Pengaturan tidak diaktifkan.";
+            error = "Izin gambar belum bisa disimpan karena aplikasi tidak dapat memastikan pemulihan layar kunci.";
             return false;
         }
 
@@ -3366,7 +3413,7 @@ public partial class MainWindow : Window
         candidate.ReminderMessage = string.IsNullOrEmpty(reminderMessage)
             ? AppSettings.DefaultReminderMessage
             : reminderMessage;
-        candidate.FullOfflineDataEnabled = DownloadFullDataCheckBox.IsChecked == true;
+        candidate.FullOfflineDataEnabled = _settings.FullOfflineDataEnabled;
         candidate.SunnahFastingReminderEnabled = SunnahFastingReminderCheckBox.IsChecked == true;
         candidate.PublicHolidayReminderEnabled = PublicHolidayReminderCheckBox.IsChecked == true;
         candidate.IslamicHolidayReminderEnabled = IslamicHolidayReminderCheckBox.IsChecked == true;
@@ -3646,7 +3693,7 @@ public partial class MainWindow : Window
         CorrectionDhuhrBox.Text, CorrectionAsrBox.Text, CorrectionMaghribBox.Text, CorrectionIshaBox.Text,
         DhuhaAfterSunriseBox.Text, HijriDateCorrectionBox.Text,
         (CalendarSourceBox.SelectedItem as ComboBoxItem)?.Tag,
-        DownloadFullDataCheckBox.IsChecked,
+        _settings.FullOfflineDataEnabled,
         ReminderEnabledCheckBox.IsChecked, ReminderMinutesBox.SelectedValue, ReminderMessageBox.Text,
         SunnahFastingReminderCheckBox.IsChecked, TimePickerText(SunnahFastingTimeBox, SunnahFastingMinuteBox),
         PublicHolidayReminderCheckBox.IsChecked, TimePickerText(PublicHolidayTimeBox, PublicHolidayMinuteBox),

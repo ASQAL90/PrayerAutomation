@@ -146,6 +146,7 @@ internal static class Program
                 "A scheduler status must not hide the current mode/API/recovery safety reason.");
             windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
             string settingsBefore = JsonSerializer.Serialize(settings, settingsType);
+            VerifyLockScreenControls(window, windowType, settings, safety, safetyText, statusText, syntheticStatus);
             foreach (double width in new[] { 940d, 1180d })
             {
                 window.Width = width;
@@ -203,20 +204,20 @@ internal static class Program
                     else Check(false, field + " must retain the existing application checkbox template.");
                 }
                 string allText = string.Join("\n", Descendants(content).OfType<TextBlock>().Select(t => t.Text));
-                TextBlock? imageHelp = Descendants(content).OfType<TextBlock>().FirstOrDefault(text => text.Text.Contains("Gambar dipasang dua menit sebelum waktu sholat", StringComparison.OrdinalIgnoreCase));
-                Check(imageHelp is not null && imageHelp.Text.Contains("waktu sholat", StringComparison.OrdinalIgnoreCase) &&
+                TextBlock? imageHelp = Descendants(content).OfType<TextBlock>().FirstOrDefault(text => text.Text.Contains("dua menit sebelum waktu sholat", StringComparison.OrdinalIgnoreCase));
+                Check(imageHelp is not null && imageHelp.Text.Contains("foto masjid berganti setiap 30 detik", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("Kunci Windows saat lima waktu sholat", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("tidak mengubah gambar lock screen", StringComparison.OrdinalIgnoreCase),
+                      allText.Contains("tidak mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
                     "Image-change help must retain the prayer trigger and distinguish the image feature from optional session auto-lock.");
                 Check(allText.Contains("1–60 menit", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("default 15", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("Dibatasi sisa waktu menuju sholat berikutnya", StringComparison.OrdinalIgnoreCase) &&
+                      allText.Contains("nilai awal 15 menit", StringComparison.OrdinalIgnoreCase) &&
+                      allText.Contains("dibatasi oleh waktu sholat berikutnya", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("berlaku untuk gambar berikutnya", StringComparison.OrdinalIgnoreCase),
                     "Keep the selectable restoration interval, previous default, and next-change limitation.");
                 Check(allText.Contains("Mengunci sesi", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("tidak mengubah gambar lock screen", StringComparison.OrdinalIgnoreCase),
+                      allText.Contains("tidak mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
                     "Changing a picture must remain distinct from locking a session or lock-screen wallpaper.");
-                Check(allText.Contains("jika tidak bisa dipastikan", StringComparison.OrdinalIgnoreCase) &&
+                Check(allText.Contains("jika mode Windows tidak bisa dipastikan", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("gambar tidak diubah", StringComparison.OrdinalIgnoreCase),
                     "Retain the fail-closed recovery prerequisite.");
                 TextBlock[] fieldLabels = Descendants(content).OfType<TextBlock>().Where(t => ReferenceEquals(t.Style, window.TryFindResource("FieldLabel"))).ToArray();
@@ -278,7 +279,54 @@ internal static class Program
         margin == new Thickness(0, 2, 0, 0) ||
         margin == new Thickness(0, 4, 0, 6);
 
-    /// <summary>Accepts the shared field-label inset plus the production overrides used by grouped settings.</summary>
+    private static void VerifyLockScreenControls(Window window, Type windowType, object settings, object safety,
+        TextBlock safetyText, TextBlock statusText, string currentStatus)
+    {
+        CheckBox consent = Field<CheckBox>(window, "LockScreenCheckBox");
+        Button test = Field<Button>(window, "LockScreenTestNowButton");
+        Button restore = Field<Button>(window, "LockScreenRestoreNowButton");
+        Button history = Field<Button>(window, "ClearLockScreenHistoryButton");
+        ComboBox duration = Field<ComboBox>(window, "LockScreenDurationBox");
+        void Refresh() => windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
+        void CheckInactive(string reason) => Check(!test.IsEnabled && !history.IsEnabled && !duration.IsEnabled && restore.IsEnabled, reason);
+
+        CheckInactive("Before consent, disable the lock-screen controls and keep Restore available.");
+        consent.IsChecked = true;
+        consent.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        CheckInactive("Checking consent alone must not enable controls before saving.");
+        Type settingsType = settings.GetType();
+        PropertyInfo enabled = settingsType.GetProperty("LockScreenEnabled", Members)!;
+        PropertyInfo optIn = settingsType.GetProperty("LockScreenOptIn", Members)!;
+        enabled.SetValue(settings, true);
+        optIn.SetValue(settings, true);
+        Refresh();
+        if (safety.GetType().GetProperty("CanChangeTemporarily")!.GetValue(safety) is true)
+            Check(test.IsEnabled && history.IsEnabled && duration.IsEnabled && restore.IsEnabled,
+                "Saved and checked consent enables the lock-screen controls on a supported profile.");
+        consent.IsChecked = false;
+        consent.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        CheckInactive("Clearing the checkbox must disable controls immediately, before saving opt-out.");
+        enabled.SetValue(settings, false);
+        optIn.SetValue(settings, false);
+        Refresh();
+
+        TabControl tabs = Field<TabControl>(window, "MainTabs");
+        int oldTab = tabs.SelectedIndex;
+        tabs.SelectedIndex = 3;
+        MethodInfo poll = windowType.GetMethod("RefreshVisibleLockScreenMode", Members)!;
+        string mode = safetyText.Text;
+        safetyText.Text = "stale";
+        poll.Invoke(window, [false]);
+        Check(safetyText.Text == "stale", "Periodic mode refresh must wait until its five-second deadline.");
+        windowType.GetField("_nextLockScreenModeCheck", Members)!.SetValue(window, Environment.TickCount64 - 1);
+        poll.Invoke(window, [false]);
+        Check(safetyText.Text == mode && statusText.Text == currentStatus,
+            "A due mode refresh must update the mode and preserve the live test status.");
+        Check(statusText.Parent is StackPanel { Parent: Border { BorderThickness.Left: > 0 } },
+            "The live test status must have a distinct callout.");
+        tabs.SelectedIndex = oldTab;
+    }
+
     /// <param name="margin">Margin measured on a field label.</param>
     /// <returns>True when the margin is one of the known production values.</returns>
     private static bool IsAllowedFieldLabelMargin(Thickness margin) =>
