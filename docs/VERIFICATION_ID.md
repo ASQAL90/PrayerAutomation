@@ -234,6 +234,17 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
   - `dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 --self-contained true -o ../AyoJamaah-build/portable-x64` dan `-p:Arch=x86` dari direktori kosong, lalu catat hash DLL/ZIP dan periksa delapan resource `PrayerAutomation.UI.Assets.Mosques.*` tanpa berkas `masjid-*.jpg` lepas
 - Status: `verification=file-only visual=unverified`.
 
+### Publikasi 2.9.7 — 12 Desember 2026
+
+- PR [#42](https://github.com/ASQAL90/PrayerAutomation/pull/42) di-merge ke `master` sebagai `cc64c88372d14df9548b624ccbf87f4160a51653`. Tag annotated `v2.9.7` (`c2b3b8292018a2d84c60b7d50e2443914e6eaac6`) menunjuk ke commit merge tersebut.
+- CI pada PR: `rust-core` dan `Build aplikasi (Release, x64)` pass (run [`48978933771`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48978933771)); CodeQL `Analyze C#` dan `Analyze Actions` pass (run [`48978963438`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48978963438)).
+- Workflow `Release` run [`48979446342`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48979446342) selesai `success` setelah environment `release` disetujui. Rilis [v2.9.7](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.7) terbit `2026-12-12T13:33:43Z` sebagai `draft=false`, `prerelease=false`, dan menjadi `/releases/latest`.
+- Rilis memuat 15 aset: installer universal/x64/x86 dalam EXE dan ZIP, portable x64/x86, manifest dan `.sig` pembaruan, delta pembaruan x64/x86, serta `SHA256SUMS.txt`. Body rilis berasal dari `docs/release-notes/2.9.7.md`.
+- Hash utama: installer universal **80.705.627 byte** `39f56855917ae1d2362f779ec23e85b82a8f75d53592815d9d58013da91abfbb`; installer x64 **58.220.703 byte** `57c431df9e16cf4afbb6b05312baac7570d6a503600cb0bd36ddd52a16f42dfd`; installer x86 **54.785.356 byte** `fdb2e187eaef3b057db393dfc44e4e3d4fd59f5a5d3630523c66a91c0ca1f71b`; portable x64 **72.695.359 byte** `a0f9605dfbd50852bd8866f7dd2cb288cec00568aad080046b4ca652d6cd3b14`; portable x86 **68.929.571 byte** `c7d81d5522f3286bfd805d9cd77a98baa99e7104f8ea7db0729819aade64ff77`. Semua cocok dengan `SHA256SUMS.txt` (SHA256 berkas itu `3523520b5d5f50089b3259b2b9c1fd46416f00e2b17bbdf36a2a06a8d3147426`) dan digest aset GitHub.
+- Delta pembaruan: x64 **23.923.002 byte** `582a42fb82d189399dfb094eae0f4b70d9d1ab778b9e6c1526b70e0528eb45af`; x86 **23.909.621 byte** `882fa207085b959f7e56fa1ed384410961a417913d4171664fd25dd309002434`.
+- Workflow Pages run [`48979389460`](https://github.com/ASQAL90/PrayerAutomation/actions/runs/48979389460) selesai `success` setelah merge; situs live menampilkan versi 2.9.7 dan tautan unduhan `releases/download/v2.9.7/*` merespons.
+- Aset rilis dibangun CI Windows dengan Rust MSVC dan proyeksi SDK standar. Uji install/upgrade/uninstall dan uji visual lock screen pada build rilis ini **belum** dilakukan; status tetap `verification=file-only visual=unverified`.
+
 ### Build uji riwayat lock screen 2.9.2 — 10 Desember 2026
 
 - Perubahan: restore memakai fallback `SetImageFileAsync` jika `TrySetLockScreenImageAsync` menolak gambar; pembersihan slot dipanggil setelah semua jalur restore yang sukses; restore Spotlight/Slideshow menambahkan hash ke antrean pembersihan yang diproses saat startup/unlock. Dialog pembersihan memakai thumbnail dan hanya menghapus slot yang dipilih pengguna, dengan karantina. Hash dinamis tidak dipakai untuk menjaga slot yang masih aktif.
