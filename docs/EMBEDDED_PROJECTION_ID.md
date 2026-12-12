@@ -1,109 +1,64 @@
-# Proyeksi WinRT tertanam — status dan batas
+# Proyeksi WinRT tertanam — 2.9.7
 
-Dokumen ini mencatat percobaan mengganti `Microsoft.Windows.SDK.NET.dll` dengan
-proyeksi WinRT yang digenerate di dalam aplikasi. Percobaan **diparkir** untuk 2.9.0:
-payload rilis tetap memakai proyeksi SDK dan berukuran ±77 MB (installer terkompresi).
+Build uji memakai CsWinRT 2.3.1 untuk mengompilasi proyeksi Windows yang diperlukan ke
+`AyoJamaah.dll`. WinMD dipulihkan melalui targeting pack SDK 10.0.26100.57; DLL
+proyeksi dari pack dan paket CsWinRT tidak menjadi referensi kompilasi atau runtime.
+Daftar `CsWinRTIncludes` memuat dependensi tipe geolokasi, lock screen, dan Storage
+yang dibutuhkan generator. .NET dan WPF tetap disertakan dalam paket.
 
-## Tujuan
-
-- Menghapus `Microsoft.Windows.SDK.NET.dll` dan `WinRT.Runtime.dll` dari payload portable.
-- Menjaga API Windows yang dipakai aplikasi: geolokasi, `LockScreen`, `StorageFile`,
-  `ApplicationData`, dan `Windows.System.UserProfile`.
-- Tidak memakai `PublishTrimmed` atau `PublishSingleFile`.
-
-## Cara mengaktifkan (eksperimental)
-
-Semua jalur di bawah hanya aktif bila `CsWinRTEmbedded=true`; build normal tidak
-menyertakan paket CsWinRT maupun targetnya.
+## Build di Windows
 
 ```powershell
 dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release `
-  -p:Arch=x64 -r win-x64 -p:SelfContained=true `
-  -p:CsWinRTEmbedded=true -p:CsWinRTWindowsMetadata=10.0.26100.0 `
-  -o out/portable-x64
+  -p:Arch=x64 --self-contained true -p:CsWinRTEmbedded=true `
+  --artifacts-path out/build-x64 -o out/portable-x64
+python installer/prune_publish.py --source out/portable-x64 --arch x64 --embedded
 ```
 
-Workflow manual: `.github/workflows/embedded-build.yml`. Workflow ini tidak membuat
-tag atau release.
+Untuk x86, gunakan `Arch=x86`, direktori terpisah, dan toolchain Rust yang sesuai.
+Workflow manual [Embedded build test](../.github/workflows/embedded-build.yml)
+memakai target Rust MSVC untuk kedua arsitektur. Generator memerlukan Windows.
+Workflow ini menghasilkan artefak uji tanpa membuat tag atau rilis.
+Build standar berjalan tanpa `CsWinRTEmbedded`; gunakan direktori build terpisah.
+Di Linux, `cswinrt.exe` tidak dapat dijalankan sehingga build embedded hanya
+diperiksa di Windows.
 
-## Bukti kegagalan
+## Syarat sebelum dipakai pada rilis
 
-- `cswinrt.exe` 2.3.1 adalah executable Windows; di proot Linux berhenti dengan
-  `Exec format error`. Kompilasi harus dijalankan di Windows/CI.
-- Run `48234186578` (include sudah dipangkas) melewati error tipe yang hilang, tetapi
-  gagal dengan `CS0029`/`CS0121` karena `WinRT.Runtime` didefinisikan dua kali.
-  Penyebabnya: .NET SDK menambahkan targeting pack `Microsoft.Windows.SDK.NET.Ref`
-  lewat `ResolveTargetingPackAssets` setelah pembersihan bawaan paket CsWinRT.
-- Target `CsWinRTEmbeddedDropSdkProjection` ditambahkan untuk menghapus
-  `WinRT.Runtime` dan `Microsoft.Windows.SDK.NET` dari `@(Reference)` sebelum
-  `ResolveAssemblyReferences`. Target ini belum diuji di CI.
-- Simulasi lokal tanpa referensi SDK (proot Debian, .NET SDK 10.0.404) mengompilasi
-  sumber proyeksi hasil run tersebut. Hasilnya: proyeksi yang digenerate tidak
-  lengkap, bahkan dengan daftar include pra-pemangkasan.
+- Payload x64/x86 self-contained: tidak ada `Microsoft.Windows.SDK.NET.dll`,
+  `WinRT.Runtime.dll`, atau entri keduanya di `AyoJamaah.deps.json`.
+- Di Windows 10 (19041+) dan Windows 11: uji izin dan perolehan lokasi; apply,
+  **Pulihkan**, dan pemulihan setelah restart; jurnal lama dan apply ulang ketika
+  siklus aktif. Amati layar jam dan layar PIN secara terpisah.
+- Saat gambar asal tidak tersedia, uji bahwa pemasangan gambar sholat tetap berjalan.
+  Bila masih terkunci saat durasi habis, amati kedelapan foto masjid dalam satu
+  putaran, dengan pergantian setiap 30 detik (mode Windows tetap Picture). Pastikan
+  cache gambar sholat dan foto masjid sebelumnya hanya dihapus setelah URI,
+  stream, dan generasi cache mengonfirmasi bahwa foto tersebut sudah tidak aktif.
+  Setelah unlock, periksa pemulihan mode awal dan penghapusan cache masjid yang
+  sudah tidak aktif. Untuk Spotlight/Slideshow, periksa juga rotasi mode asal.
+- Setelah fase masjid, uji urutan gambar asal, salinan `LockScreen_Z` yang valid,
+  lalu gambar riwayat Windows lain yang lolos verifikasi. Jika tidak ada pilihan
+  yang aman, foto masjid aktif dapat tetap tampil sampai Windows menggantinya.
+  Uji penghapusan manual slot terpilih di ketiga mode, termasuk slot aktif,
+  slot pemulihan, dan `LockScreen_Z`.
+  Folder Slideshow, foto sumber, dan jurnal harus tetap ada.
 
-Tipe yang dirujuk tetapi tidak dideklarasikan oleh proyeksi hasil generate:
+## Hasil uji Windows 2.9.7
 
-| Berkas yang mereferensikan | Tipe yang hilang |
-| --- | --- |
-| `Windows.Storage.cs` | `IStorageFolder`, `StorageFolder`, `StorageProvider`, `IStreamedFileDataRequest`, `StreamedFileFailureMode`, `Windows.System.User` |
-| `Windows.Storage.cs`, `Windows.System.UserProfile.cs` | `Windows.Globalization` (namespace) |
-| `Windows.Foundation.Diagnostics.cs` | `Windows.Storage.IStorageFolder` |
-| `Windows.Foundation.Metadata.cs` | `Windows.Foundation.FoundationContract` |
-| `Windows.UI.cs` | `Color`, `IColors`, `IColorHelper` |
-
-Daftar include pra-pemangkasan sudah memuat `Windows.Storage.StorageFolder`,
-`Windows.System.User`, dan `Windows.Globalization`, tetapi `Windows.System.cs` tidak
-dihasilkan dan `Windows.UI.cs` hanya memuat `ColorHelper`/`Colors` tanpa `Color`.
-Artinya `CsWinRTIncludes` bukan closure transitif: tipe di luar daftar dianggap
-disuplai proyeksi SDK, sedangkan beberapa tipe yang diminta tetap tidak muncul.
-Menambah satu per satu hanya memindahkan lubang ke tipe berikutnya.
-
-## Keputusan 2.9.0
-
-- Eksperimen diparkir; rilis memakai payload yang sudah teruji (installer terkompresi
-  sekitar 77 MB). Tidak ada klaim pengurangan ukuran pada catatan rilis.
-- Target MSBuild, filter generic instantiation, dan opsi `prune_publish.py --embedded`
-  tetap disimpan agar pekerjaan bisa dilanjutkan, tetapi inert untuk build normal.
-- `PackageReference Microsoft.Windows.CsWinRT` hanya direstore saat
-  `CsWinRTEmbedded=true`.
-- `installer/prune_publish.py --embedded` menolak payload yang masih membawa
-  `Microsoft.Windows.SDK.NET.dll` atau `WinRT.Runtime.dll`, sehingga kegagalan tidak
-  lolos diam-diam menjadi rilis.
-
-## Prasyarat untuk melanjutkan
-
-1. Ledakan closure tipe: setiap referensi `global::Windows.*` di proyeksi hasil generate
-   harus punya deklarasi, atau dibuktikan bahwa cswinrt versi itu memang tidak
-   menghasilkan tipe tersebut.
-2. Klarifikasi dukungan resmi: .NET 10 dengan TFM revisi `.1` mengaktifkan `cswinrtgen`
-   dan CsWinRT 3 (menghasilkan `WinRT.Interop.dll`, bukan pengganti proyeksi SDK).
-   Jalur embedded 2.3.1 kemungkinan bukan jalur yang didukung.
-3. CI Windows harus membuktikan: publish x64/x86 tanpa kedua assembly SDK, tidak ada entri
-   `Microsoft.Windows.SDK.NET`/`WinRT.Runtime` di `AyoJamaah.deps.json`, proyeksi
-   internal tidak dipakai di signature publik/XAML, dan aplikasi berjalan di Windows 10
-   build 19041+ serta Windows 11.
-
-## Reproduksi simulasi lokal
-
-```bash
-# Salin folder "Generated Files/CsWinRT" dari artifact CI ke $SIM/art
-# lalu kompilasi tanpa referensi SDK Windows:
-cat > "$SIM/Sim.csproj" <<'EOF'
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <IncludeWindowsSDKRefFrameworkReferences>false</IncludeWindowsSDKRefFrameworkReferences>
-    <Nullable>disable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>CS0618;CS1591;CS0108;CS0114</NoWarn>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="art/**/*.cs" />
-  </ItemGroup>
-</Project>
-EOF
-dotnet build "$SIM/Sim.csproj" -c Release -p:UseSharedCompilation=false
-```
-
-Kegagalan yang sama (tipe hilang di tabel atas) menandakan jalur embedded belum siap.
+- Windows 11 23H2 (22631): layanan lokasi produksi memperoleh posisi pada
+  build embedded x64 dan x86. Pembacaan stream dan status sesi WTS berhasil;
+  dua setter WinRT mencapai guard dan tidak menulis gambar selama probe.
+- Saat profil diuji dalam mode Spotlight, hash stream cocok dengan
+  `C:\Windows\Web\Screen\img100.jpg`, sehingga foto Spotlight native dan
+  rotasi otomatis belum terverifikasi pada profil ini.
+- Perbaikan 2.9.7 mengenali JPEG yang dikompres ulang oleh Windows pada
+  sesi terkunci (stream WinRT x64; salinan cache yang sama pada x86). Probe
+  tidak mengubah gambar aktif. Uji terisolasi di Picture, Slideshow, dan
+  Spotlight memverifikasi rotasi dan pembersihan slot baru.
+- Probe x86 pada sesi yang sama menerima gambar bawaan Windows dari WinRT,
+  baik dengan proyeksi embedded maupun standar. Rotasi x86 belum diverifikasi
+  langsung melalui WinRT pada profil uji yang menjalankan aplikasi x86.
+- **Layar jam:** belum diamati secara visual dengan build 2.9.7.
+  **Layar PIN:** belum diamati secara visual dengan build 2.9.7.
+  Install/upgrade dan pemulihan interaktif di Windows masih perlu diuji.

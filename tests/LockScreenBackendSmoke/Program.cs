@@ -62,7 +62,8 @@ try
     await LockScreenNativeBoundarySmoke.VerifyMaintenanceBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRecoveryWithoutOriginalImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(root);
-    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageSkipsAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageUsesFallbackAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyUnlockHistoryFallbackAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureRestoreFallsBackWhenRejectedAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
@@ -88,12 +89,16 @@ try
     LockScreenCacheRepairSmoke.VerifyIdenticalHistoryIsNotDeleted(root);
     LockScreenHistoryCleanupSmoke.VerifyDeleteSelectedSlots(root);
     LockScreenHistoryCleanupSmoke.VerifyActiveAndReusedSlotsArePreserved(root);
+    LockScreenHistoryCleanupSmoke.VerifyDynamicCleanupAndDeferredOwnership(root);
     LockScreenHistoryCleanupSmoke.VerifyNumberedVariantOnlySlot(root);
     LockScreenHistoryCleanupSmoke.VerifyFallbackSlotProtected(root);
+    LockScreenHistoryCleanupSmoke.VerifyManualCleanupHonorsSelection(root);
     LockScreenHistoryCleanupSmoke.VerifyQuarantinePrune(root);
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantinePrune(root);
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantineSafety(root);
+    LockScreenHistoryCleanupSmoke.VerifyManualImageCopiesIgnoreAge(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root);
+    LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root, fallback: true);
     LockScreenCachePermissionSmoke.VerifyRejectedTargets(root);
     await LockScreenPermissionPipeSmoke.VerifyServerPipeAcceptsClientAsync();
     Console.WriteLine("PASS: production ownership classifier checks path+hash, unreadable sources, partial restore and mode overrides without native calls.");

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Windows.Media.Imaging;
 using PrayerAutomation.UI;
 
 /// <summary>Verifies bridge-image capture, journaling, restore ordering, and fail-closed cleanup.</summary>
@@ -13,9 +14,12 @@ internal static class LockScreenBridgeSmoke
     internal static async Task RunAsync(string root)
     {
         VerifySpotlightAssetProof(root);
-        await VerifyUnverifiedOriginalSkipsApplyAsync(root);
+        await VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(root);
+        VerifyStaleMosqueVariant(root);
+        foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
+            await VerifyMosqueCleanupOrderingAsync(root, mode);
         await VerifyStreamCaptureAndJournalAsync(root);
-        await VerifyUncorroboratedStreamSkipsAsync(root);
+        await VerifyUncorroboratedStreamRestoresModeDirectlyAsync(root);
         await VerifyCreativeChangeAtApplySkipsAsync(root);
         await VerifyVersionOneRestoresModeOnlyAsync(root);
         await VerifyBridgeRestoreSelectsBeforeFlagsAsync(root);
@@ -47,23 +51,248 @@ internal static class LockScreenBridgeSmoke
             "Spotlight verification requires the exact bytes in a file belonging to the provider's asset directory.");
     }
 
-    private static async Task VerifyUnverifiedOriginalSkipsApplyAsync(string root)
+    private static async Task VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(string root)
     {
         string directory = NewDirectory(root, "bridge-unverified-original");
         string prayer = Path.Combine(root, "bridge-unverified-prayer.png");
         File.WriteAllBytes(prayer, [8, 4, 2, 1]);
         var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1), FailCaptureStream = true };
         var store = new FileLockScreenRestoreStore(directory);
-        var transaction = new LockScreenImageTransaction(
-            new WindowsLockScreenImageBackend(directory: directory, native: native), store);
+        bool locked = true;
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native, readSessionLocked: () => locked);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
 
         LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
-            prayer, DateTimeOffset.UtcNow, CancellationToken.None);
+            prayer, now, CancellationToken.None, TimeSpan.FromMinutes(1));
 
-        Require(result == LockScreenTransactionResult.PreviousImageUnverified && native.ImageWriteCalls == 0 &&
-                native.ModeWriteCalls == 0 && native.ModeFlags == (0, 1) && store.Load() is null &&
-                !Directory.EnumerateFiles(directory).Any(),
-            "An unavailable Spotlight original must skip apply without Windows writes, a journal, or orphan files.");
+        Require(result == LockScreenTransactionResult.Applied && native.ModeFlags == (0, 0) &&
+                store.Load() is { PreviousImageUnavailable: true, PreviousMode: LockScreenBackgroundMode.Spotlight },
+            "An unavailable Spotlight original must not block apply.");
+        string firstMosque = store.Load()!.FallbackMosqueResource!;
+        Require(await transaction.BeginOrExtendAsync(prayer, now, CancellationToken.None, TimeSpan.FromMinutes(1))
+                == LockScreenTransactionResult.Extended && store.Load() is { FallbackMosqueResource: not null } extended &&
+                firstMosque is not null && extended.FallbackMosqueResource != firstMosque && extended.RestoreAtUtc == now.AddMinutes(1),
+            "A new trigger picks a different mosque without shortening or unnecessarily extending the deadline.");
+        string selectedMosque = store.Load()!.FallbackMosqueResource!;
+        var restartedBackend = new WindowsLockScreenImageBackend(directory: directory, native: native, readSessionLocked: () => locked);
+        var restarted = new LockScreenImageTransaction(restartedBackend, new FileLockScreenRestoreStore(directory));
+        locked = false;
+        Require(await restarted.RecoverAsync(true, now.AddSeconds(30), CancellationToken.None) == LockScreenTransactionResult.Active,
+            "Unlock before the deadline must not shorten the lease.");
+        locked = true;
+        Require(await restarted.RecoverAsync(true, now.AddMinutes(1), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                 native.CurrentImagePath is not null && store.Load() is not null &&
+                native.ModeFlags == (0, 0) && native.ImageWriteCalls == 2,
+            "At locked expiry the app replaces the prayer image with the bundled mosque and retains the journal.");
+        using Stream mosque = LockScreenBundledAssets.OpenFallbackMosque(selectedMosque);
+        string firstPhotoHash = Convert.ToHexString(SHA256.HashData(mosque));
+        Require(Hash(native.CurrentImagePath!) == firstPhotoHash, "The replacement must be the bundled mosque.");
+        Require(await restarted.RecoverAsync(true, now.AddSeconds(89), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                native.ImageWriteCalls == 2, "Do not rotate before 30 seconds.");
+        string firstPhotoPath = native.CurrentImagePath!;
+        var midSlideshow = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: directory, native: native, readSessionLocked: () => locked), store);
+        Require(await midSlideshow.RecoverAsync(true, now.AddSeconds(90), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                native.ImageWriteCalls == 3 && native.ModeFlags == (0, 0) && Hash(native.CurrentImagePath!) != firstPhotoHash &&
+                !File.Exists(firstPhotoPath), "A restart resumes rotation with a different app-managed photo in Picture mode.");
+        var round = new HashSet<string> { firstPhotoHash, Hash(native.CurrentImagePath!) };
+        for (int index = 2; index < 8; index++)
+        {
+            await midSlideshow.RecoverAsync(true, now.AddSeconds(60 + index * 30), CancellationToken.None);
+            Require(store.Load() is { MosqueImage.Resource: not null } rotated &&
+                    LockScreenBundledAssets.IsMosqueResource(rotated.MosqueImage.Resource) && round.Add(Hash(native.CurrentImagePath!)),
+                "All eight bundled mosques must appear once, even across restart.");
+        }
+        string lastPhotoHash = Hash(native.CurrentImagePath!);
+        await midSlideshow.RecoverAsync(true, now.AddSeconds(300), CancellationToken.None);
+        Require(round.Count == 8 && round.Contains(Hash(native.CurrentImagePath!)) && Hash(native.CurrentImagePath!) != lastPhotoHash,
+            "A new round uses the same eight photos without immediately repeating the last one.");
+        string currentMosquePath = native.CurrentImagePath!;
+        int imageWrites = native.ImageWriteCalls;
+        native.BeforeImageWrite = () => throw new InvalidOperationException("Synthetic rotation rejection");
+        await midSlideshow.RecoverAsync(true, now.AddSeconds(330), CancellationToken.None);
+        await midSlideshow.RecoverAsync(true, now.AddSeconds(390), CancellationToken.None);
+        Require(native.CurrentImagePath == currentMosquePath && native.ImageWriteCalls == imageWrites,
+            "A rejected rotation keeps the last confirmed mosque until unlock.");
+        native.BeforeImageWrite = null;
+        locked = false;
+        Require(await midSlideshow.RecoverAsync(true, now.AddSeconds(391), CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                 native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWrites && store.Load() is null,
+            "Unlock after restart finishes the mode restore without reselecting an image.");
+        var nextBackend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+        string lastSelection = File.ReadAllText(Path.Combine(directory, "last-fallback-mosque.txt"));
+        Require(nextBackend.PickFallbackMosque() is { } next && next != lastSelection,
+            "A fresh backend avoids repeating the last mosque selection after clearing the journal.");
+        Console.WriteLine("PASS: all eight mosques rotate once per round across restart; no repeat between rounds; a rejected rotation stops.");
+    }
+
+    private static void VerifyStaleMosqueVariant(string root)
+    {
+        string directory = NewDirectory(root, "mosque-stale-variant");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        string fallback = Path.Combine(cache, "LockScreen_Z");
+        Directory.CreateDirectory(slot);
+        Directory.CreateDirectory(fallback);
+        string prayer = Path.Combine(directory, "prayer.png");
+        string photo = Path.Combine(directory, "mosque.jpg");
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(prayer)) art.CopyTo(output);
+        using (Stream art = LockScreenBundledAssets.OpenFallbackMosque(null))
+        using (FileStream output = File.Create(photo)) art.CopyTo(output);
+
+        const string displayVariant = "LockScreen___1920_1200_notdimmed.jpg";
+        string oldPrayer = Path.Combine(slot, displayVariant);
+        string z = Path.Combine(fallback, displayVariant);
+        string unrelated = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+        string master = Path.Combine(slot, "LockScreen.jpg");
+        var encoder = new WpfLockScreenCacheImageEncoder();
+        encoder.Encode(prayer, oldPrayer, 1920, 1200);
+        File.Copy(oldPrayer, z);
+        encoder.Encode(photo, unrelated, 640, 480);
+        string prayerVariantHash = Hash(oldPrayer), unrelatedHash = Hash(unrelated);
+        File.Copy(photo, master);
+        File.SetLastWriteTimeUtc(master, DateTime.UtcNow.AddSeconds(2));
+        var permission = new SyntheticCachePermission();
+        var repair = new WindowsLockScreenCacheRepair(directory, cache, permission, new CacheWriteAfterGrant(encoder, permission));
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Picture, 0, 0, null, null,
+            prayer, Hash(prayer), DateTimeOffset.UtcNow, true);
+        var mosque = new LockScreenMosqueImage(photo, Hash(photo), null, Hash(master));
+        repair.RefreshMosqueVariants(snapshot, mosque, () => false, CancellationToken.None);
+        Require(Hash(oldPrayer) == prayerVariantHash, "Changing the source must block the cache write.");
+        repair.RefreshMosqueVariants(snapshot, mosque, () => true, CancellationToken.None);
+        string expected = Path.Combine(directory, "expected.jpg");
+        encoder.Encode(photo, expected, 1920, 1200);
+        Require(permission.Calls == 1 && Hash(oldPrayer) == Hash(expected) && Hash(z) == prayerVariantHash && Hash(unrelated) == unrelatedHash,
+            "Refresh the cache grant and replace the stale prayer derivative; preserve the other variant and Slot Z.");
+        Console.WriteLine("PASS: stale prayer derivative refreshed after access denial; unrelated derivative and Slot Z preserved.");
+    }
+
+    private sealed class CacheWriteAfterGrant(WpfLockScreenCacheImageEncoder encoder, SyntheticCachePermission permission)
+        : ILockScreenCacheImageEncoder
+    {
+        public void Encode(string sourcePath, string destinationPath, int width, int height)
+        {
+            if (destinationPath.EndsWith(".ayojamaah.tmp", StringComparison.Ordinal) && permission.Calls == 0)
+                throw new UnauthorizedAccessException("Windows generated a new cache ACL.");
+            encoder.Encode(sourcePath, destinationPath, width, height);
+        }
+    }
+
+    private static async Task VerifyMosqueCleanupOrderingAsync(string root, (int Slideshow, int Spotlight) mode)
+    {
+        string directory = NewDirectory(root, "mosque-cleanup-order-" + mode);
+        string cache = Path.Combine(directory, "ReadOnly");
+        string prayer = Path.Combine(directory, "prayer.png");
+        string original = Path.Combine(directory, "original.jpg");
+        File.WriteAllText(prayer, "synthetic prayer image");
+        File.WriteAllBytes(original, SyntheticJpeg);
+        var native = new IsolatedLockScreenPlatform { CurrentImagePath = original, ModeFlags = mode };
+        bool locked = true;
+        var history = new LockScreenOwnedHistoryCleanup(directory,
+            () => new WindowsLockScreenHistoryCleanup(cache, Path.Combine(directory, "quarantine"), new SyntheticCachePermission()),
+            token => new LockScreenActiveImages(native.ModeFlags, native.ReadImageStreamHashAsync(token).Result, Hash(native.CurrentImagePath!)));
+        var store = new FileLockScreenRestoreStore(directory);
+        var transaction = new LockScreenImageTransaction(new WindowsLockScreenImageBackend(directory: directory, native: native,
+            readSessionLocked: () => locked, ownedHistory: history), store);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var cachedPaths = new List<string>();
+        string olderSlot = Path.Combine(cache, "LockScreen_G");
+        Directory.CreateDirectory(olderSlot);
+        string olderPrayer = Path.Combine(olderSlot, "LockScreen.jpg");
+        File.Copy(prayer, olderPrayer);
+        File.SetLastWriteTimeUtc(olderPrayer, DateTime.UtcNow.AddHours(-1));
+        string originalSlot = Path.Combine(cache, "LockScreen_F");
+        Directory.CreateDirectory(originalSlot);
+        File.Copy(original, Path.Combine(originalSlot, "LockScreen.jpg"));
+        native.AfterImageWrite = () =>
+        {
+            string source = native.CurrentImagePath!;
+            string folder = Path.Combine(cache, $"LockScreen_Rotation_{cachedPaths.Count}");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "LockScreen.jpg");
+            if (locked && cachedPaths.Count != 0)
+            {
+                using FileStream input = File.OpenRead(source);
+                using FileStream output = File.Create(path);
+                var encoder = new JpegBitmapEncoder { QualityLevel = 92 };
+                encoder.Frames.Add(BitmapFrame.Create(input));
+                encoder.Save(output);
+                native.RenderedImagePath = path;
+            }
+            else
+            {
+                File.Copy(source, path);
+                native.RenderedImagePath = null;
+            }
+            File.SetLastWriteTimeUtc(path, File.GetCreationTimeUtc(source).AddSeconds(5));
+            cachedPaths.Add(path);
+        };
+
+        Require(await transaction.BeginOrExtendAsync(prayer, now, CancellationToken.None, TimeSpan.FromMinutes(1)) ==
+                LockScreenTransactionResult.Applied, "Apply must establish the prayer image.");
+        native.RenderedHashOverride = Hash(prayer);
+        Require(await transaction.RecoverAsync(true, now.AddMinutes(1), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                store.Load() is { PendingMosqueImage: not null, MosqueImage: null } && File.Exists(cachedPaths[0]),
+            "A mosque URI alone must not delete the still-rendered prayer cache.");
+        native.RenderedHashOverride = null;
+        string unrelated = Path.Combine(directory, "unrelated.jpg");
+        using (FileStream input = File.OpenRead(cachedPaths[1]))
+        using (FileStream output = File.Create(unrelated))
+        {
+            BitmapFrame mosque = BitmapFrame.Create(input);
+            int width = mosque.PixelWidth, height = mosque.PixelHeight;
+            var blank = BitmapSource.Create(width, height, 96, 96, System.Windows.Media.PixelFormats.Gray8,
+                null, new byte[width * height], width);
+            var encoder = new JpegBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(blank));
+            encoder.Save(output);
+        }
+        native.RenderedImagePath = unrelated;
+        Require(await transaction.RecoverAsync(true, now.AddMilliseconds(60500), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                store.Load() is { PendingMosqueImage: not null, MosqueImage: null } && File.Exists(cachedPaths[0]),
+            "A different JPEG of the same size must not confirm the mosque or remove the prayer cache.");
+        native.RenderedImagePath = cachedPaths[1];
+        Require(await transaction.RecoverAsync(true, now.AddSeconds(61), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                store.Load() is { MosqueImage: not null } && !File.Exists(cachedPaths[0]) && File.Exists(cachedPaths[1]) &&
+                File.Exists(olderPrayer) && Hash(native.CurrentImagePath!) != Hash(cachedPaths[1]),
+            "A re-encoded mosque must verify; delete the new prayer cache, not the older same-hash cache.");
+        string lateVariant = Path.Combine(Path.GetDirectoryName(cachedPaths[1])!, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(cachedPaths[1], lateVariant);
+        File.SetLastWriteTimeUtc(lateVariant, File.GetLastWriteTimeUtc(cachedPaths[1]).AddSeconds(1));
+        string firstMosque = Hash(native.CurrentImagePath!);
+        Require(await transaction.RecoverAsync(true, now.AddSeconds(91), CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                store.Load() is { MosqueImage: not null, PendingMosqueImage: null } &&
+                !File.Exists(cachedPaths[1]) && !File.Exists(lateVariant) && File.Exists(cachedPaths[2]) &&
+                Hash(native.CurrentImagePath!) != firstMosque,
+            "A re-encoded rotation must be confirmed and clean up the previous mosque and its late derivative.");
+        for (int swap = 2; swap <= 8; swap++)
+        {
+            Require(await transaction.RecoverAsync(true, now.AddSeconds(61 + swap * 30), CancellationToken.None) ==
+                LockScreenTransactionResult.PendingVerification && cachedPaths.Count == swap + 2 &&
+                cachedPaths.Take(cachedPaths.Count - 1).All(path => !File.Exists(path)) && File.Exists(cachedPaths[^1]),
+                "Only the currently verified mosque remains through the full round and its first wrap.");
+        }
+        locked = false;
+        string finalMosque = cachedPaths[^1];
+        if (mode != (0, 0)) native.RenderedHashOverride = Hash(finalMosque);
+        Require(await transaction.RecoverAsync(true, now.AddSeconds(302), CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                store.Load() is null && native.ModeFlags == mode,
+            "Unlock must restore the original mode before removing the mosque cache.");
+        if (mode != (0, 0))
+        {
+            Require(File.Exists(finalMosque), "Dynamic mode flags alone do not prove a different image is rendered.");
+            native.RenderedHashOverride = null;
+            native.CurrentImagePath = original;
+            native.RenderedImagePath = null;
+            Require(await transaction.RecoverAsync(true, now.AddSeconds(332), CancellationToken.None) ==
+                    LockScreenTransactionResult.NoActiveTransaction, "Idle recovery retries cleanup after Windows changes the stream.");
+        }
+        Require(!File.Exists(finalMosque) && Hash(native.CurrentImagePath!) == Hash(original) &&
+                File.Exists(prayer) && File.Exists(olderPrayer),
+            "The last mosque cache must be removed once inactive, preserving source artwork and older history.");
+        Console.WriteLine($"PASS: mode={mode}; JPEG re-encoding verifies across rotations; cleanup removes new prayer and mosque slots and keeps the older duplicate.");
     }
 
     private static async Task VerifyStreamCaptureAndJournalAsync(string root)
@@ -82,8 +311,8 @@ internal static class LockScreenBridgeSmoke
         LockScreenRestoreSnapshot snapshot = await backend.CaptureSnapshotAsync(prayer,
             DateTimeOffset.UtcNow.AddMinutes(5), CancellationToken.None);
 
-        Require(snapshot.Version == 2 && snapshot.PreviousMode == LockScreenBackgroundMode.Spotlight,
-            "A dynamic capture must journal with version 2 and the previous mode.");
+        Require(snapshot.Version == 3 && snapshot.PreviousMode == LockScreenBackgroundMode.Spotlight,
+            "A dynamic capture must journal the original mode and current journal version.");
         Require(native.CaptureStreamCalls == 1 && snapshot.BridgeImageSource == LockScreenBridgeSource.NativeStream,
             "The lock-screen stream must be preferred over the embedded bundle.");
         Require(snapshot.BridgeImagePath is not null &&
@@ -97,7 +326,7 @@ internal static class LockScreenBridgeSmoke
             "Capture must journal only the original bridge and it must differ from the prayer image.");
     }
 
-    private static async Task VerifyUncorroboratedStreamSkipsAsync(string root)
+    private static async Task VerifyUncorroboratedStreamRestoresModeDirectlyAsync(string root)
     {
         foreach (bool isSpotlight in new[] { true, false })
         {
@@ -115,10 +344,12 @@ internal static class LockScreenBridgeSmoke
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var transaction = new LockScreenImageTransaction(backend, store);
             Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
-                    LockScreenTransactionResult.PreviousImageUnverified && native.CaptureStreamCalls == 1 &&
-                    native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 && store.Load() is null &&
-                    File.Exists(managed) && Directory.EnumerateFiles(directory).Count() == 2,
-                "A readable stream without a verified provider or Slideshow source must not change Windows.");
+                     LockScreenTransactionResult.Applied && native.CaptureStreamCalls == 1 &&
+                     store.Load() is { PreviousImageUnavailable: true, BridgeImagePath: null } && File.Exists(managed),
+                "An uncorroborated stream must not be treated as the original, but apply still proceeds.");
+            Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                    native.ModeFlags == (isSpotlight ? (0, 1) : (1, 0)) && native.ImageWriteCalls == 1,
+                "An unlocked dynamic restore must return the original mode without selecting a bridge image.");
         }
     }
 

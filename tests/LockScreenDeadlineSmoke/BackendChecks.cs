@@ -22,9 +22,9 @@ internal static class BackendChecks
         var applied = await transaction.BeginOrExtendAsync(input,Epoch,CancellationToken.None,TimeSpan.FromMinutes(3));
         Check(applied == LockScreenTransactionResult.Applied && native.Sets == 1, "actual Windows backend applies using synthetic files/native seam");
         var restored = await transaction.RecoverAsync(true,Epoch.AddMinutes(3),CancellationToken.None);
-        Check(restored == LockScreenTransactionResult.Restored && native.Spotlight == 1 && native.Sets == 2, "Spotlight recovery performs a guarded invalidation reselection, then restores flags; no pixel assertion");
+        Check(restored == LockScreenTransactionResult.Restored && native.Spotlight == 1 && native.Sets == 1, "unlocked Spotlight recovery restores flags directly; no pixel assertion");
         Check(store.Load() is null && File.Exists(native.Current), "existing journal cleanup respects current API image path");
-        Check(traces.Any(t => t.Contains("snapshot") && t.Contains("previousMode=Spotlight")) && traces.Any(t=>t.Contains("restore-before") && t.Contains("apiUriRole=temporary")) && traces.Any(t=>t.Contains("restore-after") && t.Contains("apiUriRole=bridge-fresh")), "backend diagnoses previous/after flags and bridge image role");
+        Check(traces.Any(t => t.Contains("snapshot") && t.Contains("previousMode=Spotlight")) && traces.Any(t=>t.Contains("restore-before") && t.Contains("apiUriRole=temporary")) && traces.Any(t=>t.Contains("restore-after") && t.Contains("spotlightFlag=1")), "backend diagnoses previous/after flags and image role");
         Check(traces.All(t => !t.Contains(directory) && !t.Contains(input) && !t.Contains("synthetic-private")) && traces.All(t=>t.Contains("visual=unverified")), "backend timeline is path-free and explicitly not pixel verification");
         native = new FakeImageNative { Current = input };
         backend = new WindowsLockScreenImageBackend(directory:directory,native:native,trace:(_,_)=>throw new IOException("private"));

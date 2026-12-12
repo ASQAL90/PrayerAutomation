@@ -27,13 +27,13 @@ internal static class Program
     private static readonly List<Window> Owned = [];
     private static readonly string[] ExpectedCopy =
     [
-        "author : Muhammad Nashiruddin Al-Asqalani \"I develop as hobby\"",
-        "email : madinalani@gmail.com",
-        "linkedin : https://linkedin.com/in/madinalani",
-        "github : github.com/ASQAL90",
-        "co-author : dibantu beberapa mba-mba AI",
-        "terimakasih pada mbak Luna yang membuat kerangka pondasi program dari awal membuat core perhitungan kalender & waktu sholat dengan Rust & C#,",
-        "dan mbak Sol yang membantu menemukan dan memperbaiki Bug, celah- celah keamanan, unit test, serta meningkatkan fitur menjadi lebih baik."
+        "Dibuat oleh Muhammad Nashiruddin Al-Asqalani sebagai proyek hobi.",
+        "Email: madinalani@gmail.com",
+        "LinkedIn: https://linkedin.com/in/madinalani",
+        "GitHub: github.com/ASQAL90",
+        "Terima kasih kepada asisten AI yang membantu pengembangan aplikasi ini.",
+        "Mbak Luna membantu membuat kerangka awal aplikasi dan perhitungan kalender serta waktu sholat dengan Rust dan C#.",
+        "Mbak Sol membantu memperbaiki kesalahan dan celah keamanan, menulis pengujian, serta menyempurnakan fitur."
     ];
     private static Application? Host;
     private static Assembly Product = null!;

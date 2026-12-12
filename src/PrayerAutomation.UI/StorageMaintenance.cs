@@ -14,7 +14,6 @@ namespace PrayerAutomation.UI;
 internal static partial class StorageMaintenance
 {
     private static readonly TimeSpan OldInstallerAge = TimeSpan.FromHours(1);
-    private static readonly TimeSpan LockScreenImageAge = TimeSpan.FromDays(7);
 
     internal static string DataRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -175,41 +174,11 @@ internal static partial class StorageMaintenance
     }
 
     /// <summary>
-    /// Removes stale temporary lock-screen images and quarantine copies. Pending restore
-    /// journals are left untouched so an unfinished recovery is never broken by cleanup.
+    /// Removes app-owned image copies on request, preserving the selected source and recovery files.
     /// </summary>
-    /// <returns>Number of bytes freed; quarantine pruning still runs while recovery is pending.</returns>
-    internal static long ClearLockScreenImages()
-    {
-        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(
-            LockScreenFolder, LockScreenImageAge, DateTime.UtcNow);
-        try
-        {
-            if (HasPendingLockScreenRecovery) return freed;
-            var folder = new DirectoryInfo(LockScreenFolder);
-            if (!folder.Exists) return freed;
-            DateTime cutoff = DateTime.UtcNow - LockScreenImageAge;
-            foreach (FileInfo file in folder.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
-            {
-                if (!file.Name.StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase) &&
-                    !file.Name.StartsWith(LockScreenStatePaths.RestoreImagePrefix, StringComparison.OrdinalIgnoreCase) &&
-                    !file.Name.StartsWith(LockScreenStatePaths.CacheBackupPrefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (file.LastWriteTimeUtc >= cutoff) continue;
-                try
-                {
-                    freed += file.Length;
-                    file.Delete();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-            return freed;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
-        {
-            return freed;
-        }
-    }
+    internal static (long Freed, bool ManagedImagesKept) ClearLockScreenImages()
+        => WindowsLockScreenHistoryCleanup.ClearImageCopies(LockScreenFolder, HasPendingLockScreenRecovery,
+            new WindowsLockScreenNativePlatform().GetCurrentLocalImagePath);
 
     /// <summary>True when a lock-screen restore journal still needs attention.</summary>
     internal static bool HasPendingLockScreenRecovery

@@ -18,6 +18,7 @@ internal interface ILockScreenCacheImageEncoder
 /// <summary>Repairs access to the current user's derived cache after explicit UAC consent.</summary>
 internal interface ILockScreenCachePermission
 {
+    void RefreshAccess() => EnsureAccess();
     /// <summary>Requests the narrowly scoped permission repair.</summary>
     void EnsureAccess();
 }
@@ -30,6 +31,9 @@ internal interface ILockScreenCacheRepair
         CancellationToken cancellationToken);
     /// <summary>Restores only cache generations still owned by this snapshot.</summary>
     void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    void RefreshMosqueVariants(LockScreenRestoreSnapshot snapshot, LockScreenMosqueImage mosque,
+        Func<bool> stillSelected, CancellationToken cancellationToken,
+        Func<string, string, bool>? isOwnedDerivative = null) { }
     /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
 }
@@ -117,6 +121,68 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             }
         }
         Trace("restore-result", $"backups={snapshot.CacheBackups.Count} verification=file-only visual=unverified");
+    }
+
+    public void RefreshMosqueVariants(LockScreenRestoreSnapshot snapshot, LockScreenMosqueImage mosque,
+        Func<bool> stillSelected, CancellationToken cancellationToken,
+        Func<string, string, bool>? isOwnedDerivative = null)
+    {
+        if (mosque.RenderedSha256 is null || !stillSelected() || !Directory.Exists(_cacheRoot) ||
+            ComputeSha256(snapshot.TemporaryImagePath) != snapshot.TemporaryImageSha256) return;
+
+        foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*", SearchOption.TopDirectoryOnly))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsFallbackSlot(directory)) continue;
+            string master = Path.Combine(directory, MainImageName);
+            LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, master);
+            if (!File.Exists(master) || ComputeSha256(master) != mosque.RenderedSha256) continue;
+            DateTime masterWrite = File.GetLastWriteTimeUtc(master);
+            if (masterWrite <= File.GetCreationTimeUtc(mosque.Path)) continue;
+
+            foreach (string target in LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory))
+            {
+                (int width, int height) = CacheDimensions(target);
+                if (width == 0 || (long)width * height > 16_000_000 || File.GetLastWriteTimeUtc(target) >= masterWrite) continue;
+                WithAccess(() =>
+                {
+                    RefreshVariant(target, master, masterWrite, width, height);
+                    return true;
+                }, refreshOnly: true);
+            }
+        }
+
+        void RefreshVariant(string target, string master, DateTime masterWrite, int width, int height)
+        {
+            string existing = ComputeSha256(target);
+            LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
+                string.Equals(item.TargetPath, target, StringComparison.OrdinalIgnoreCase));
+            string proof = Path.Combine(_managedDirectory, Guid.NewGuid().ToString("N") + ".ayojamaah-variant.tmp");
+            string staged = Path.Combine(Path.GetDirectoryName(target)!, "." + Guid.NewGuid().ToString("N") + ".ayojamaah.tmp");
+            try
+            {
+                if (existing != snapshot.TemporaryImageSha256 && isOwnedDerivative?.Invoke(target, existing) != true &&
+                    (backup is null || !MatchesGeneration(existing, backup.AppliedSha256, backup.PendingSha256)))
+                {
+                    _encoder.Encode(snapshot.TemporaryImagePath, proof, width, height);
+                    if (existing != ComputeSha256(proof) && !WindowsLockScreenImageBackend.MatchesReencodedImage(proof, target, cancellationToken)) return;
+                }
+
+                _encoder.Encode(mosque.Path, staged, width, height);
+                LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, target);
+                if (!stillSelected() || ComputeSha256(master) != mosque.RenderedSha256 || File.GetLastWriteTimeUtc(master) != masterWrite ||
+                    File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
+
+                ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
+                    ComputeSha256(staged), existing, cancellationToken);
+                Trace("mosque-variant-refreshed", $"slot={Path.GetFileName(Path.GetDirectoryName(target))} visual=unverified");
+            }
+            finally
+            {
+                TryDelete(proof);
+                TryDelete(staged);
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -483,12 +549,16 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
 
     /// <summary>Atomically replaces a target, reconciles the actual replaced generation, and verifies the result.</summary>
     private static void ReplaceVerified(string staged, string target, LockScreenCacheBackup backup,
+        string expectedHash, string expectedReplacedHash, CancellationToken cancellationToken) =>
+        ReplaceVerified(staged, target, (FileAttributes)backup.OriginalAttributes, backup.OwnerToken,
+            expectedHash, expectedReplacedHash, cancellationToken);
+
+    private static void ReplaceVerified(string staged, string target, FileAttributes originalAttributes, string ownerToken,
         string expectedHash, string expectedReplacedHash, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        FileAttributes originalAttributes = (FileAttributes)backup.OriginalAttributes;
         FileAttributes before = File.GetAttributes(target);
-        string owner = backup.OwnerToken.Length == 0 ? "unowned" : backup.OwnerToken;
+        string owner = ownerToken.Length == 0 ? "unowned" : ownerToken;
         string replaced = Path.Combine(Path.GetDirectoryName(target)!,
             "." + Path.GetFileName(target) + "." + owner + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-replaced.tmp");
         bool committed = false;
@@ -541,13 +611,14 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     }
 
     /// <summary>Retries an operation only after the explicit permission helper succeeds.</summary>
-    private T WithAccess<T>(Func<T> action)
+    private T WithAccess<T>(Func<T> action, bool refreshOnly = false)
     {
         try { return action(); }
         catch (Exception ex) when (LockScreenCacheAccess.IsAccessDenied(ex))
         {
             Trace("permission-request", "scope=current-user-cache");
-            _permission.EnsureAccess();
+            if (refreshOnly) _permission.RefreshAccess();
+            else _permission.EnsureAccess();
             return action();
         }
     }

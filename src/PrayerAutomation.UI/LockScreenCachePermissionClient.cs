@@ -94,13 +94,13 @@ internal static class LockScreenCachePermissionClient
     }
 
     /// <summary>Reuses the running server or approves it once, then requests a bounded ACL grant.</summary>
-    internal static void GrantAccess()
+    internal static void GrantAccess(bool allowElevation = true)
     {
         lock (Sync)
         {
             try
             {
-                using NamedPipeClientStream client = ConnectServer(allowElevation: !_hasGranted);
+                using NamedPipeClientStream client = ConnectServer(allowElevation: allowElevation && !_hasGranted);
                 using var writer = new StreamWriter(client, new UTF8Encoding(false), bufferSize: 128, leaveOpen: true)
                 {
                     AutoFlush = true
