@@ -25,6 +25,12 @@ LICENSE GeoTimeZone 7.0.0 masih memuat kredit Geohash-net (Sharon Lourduraj) dan
 - Kredit tampil di bagian atas tiap tab: **Rumaysho.Com — Muhammad Abduh Tuasikal**. Setiap entri menautkan halaman asal, dan teks Arab, transliterasi Latin, arti, serta URL tidak diubah. Hak atas konten tetap milik sumber; aplikasi menampilkan kutipan dengan kredit.
 - Snapshot ekstraksi tercatat pada `generated_at` di berkas data (25 November 2026 UTC).
 
+## Foto masjid lock screen — Wikimedia Commons
+
+- Delapan foto masjid ditanam di `AyoJamaah.dll` sebagai gambar cadangan bridge. Empat berlisensi CC0 atau public domain, dua CC BY 2.0, dan dua CC BY 4.0.
+- Lokasi, fotografer, halaman sumber, lisensi, ukuran asli, dan perubahan per foto tercantum di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md).
+- Foto diperkecil ke maksimal 2400 piksel, disimpan ulang sebagai JPEG kualitas 80, dan metadata EXIF dihapus. Tidak ada pemotongan atau perubahan warna; foto Al-Aqsa tetap hitam-putih seperti aslinya.
+
 ## Algoritma internal
 
 - Perhitungan jadwal sholat (`prayer-core`) memakai algoritma standar yang umum dipakai (posisi matahari/kalender hijriah); implementasinya ditulis sendiri di Rust.

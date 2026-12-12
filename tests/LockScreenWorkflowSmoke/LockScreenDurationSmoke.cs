@@ -49,39 +49,35 @@ internal static class LockScreenDurationSmoke
     /// <param name="start">Trigger time for the fixture transaction.</param>
     private static async Task VerifySchedulerUsesSavedDurationAsync(DateTimeOffset start)
     {
-        var constructor = typeof(LockScreenImageScheduler).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)
-            .Single();
-        Require(constructor.GetParameters().Length == 7 &&
-                constructor.GetParameters()[6].ParameterType == typeof(Func<int>),
-            "The production scheduler must consume the saved image-hold duration instead of its sixty-minute default.");
         var backend = new FakeLockScreenBackend(LockScreenBackgroundMode.Spotlight);
         var store = new MemoryLockScreenRestoreStore();
         var transaction = new LockScreenImageTransaction(backend, store);
         int savedMinutes = 7;
         Func<bool> enabled = () => true;
         Func<DateTime, IReadOnlyList<LockScreenPrayerTrigger>> schedule = _ =>
-            [new("Asr", start.TimeOfDay), new("Maghrib", start.AddMinutes(6).TimeOfDay)];
+            [new("Asr", start.TimeOfDay), new("Maghrib", start.AddMinutes(8).TimeOfDay)];
         Func<TimeZoneInfo> timezone = () => TimeZoneInfo.CreateCustomTimeZone("Synthetic-UTC+7", TimeSpan.FromHours(7), "Synthetic", "Synthetic");
-        Func<int> duration = () => savedMinutes;
-        using var scheduler = (LockScreenImageScheduler)constructor.Invoke([enabled, schedule, timezone, "prayer.png", transaction, null, duration]);
+        using var scheduler = new LockScreenImageScheduler(enabled, schedule, timezone, "prayer.png", transaction,
+            durationMinutes: () => savedMinutes);
+        DateTimeOffset deadline = start.AddMinutes(9);
         var statuses = new List<string>();
         scheduler.StatusChanged += statuses.Add;
         Require((await scheduler.ProcessTickAsync(start)).Single() == LockScreenTransactionResult.Applied &&
-                store.Load()?.RestoreAtUtc == start.AddMinutes(7),
-            "The real prayer-event path must journal exactly the saved seven-minute duration.");
+                store.Load()?.RestoreAtUtc == deadline,
+            "The real prayer-event path must journal the seven-minute setting plus the two-minute lead.");
         savedMinutes = 1;
         await scheduler.ProcessTickAsync(start.AddSeconds(3));
         await scheduler.ProcessTickAsync(start.AddSeconds(30));
         await scheduler.ProcessTickAsync(start.AddSeconds(60));
-        Require(backend.RestoreCalls == 0 && store.Load()?.RestoreAtUtc == start.AddMinutes(7),
+        Require(backend.RestoreCalls == 0 && store.Load()?.RestoreAtUtc == deadline,
             "Changing a setting or an early recovery tick must not shorten a currently active image deadline.");
         Require((await scheduler.ProcessTickAsync(start.AddMinutes(6))).Single() == LockScreenTransactionResult.Extended &&
-                store.Load()?.RestoreAtUtc == start.AddMinutes(7) && backend.ApplyCalls == 1,
+                store.Load()?.RestoreAtUtc == deadline && backend.ApplyCalls == 1,
             "An overlapping prayer uses the new one-minute setting without shortening the existing deadline or rewriting the image.");
-        string expectedTime = start.AddMinutes(7).ToLocalTime().ToString("HH:mm");
+        string expectedTime = deadline.ToLocalTime().ToString("HH:mm");
         Require(statuses.Last().Contains(expectedTime, StringComparison.Ordinal),
             "The displayed recovery time must use the persistent deadline, not a fixed sixty-minute estimate.");
-        await scheduler.ProcessTickAsync(start.AddMinutes(7));
+        await scheduler.ProcessTickAsync(deadline);
         Require(store.Load() is null && backend.RestoreCalls == 1 && backend.CurrentMode == LockScreenBackgroundMode.Spotlight,
             "The scheduler must restore mode-only Spotlight at the selected persisted deadline.");
         Console.WriteLine("LOCKSCREEN_SCHEDULER_DURATION PASS: checks=5; saved_minutes=7; early_ticks=3,30,60; overlap_minutes=1; native_calls=0.");

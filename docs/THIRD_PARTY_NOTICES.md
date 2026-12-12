@@ -1,6 +1,6 @@
-# Third-party notices — Ayo Jama'ah! 2.9.0
+# Third-party notices — Ayo Jama'ah! 2.9.6
 
-Inventaris komponen pihak ketiga yang dipakai source dan build lokal 2.9.0. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
+Inventaris komponen pihak ketiga yang dipakai source dan build lokal 2.9.6. **Ini bukan LICENSE utama aplikasi.** Source aplikasi dilisensikan MIT (lihat [`../LICENSE`](../LICENSE), Copyright (c) 2026 Muhammad Nashiruddin Al-Asqalani). Setiap komponen di bawah tunduk pada lisensi/terms pemiliknya; lisensi MIT source aplikasi tidak menggantikan terms binary atau data pihak ketiga.
 
 Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lisensinya dan tidak dicantumkan lagi di repository.
 
@@ -15,6 +15,7 @@ Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lise
 | Sampel Copernicus DEM GLO-90 lewat Open-Meteo | GLO-90, snapshot 22 November 2026 | Kolom `sampled_elevation`, `elevation_source`, dan `elevation_quality` | CC BY 4.0; atribusi Copernicus/Open-Meteo wajib |
 | Natural Earth 1:10m Admin 0 Countries | snapshot 20 November 2026 | Poligon batas Indonesia (`indonesia.boundary.bin`) | Public domain |
 | Konten dzikir dan doa Rumaysho.Com | snapshot 25 November 2026 UTC | Teks Arab, transliterasi Latin, dan arti pada `Data/dzikir-doa.json` | Kredit **Rumaysho.Com — Muhammad Abduh Tuasikal**; setiap entri menautkan halaman asal; ketentuan konten mengikuti pemilik sumber |
+| Foto masjid lock screen | delapan foto, snapshot 11 Desember 2026 | Gambar cadangan bridge di `src/PrayerAutomation.UI/Assets/Mosques/`, ditanam di `AyoJamaah.dll` | 4 CC0/public domain, 2 CC BY 2.0, 2 CC BY 4.0; kredit per foto di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md) |
 | Runtime .NET 10 (self-contained, WPF) | 10.0.9 | `AyoJamaah.exe`, `PresentationFramework*.dll`, `System.Windows.*.dll` | MIT; terms runtime Microsoft berlaku saat redistribusi |
 | Proyeksi Microsoft.Windows.SDK.NET.Ref | 10.0.26100.57 | `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll` | Windows SDK terms |
 | `prayer_core.dll` | 0.1.0 | Internal; perhitungan jadwal/kalender | Source asli aplikasi |
@@ -48,6 +49,10 @@ Hierarki administrasi Indonesia berasal dari [cahyadsn/wilayah](https://github.c
 ### Copernicus DEM GLO-90 lewat Open-Meteo
 
 Sampel ketinggian diambil saat penyusunan data melalui [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api) dari Copernicus DEM GLO-90. Median jendela `3×3` dipakai untuk menekan puncak DSM dari atap atau kanopi. Sumber dan kualitas ketinggian ditulis pada kolom `elevation_source` dan `elevation_quality`; baris tanpa sampel memakai `dem` GeoNames sebagai fallback. Aplikasi tidak memanggil API ini saat berjalan dan tetap bekerja offline. Atribusi: Copernicus DEM GLO-90 via Open-Meteo; data disediakan "as is" tanpa jaminan akurasi atau kelengkapan.
+
+### Foto masjid lock screen (2.9.5–2.9.6)
+
+Delapan foto masjid ditanam di `AyoJamaah.dll`. Pada 2.9.5 foto itu dipakai sebagai gambar cadangan ketika stream lock screen Windows tidak dapat dibaca; sejak 2.9.6 fallback tersebut dihapus dan foto tidak lagi dipakai sebagai bridge, tetapi tetap tertanam beserta kreditnya. Empat foto CC0/public domain, dua CC BY 2.0, dan dua CC BY 4.0. Lokasi, fotografer, tautan halaman sumber, lisensi, ukuran, serta perubahan (diperkecil ke maksimal 2400 piksel, JPEG kualitas 80, metadata dihapus) tercantum lengkap di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md). Berkas gambar tidak disalin sebagai berkas lepas ke folder aplikasi.
 
 ### Tile peta OpenStreetMap (opsional, 2.7.0)
 

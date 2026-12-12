@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -132,18 +133,18 @@ public partial class App : Application
             date => PrayerScheduleService.ReminderEntries(PrayerScheduleService.ForDate(date, Settings))
                 .Select(entry => new LockScreenPrayerTrigger(entry.Key, entry.Time)).ToArray(),
             () => PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId),
-            Path.Combine(AppContext.BaseDirectory, "sedang_sholat.png"),
-            new LockScreenImageTransaction(
+            imagePath: null,
+            transaction: new LockScreenImageTransaction(
                 new WindowsLockScreenImageBackend(AppLogger.Write, trace: AppLogger.WriteInfo,
                     cacheRepair: lockScreenCacheRepair,
                     cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
                     persistSnapshot: lockScreenStore.Save),
                 lockScreenStore,
                 () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
-            AppLogger.Write,
-            () => Settings.LockScreenDurationMinutes,
-            new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),
-            AppLogger.WriteInfo,
+            log: AppLogger.Write,
+            durationMinutes: () => Settings.LockScreenDurationMinutes,
+            executionRequest: new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),
+            trace: AppLogger.WriteInfo,
             imagePathProvider: LockScreenImageRenderer.RenderPrayerImage);
         _lockScreenScheduler.StatusChanged += message => _mainWindow?.SetLockScreenStatus(message);
         // Session events are only interesting while a temporary image is active;
@@ -151,6 +152,8 @@ public partial class App : Application
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         await PrepareLockScreenPermissionAsync();
+        _ = Task.Run(() => WindowsLockScreenHistoryCleanup.PruneQuarantine(
+            LockScreenStatePaths.DefaultDirectory, TimeSpan.FromDays(7), DateTime.UtcNow));
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);
@@ -623,7 +626,8 @@ public partial class App : Application
     /// <summary>Logs session lock/unlock only while a temporary lock-screen image is active.</summary>
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (_isShuttingDown || _lockScreenScheduler?.HasActiveImage != true) return;
+        if (_isShuttingDown) return;
+        if (_lockScreenScheduler?.HasActiveImage != true) return;
         string context = e.Reason switch
         {
             SessionSwitchReason.SessionLock => "lock-screen.session.lock",
@@ -649,6 +653,53 @@ public partial class App : Application
             _mainWindow?.SetLockScreenStatus(
                 "Pemulihan lock screen belum berhasil; aplikasi tetap berjalan untuk percobaan berikutnya.");
             return null;
+        }
+    }
+
+    /// <summary>Enumerates lock-screen history slots for selective cleanup.</summary>
+    internal async Task<IReadOnlyList<LockScreenHistorySlot>> GetLockScreenHistorySlotsAsync()
+    {
+        if (_lockScreenScheduler is { HasPendingRecovery: true })
+            throw new InvalidOperationException("Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
+        var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+        return await Task.Run(() => cleanup.EnumerateSlots(CancellationToken.None));
+    }
+
+    /// <summary>Deletes only explicitly selected lock-screen history slots.</summary>
+    internal async Task<LockScreenHistoryCleanupOutcome> DeleteLockScreenHistorySlotsAsync(
+        IReadOnlyList<LockScreenHistorySlot> slots)
+    {
+        if (_lockScreenScheduler is { HasPendingRecovery: true })
+            return new LockScreenHistoryCleanupOutcome(false,
+                "Selesaikan pemulihan lock screen dulu, lalu coba lagi.");
+        if (slots.Count == 0)
+            return new LockScreenHistoryCleanupOutcome(false, "Tidak ada slot yang dipilih.");
+        try
+        {
+            var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+            var native = new WindowsLockScreenNativePlatform();
+            string? ReadActivePictureHash()
+            {
+                if (_lockScreenScheduler is { HasPendingRecovery: true } || native.ReadModeFlags() != (0, 0))
+                    return null;
+                using FileStream source = File.OpenRead(native.GetCurrentLocalImagePath());
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
+            }
+            LockScreenHistoryCleanupResult result = await Task.Run(
+                () => cleanup.DeleteSlots(slots, ReadActivePictureHash, CancellationToken.None));
+            string message = result.RemovedSlots + " slot dibersihkan; " +
+                result.KeptSlots + " slot lain dipertahankan.";
+            if (result.SkippedSlots > 0)
+                message += " " + result.SkippedSlots + " slot dilewati karena aktif, berubah, atau belum dapat diverifikasi.";
+            return new LockScreenHistoryCleanupOutcome(true, message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLogger.Write("lock-screen.history-cleanup", ex);
+            return new LockScreenHistoryCleanupOutcome(false,
+                ex is UnauthorizedAccessException
+                    ? "Izin sistem ditolak. Setujui permintaan administrator lalu coba lagi."
+                    : "Riwayat belum bisa dibersihkan. Coba lagi nanti.");
         }
     }
 

@@ -1,5 +1,39 @@
 # Riwayat perubahan
 
+## v2.9.6
+
+Selisih neto dari rilis publik terakhir, v2.9.0. Build 2.9.1–2.9.5 adalah versi uji lokal yang tidak pernah dirilis, jadi tidak dicantumkan sebagai versi terpisah.
+
+### Lock screen
+
+- Riwayat lock screen tidak lagi terisi gambar sholat. Slot gambar sholat tidak disimpan sebagai gambar asli, dan slot milik aplikasi dibersihkan setelah pemulihan berhasil. Untuk Spotlight/Slideshow pembersihan ditunda sampai unlock berikutnya agar layar yang sedang terkunci tidak kosong.
+- Sebelum gambar sholat dipasang pada mode Spotlight/Slideshow, gambar yang sedang tampil disalin lebih dulu lewat `LockScreen.GetImageStream()`. Saat durasi selesai, gambar itu dipasang kembali sebelum mode asal dipulihkan, sehingga layar tidak sempat menampilkan gambar yang salah. Jurnal v2 menyimpan path, hash, dan sumber gambar; jurnal v1 lama tetap dipulihkan dengan mode saja.
+- Apply kini fail-closed: transaksi hanya mengganti gambar bila gambar sebelumnya bisa dibuktikan. Spotlight memerlukan SHA-256 stream yang sama dengan berkas di folder `Assets` provider yang dirujuk registry `...\CurrentVersion\LockScreen\Creative` (`LandscapeAssetPath`/`PortraitAssetPath`), tanpa reparse point. Slideshow dan Picture memerlukan kecocokan dengan berkas lokal yang dilaporkan Windows dan bukan berkas terkelola. Bila verifikasi gagal, tidak ada setter, jurnal, atau perubahan mode; status menjelaskan bahwa jadwal dan pengingat tetap berjalan.
+- Fallback ke delapan foto masjid bawaan dihapus. Aplikasi membiarkan gambar pengguna daripada memasang gambar yang tidak bisa dipulihkan. Foto masjid tetap tertanam di `AyoJamaah.dll` beserta kreditnya, tetapi tidak lagi dipakai sebagai bridge.
+- Gambar Picture yang hilang tidak lagi diganti dengan mode Spotlight; transaksi dilewati karena gambar sebelumnya tidak dapat diverifikasi.
+- Pemulihan memakai setter alternatif bila Windows menolak penggantian, dan jurnal ditutup hanya setelah verifikasi berhasil.
+- Perbaikan cache turunan memulihkan gambar utama slot lebih dulu, lalu varian resolusinya. Varian hanya dihapus bila hash-nya terbukti milik transaksi dan master sudah dipulihkan; gambar pengguna tidak pernah dihapus. Perbaikan mode dinamis dibatasi ke target transaksi dan melewati slot Z.
+
+### Dialog riwayat
+
+- **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen** menampilkan thumbnail dalam grid 8 kolom. Klik di mana saja pada kartu untuk memilih; tombol hapus menampilkan jumlah pilihan; sel kosong tidak ikut terhapus.
+- Slot yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg`) dikenali dan bisa dihapus. Satu slot diperlakukan sebagai kumpulan berkas: master, varian bernomor, dan `_notdimmed`.
+- Penghapusan manual hanya berjalan untuk slot terpilih yang tidak aktif, berada di mode Picture, dan identitasnya (hash + timestamp tiap berkas) tidak berubah antara inspeksi, karantina, dan hapus. Di Spotlight/Slideshow slot dilaporkan dilewati, bukan dihapus.
+- `LockScreen_Z` selalu dilindungi dan tidak pernah dihapus; dialog tetap menampilkannya dengan label “Slot Z (cadangan Windows)”.
+- Slot dicadangkan ke folder `HistoryQuarantine-*` sebelum dihapus. Folder itu dipangkas otomatis setelah 7 hari, memakai handle terpin, tidak rekursif; junction dihapus sebagai link tanpa menyentuh target.
+- Helper izin memberi akses ke semua berkas yang didukung di slot, termasuk varian bernomor. Sebelumnya master yang sudah hilang membuat varian bernomor gagal dihapus karena akses ditolak.
+
+### Aset dan tampilan
+
+- Gambar sholat dan logo dibaca dari resource di dalam `AyoJamaah.dll`; folder portable tidak lagi memuat berkas PNG/JPG lepas.
+- Panel riwayat memakai latar lebih tegas pada tema gelap, dan judul kartu pengaturan Windows Classic memakai header bergaya shell klasik.
+
+### Catatan
+
+- Antrean hash `history-cleanup-hashes.json` dari build uji tidak diproses lagi saat startup atau unlock; slot cache tidak dihapus otomatis. Berkas antrean lama dibiarkan utuh.
+- Status verifikasi tetap `verification=file-only visual=unverified`. Hash yang cocok dan berkas yang terhapus tidak membuktikan piksel LockApp sudah berubah.
+- Spotlight hanya dapat diuji pada Windows yang benar-benar menampilkan foto native dan mengganti foto otomatis. Uji visual **Pulihkan** Picture, recovery setelah restart, Slideshow, dan pemasangan ulang di tengah siklus belum dilakukan.
+
 ## v2.9.0
 - Data lokasi bawaan menyimpan zona waktu setiap kota. Memilih kota mengisi zona waktu tanpa paket tambahan; paket akurasi opsional menambah batas wilayah dan zona untuk koordinat arbitrer.
 - Pencarian lewat peta, koordinat manual, GPS, dan jaringan memakai zona dari batas wilayah, lalu zona penyedia atau kota terdekat. Zona lokasi sebelumnya tidak diwarisi.

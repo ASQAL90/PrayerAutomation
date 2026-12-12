@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using PrayerAutomation.UI;
 using static Program;
 
@@ -23,7 +24,7 @@ internal static class BackendChecks
         var restored = await transaction.RecoverAsync(true,Epoch.AddMinutes(3),CancellationToken.None);
         Check(restored == LockScreenTransactionResult.Restored && native.Spotlight == 1 && native.Sets == 2, "Spotlight recovery performs a guarded invalidation reselection, then restores flags; no pixel assertion");
         Check(store.Load() is null && File.Exists(native.Current), "existing journal cleanup respects current API image path");
-        Check(traces.Any(t => t.Contains("snapshot") && t.Contains("previousMode=Spotlight")) && traces.Any(t=>t.Contains("restore-after") && t.Contains("apiUriRole=temporary")), "backend diagnoses previous/after flags and retained temporary URI role");
+        Check(traces.Any(t => t.Contains("snapshot") && t.Contains("previousMode=Spotlight")) && traces.Any(t=>t.Contains("restore-before") && t.Contains("apiUriRole=temporary")) && traces.Any(t=>t.Contains("restore-after") && t.Contains("apiUriRole=bridge-fresh")), "backend diagnoses previous/after flags and bridge image role");
         Check(traces.All(t => !t.Contains(directory) && !t.Contains(input) && !t.Contains("synthetic-private")) && traces.All(t=>t.Contains("visual=unverified")), "backend timeline is path-free and explicitly not pixel verification");
         native = new FakeImageNative { Current = input };
         backend = new WindowsLockScreenImageBackend(directory:directory,native:native,trace:(_,_)=>throw new IOException("private"));
@@ -50,6 +51,8 @@ internal static class BackendChecks
 /// <summary>Fake <see cref="ILockScreenNativePlatform"/> recording image writes and mode flags, with injectable read failure.</summary>
 internal sealed class FakeImageNative : ILockScreenNativePlatform
 {
+    public bool MatchesSpotlightCreative(string sha256) => true;
+
     /// <summary>Current image path and mode flags reported by the fake, plus counters and a one-shot read failure switch.</summary>
     internal string Current=""; internal int Slideshow=0,Spotlight=1,Sets,Reads;internal bool ThrowOneRead;
     /// <summary>Reports the platform as supported.</summary>
@@ -62,6 +65,20 @@ internal sealed class FakeImageNative : ILockScreenNativePlatform
     /// <summary>Returns the fake current image path.</summary>
     /// <returns>The current image path.</returns>
     public string GetCurrentLocalImagePath()=>Current;
+    /// <summary>Number of synthetic stream captures attempted.</summary>
+    internal int CaptureStreamCalls;
+    /// <summary>Writes synthetic JPEG bytes and returns their SHA-256, modeling the WinRT stream read.</summary>
+    /// <param name="destination">Destination file that must not exist.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Uppercase SHA-256 of the written bytes.</returns>
+    public async Task<string> CaptureImageStreamAsync(string destination,CancellationToken cancellationToken)
+    {
+        CaptureStreamCalls++;
+        cancellationToken.ThrowIfCancellationRequested();
+        byte[] bytes=[0xFF,0xD8,0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46];
+        await File.WriteAllBytesAsync(destination,bytes,cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(SHA256.HashData(bytes));
+    }
     /// <summary>Records an image write when the ownership guard allows it.</summary>
     /// <param name="image">Image path to apply.</param>
     /// <param name="canWrite">Ownership guard; when it returns false the write is refused.</param>

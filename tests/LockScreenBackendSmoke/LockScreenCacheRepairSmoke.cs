@@ -23,6 +23,8 @@ internal static class LockScreenCacheRepairSmoke
 
         // Model Windows recreating the stale original while the app was asleep.
         File.WriteAllText(main, "original-main");
+        // This fixture checks exact byte recovery, not the separate stale-variant deletion path.
+        File.SetLastWriteTimeUtc(variant, DateTime.UtcNow.AddMinutes(5));
         LockScreenRestoreSnapshot beforeResume = store.Load()!;
         var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = snapshot.TemporaryImagePath };
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
@@ -41,6 +43,20 @@ internal static class LockScreenCacheRepairSmoke
             "Successful recovery must close the journal and remove only managed backups.");
         Require(encoder.EncodeCalls >= 3, "The resume fixture must exercise a real re-encode/reconcile path.");
         Console.WriteLine("PASS: derived-cache apply, persistent backup, resume refresh, and exact restore.");
+    }
+
+    internal static void VerifyDynamicCacheDoesNotClaimSlots(string root)
+    {
+        var fixture = CreateFixture(Path.Combine(root, "cache-dynamic-unowned"));
+        LockScreenRestoreSnapshot snapshot = fixture.Snapshot with
+        {
+            PreviousMode = LockScreenBackgroundMode.Spotlight, PreviousSpotlightEnabled = 1,
+            PreviousImagePath = null, PreviousImageSha256 = null
+        };
+        fixture.Repair.Apply(snapshot, fixture.Store.Save, CancellationToken.None);
+        Require(snapshot.CacheBackups.Count == 0 && fixture.Encoder.EncodeCalls == 0 &&
+                File.ReadAllText(Path.Combine(fixture.CacheRoot, "LockScreen_A", "LockScreen.jpg")) == "original-main",
+            "A dynamic transaction without owned cache targets must leave Windows history alone.");
     }
 
     internal static void VerifyExternalCacheChangePreserved(string root)
@@ -66,7 +82,9 @@ internal static class LockScreenCacheRepairSmoke
             WindowsLockScreenCacheRepair repair, SyntheticCacheEncoder encoder) = CreateFixture(directory);
         encoder.FailOnCall = 2;
         store.Delete(); // This case starts a new transaction, not recovery of the fixture journal.
-        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1) };
+        string original = Path.Combine(directory, "personal-original.jpg");
+        File.WriteAllText(original, "personal-picture");
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = original };
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
             cacheRepair: repair, cacheRepairEnabled: () => true, persistSnapshot: store.Save);
         var transaction = new LockScreenImageTransaction(backend, store);
@@ -79,7 +97,7 @@ internal static class LockScreenCacheRepairSmoke
         catch (IOException) { failed = true; }
         string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
         string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
-        Require(failed && store.Load() is null && native.ModeFlags == (0, 1) &&
+        Require(failed && store.Load() is null && native.ModeFlags == (0, 0) &&
                 File.ReadAllText(main) == "original-main" && File.ReadAllText(variant) == "original-variant",
             "A failure on the second cache target must roll back the first target and close the transaction.");
         Console.WriteLine("PASS: partial derived-cache apply is rolled back after an injected second-file failure.");
@@ -242,6 +260,267 @@ internal static class LockScreenCacheRepairSmoke
         Console.WriteLine("PASS: identical image content does not share artifact ownership across transactions.");
     }
 
+    internal static async Task VerifyPictureRestoreMasterGenerationAsync(string root)
+    {
+        foreach (bool missingMaster in new[] { false, true })
+        {
+            string directory = Path.Combine(root, "cache-picture-master-generation-" + missingMaster);
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            DateTime old = DateTime.UtcNow.AddDays(-10);
+            File.SetLastWriteTimeUtc(main, old);
+            File.SetLastWriteTimeUtc(variant, old);
+            string previous = Path.Combine(directory, LockScreenStatePaths.RestoreImagePrefix + "selected.jpg");
+            File.WriteAllText(previous, "selected-personal-picture");
+            string previousHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(previous)));
+            snapshot = snapshot with
+            {
+                PreviousMode = LockScreenBackgroundMode.Picture,
+                PreviousSlideshowEnabled = 0, PreviousSpotlightEnabled = 0,
+                PreviousImagePath = previous, PreviousImageSha256 = previousHash,
+                RestoreRequested = true
+            };
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            DateTime appliedVariantTime = File.GetLastWriteTimeUtc(variant);
+            Require(snapshot.CacheBackups.All(item => File.GetLastWriteTimeUtc(item.BackupPath) < appliedVariantTime),
+                "The actual writer must preserve old backup timestamps beside the newer applied variant.");
+            if (missingMaster) File.Delete(main);
+            repair.Restore(snapshot, CancellationToken.None);
+            bool exists = File.Exists(variant);
+            Require(!exists && File.ReadAllText(main) == "original-main" &&
+                    File.GetLastWriteTimeUtc(main) > appliedVariantTime,
+                $"Picture restore must publish the original master as a fresh generation before dropping its owned variant; missingMaster={missingMaster}, variantExists={exists}, masterUtc={File.GetLastWriteTimeUtc(main):O}, variantUtc={appliedVariantTime:O}.");
+            Require(File.ReadAllText(snapshot.CacheBackups.Single(item => item.TargetPath == variant).BackupPath) == "original-variant" &&
+                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(previous))) == previousHash,
+                "Regenerating a derived variant must retain its backup and must not modify the personal source.");
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(!File.Exists(variant), "Retry must not resurrect a stale variant removed after this Picture master's fresh restore.");
+            repair.Cleanup(snapshot);
+        }
+        {
+            string directory = Path.Combine(root, "cache-picture-generation-transaction");
+            (string cacheRoot, string source, _, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            File.SetLastWriteTimeUtc(main, DateTime.UtcNow.AddDays(-10));
+            string previous = Path.Combine(directory, "selected-personal.jpg");
+            File.WriteAllText(previous, "selected-personal-picture");
+            store.Delete();
+            var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = previous };
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+                cacheRepair: repair, cacheRepairEnabled: () => true, persistSnapshot: store.Save);
+            var transaction = new LockScreenImageTransaction(backend, store);
+            Require(await transaction.BeginOrExtendAsync(source, DateTimeOffset.UtcNow, CancellationToken.None) ==
+                    LockScreenTransactionResult.Applied, "The integration case must use the real apply transaction.");
+            Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                    store.Load() is null && !File.Exists(variant) && File.ReadAllText(main) == "original-main" &&
+                    File.ReadAllText(previous) == "selected-personal-picture",
+                "Real Picture transaction must request fresh cache recovery, preserve personal source, and close its journal.");
+        }
+        Console.WriteLine("PASS: real Picture restore publishes a fresh original-master generation, removes only its owned variant and does not resurrect it on retry.");
+    }
+
+    internal static void VerifyPictureRestoreGenerationGuards(string root)
+    {
+        foreach (string scenario in new[] { "rollback", "not-requested", "equal-time", "external-master", "external-variant" })
+        {
+            string directory = Path.Combine(root, "cache-picture-generation-guard-" + scenario);
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            DateTime old = DateTime.UtcNow.AddDays(-10);
+            File.SetLastWriteTimeUtc(main, old);
+            File.SetLastWriteTimeUtc(variant, old);
+            string previous = Path.Combine(directory, LockScreenStatePaths.RestoreImagePrefix + "selected.jpg");
+            File.WriteAllText(previous, "selected-personal-picture");
+            snapshot = snapshot with { PreviousMode = LockScreenBackgroundMode.Picture,
+                PreviousSlideshowEnabled = 0, PreviousSpotlightEnabled = 0,
+                PreviousImagePath = previous, PreviousImageSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(previous))),
+                IsApplied = scenario != "rollback", RestoreRequested = scenario != "not-requested" };
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            if (scenario == "equal-time")
+            {
+                File.WriteAllText(main, "original-main");
+                File.SetLastWriteTimeUtc(main, old);
+                File.SetLastWriteTimeUtc(variant, old);
+            }
+            if (scenario == "external-master") { File.WriteAllText(main, "external-master"); File.SetLastWriteTimeUtc(main, old); }
+            if (scenario == "external-variant") File.WriteAllText(variant, "external-variant");
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(main) == (scenario == "external-master" ? "external-master" : "original-main"),
+                "Picture generation handling must preserve master content: " + scenario);
+            Require(File.Exists(variant) && File.ReadAllText(variant) ==
+                    (scenario == "external-variant" ? "external-variant" : "original-variant"),
+                "Rollback, unrequested/equal-time restore, and external hashes must retain their variants: " + scenario);
+            if (scenario != "external-variant")
+                Require(File.GetLastWriteTimeUtc(main) == old, "A non-restored or rollback master must keep its timestamp: " + scenario);
+            repair.Cleanup(snapshot);
+        }
+        Console.WriteLine("PASS: Picture generation guards preserve rollback, unrequested/equal-time restore, external masters and external variants.");
+    }
+
+    internal static void VerifyStaleVariantRules(string root)
+    {
+        DateTime baseline = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-owned");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(!File.Exists(variant) && File.ReadAllText(main) == "original-main",
+                "A transaction-owned stale variant older than its restored original master must be deleted.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-external");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.WriteAllText(variant, "external-variant");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "external-variant",
+                "A variant with an external hash must never be deleted as a stale application generation.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-equal-time");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(main, baseline);
+            File.SetLastWriteTimeUtc(variant, baseline);
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "Equal timestamps are indeterminate and must restore original variant bytes, never delete.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-external-master");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "external-master");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "A variant must not be deleted while its master is not the restored original.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-z-slot");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+            string zSlot = Path.Combine(cacheRoot, "LockScreen_Z");
+            Directory.CreateDirectory(zSlot);
+            string zMain = Path.Combine(zSlot, "LockScreen.jpg");
+            string zVariant = Path.Combine(zSlot, "LockScreen___640_480_notdimmed.jpg");
+            File.WriteAllText(zMain, "z-original-main");
+            File.WriteAllText(zVariant, "z-original-variant");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            repair.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(zVariant) == "z-original-variant" && File.ReadAllText(zMain) == "z-original-main" &&
+                    snapshot.CacheBackups.All(backup => Path.GetDirectoryName(backup.TargetPath) != zSlot),
+                "The Windows fallback must not be backed up or rewritten by a new transaction.");
+            repair.Cleanup(snapshot);
+        }
+
+        {
+            string directory = Path.Combine(root, "cache-stale-variant-delete-failure");
+            (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+                WindowsLockScreenCacheRepair repair, SyntheticCacheEncoder encoder) = CreateFixture(directory);
+            string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+            string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+            repair.Apply(snapshot, store.Save, CancellationToken.None);
+            File.WriteAllText(main, "original-main");
+            File.SetLastWriteTimeUtc(variant, baseline);
+            File.SetLastWriteTimeUtc(main, baseline.AddMinutes(5));
+            var failing = new WindowsLockScreenCacheRepair(directory, cacheRoot,
+                new SyntheticCachePermission(), encoder,
+                deleteVariant: _ => throw new IOException("Injected stale-variant delete failure."));
+            failing.Restore(snapshot, CancellationToken.None);
+            Require(File.ReadAllText(variant) == "original-variant",
+                "A failed stale-variant delete must fall back to restoring the verified original bytes.");
+            repair.Cleanup(snapshot);
+        }
+
+        Console.WriteLine("PASS: stale variants are deleted only when transaction-owned, hash-proven, and older than the restored master.");
+    }
+
+    internal static void VerifyAppOwnedSlotIsNotBackedUp(string root)
+    {
+        string directory = Path.Combine(root, "cache-app-owned-slot");
+        (string cacheRoot, string source, LockScreenRestoreSnapshot snapshot, var store,
+            WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+        string appSlot = Path.Combine(cacheRoot, "LockScreen_B");
+        Directory.CreateDirectory(appSlot);
+        string appMain = Path.Combine(appSlot, "LockScreen.jpg");
+        string appVariant = Path.Combine(appSlot, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(source, appMain);
+        File.WriteAllText(appVariant, "prayer-variant");
+        repair.Apply(snapshot, store.Save, CancellationToken.None);
+        Require(File.ReadAllText(appMain) == "synthetic-source" &&
+                File.ReadAllText(appVariant) == "prayer-variant" &&
+                snapshot.CacheBackups.All(item =>
+                    !item.TargetPath.StartsWith(appSlot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)),
+            "An application-owned slot must not be backed up or overwritten as a user original.");
+        Console.WriteLine("PASS: application-owned lock-screen slots are preserved instead of becoming user originals.");
+    }
+
+    internal static void VerifyIdenticalHistoryIsNotDeleted(string root)
+    {
+        string directory = Path.Combine(root, "cache-temporary-slot-cleanup");
+        (string cacheRoot, string source, LockScreenRestoreSnapshot snapshot, var store,
+            WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+        string appSlot = Path.Combine(cacheRoot, "LockScreen_B");
+        Directory.CreateDirectory(appSlot);
+        string appMain = Path.Combine(appSlot, "LockScreen.jpg");
+        string appVariant = Path.Combine(appSlot, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(source, appMain);
+        File.WriteAllText(appVariant, "prayer-variant");
+        string appNumbered = Path.Combine(appSlot, "LockScreen___1920_1080.jpg");
+        File.WriteAllText(appNumbered, "mosque-derivative");
+        string zSlot = Path.Combine(cacheRoot, "LockScreen_Z");
+        Directory.CreateDirectory(zSlot);
+        string zMain = Path.Combine(zSlot, "LockScreen.jpg");
+        string zNumbered = Path.Combine(zSlot, "LockScreen___1920_1080.jpg");
+        File.Copy(source, zMain);
+        File.WriteAllText(zNumbered, "mosque-derivative");
+        string userMain = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = snapshot.PreviousImagePath };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native, cacheRepair: repair);
+        backend.Cleanup(snapshot with { RestoreRequested = true });
+        Require(File.Exists(appMain) && File.Exists(appVariant) && File.Exists(appNumbered) &&
+                File.Exists(zMain) && File.Exists(zNumbered) && File.Exists(userMain),
+            "A matching hash alone must not allow deletion in Picture mode either.");
+        Console.WriteLine("PASS: Picture recovery does not remove history based only on an image hash.");
+    }
+
     internal static void VerifyTargetScope(string root)
     {
         string directory = Path.Combine(root, "cache-target-scope");
@@ -259,6 +538,19 @@ internal static class LockScreenCacheRepairSmoke
         catch (UnauthorizedAccessException) { unexpectedNameRefused = true; }
         Require(outsideRefused && unexpectedNameRefused,
             "Cache writes must reject out-of-root paths and unknown image names.");
+        string numbered = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___1920_1080.jpg");
+        LockScreenCacheAccess.ValidateCacheTarget(cacheRoot, numbered);
+        LockScreenCacheAccess.ValidateCacheTarget(cacheRoot,
+            Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___1920_1080_notdimmed.jpg"));
+        foreach (string bad in new[] { "LockScreen___abc_def.jpg", "LockScreen___1920.jpg",
+                     "LockScreen___1920_.jpg", "LockScreen___1920__notdimmed.jpg",
+                     "LockScreen___1920_1080.png", "LockScreen___1920_1080_2160.jpg" })
+        {
+            bool refused = false;
+            try { LockScreenCacheAccess.ValidateCacheTarget(cacheRoot, Path.Combine(cacheRoot, "LockScreen_A", bad)); }
+            catch (UnauthorizedAccessException) { refused = true; }
+            Require(refused, "Unsupported derived-image names must be refused: " + bad);
+        }
         Console.WriteLine("PASS: derived-cache path scope rejects outside and unexpected targets.");
     }
 
@@ -280,8 +572,11 @@ internal static class LockScreenCacheRepairSmoke
         string source = Path.Combine(directory, LockScreenStatePaths.TemporaryImagePrefix + "source.png");
         File.WriteAllText(source, "synthetic-source");
         string sourceHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source)));
-        var snapshot = new LockScreenRestoreSnapshot(1, LockScreenBackgroundMode.Spotlight, 0, 1,
-            null, null, source, sourceHash, DateTimeOffset.UtcNow.AddMinutes(10), true);
+        string previous = Path.Combine(directory, LockScreenStatePaths.RestoreImagePrefix + "original.jpg");
+        File.WriteAllText(previous, "original-picture");
+        string previousHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(previous)));
+        var snapshot = new LockScreenRestoreSnapshot(1, LockScreenBackgroundMode.Picture, 0, 0,
+            previous, previousHash, source, sourceHash, DateTimeOffset.UtcNow.AddMinutes(10), true);
         var store = new FileLockScreenRestoreStore(directory);
         store.Save(snapshot);
         var encoder = new SyntheticCacheEncoder();

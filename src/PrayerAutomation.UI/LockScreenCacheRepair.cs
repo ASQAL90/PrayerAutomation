@@ -47,6 +47,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     private readonly ILockScreenCachePermission _permission;
     private readonly ILockScreenCacheImageEncoder _encoder;
     private readonly Action<string, string>? _trace;
+    private readonly Action<string> _deleteVariant;
 
     /// <summary>Initializes the cache repair with injectable boundaries for isolated tests.</summary>
     internal WindowsLockScreenCacheRepair(
@@ -54,7 +55,8 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         string? cacheRoot = null,
         ILockScreenCachePermission? permission = null,
         ILockScreenCacheImageEncoder? encoder = null,
-        Action<string, string>? trace = null)
+        Action<string, string>? trace = null,
+        Action<string>? deleteVariant = null)
     {
         _managedDirectory = Path.GetFullPath(managedDirectory);
         _cacheRoot = LockScreenCacheAccess.NormalizeCacheRoot(
@@ -62,6 +64,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         _permission = permission ?? new WindowsLockScreenCachePermission();
         _encoder = encoder ?? new WpfLockScreenCacheImageEncoder();
         _trace = trace;
+        _deleteVariant = deleteVariant ?? DeleteKnownFile;
     }
 
     /// <inheritdoc/>
@@ -69,8 +72,13 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(persist);
+        if (snapshot.PreviousMode != LockScreenBackgroundMode.Picture && snapshot.CacheBackups.Count == 0)
+            return;
         Directory.CreateDirectory(_managedDirectory);
-        string[] targets = EnumerateTargetsWithRetry(cancellationToken);
+        string[] targets = snapshot.PreviousMode == LockScreenBackgroundMode.Picture
+            ? EnumerateTargetsWithRetry(snapshot, cancellationToken)
+            : snapshot.CacheBackups.Select(backup => backup.TargetPath)
+                .Where(path => !IsFallbackSlot(Path.GetDirectoryName(path))).ToArray();
 
         Trace("apply-start", $"targets={targets.Length} existingBackups={snapshot.CacheBackups.Count} visual=unverified");
         foreach (string target in targets)
@@ -90,15 +98,23 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
     {
         if (snapshot.CacheBackups.Count == 0) return;
         Trace("restore-start", $"backups={snapshot.CacheBackups.Count} visual=unverified");
-        for (int index = snapshot.CacheBackups.Count - 1; index >= 0; index--)
+        // Restore masters first. Windows regenerates derived variants from the master,
+        // so restoring a variant while the prayer master is still active recreates the
+        // stale variant that this release exists to prevent.
+        for (int pass = 0; pass < 2; pass++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            LockScreenCacheBackup backup = snapshot.CacheBackups[index];
-            WithAccess(() =>
+            for (int index = snapshot.CacheBackups.Count - 1; index >= 0; index--)
             {
-                RestoreOne(backup, cancellationToken);
-                return true;
-            });
+                cancellationToken.ThrowIfCancellationRequested();
+                LockScreenCacheBackup backup = snapshot.CacheBackups[index];
+                bool isMaster = IsMasterTarget(backup.TargetPath);
+                if ((pass == 0) != isMaster) continue;
+                WithAccess(() =>
+                {
+                    RestoreOne(snapshot, backup, cancellationToken);
+                    return true;
+                });
+            }
         }
         Trace("restore-result", $"backups={snapshot.CacheBackups.Count} verification=file-only visual=unverified");
     }
@@ -120,16 +136,29 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
+    /// <summary>Deletes one cache image after clearing a read-only attribute.</summary>
+    private static void DeleteKnownFile(string path)
+    {
+        if (!File.Exists(path)) return;
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        File.Delete(path);
+    }
+
     /// <summary>Allows a short bounded settling period for derivatives created by the first WinRT apply.</summary>
-    private string[] EnumerateTargetsWithRetry(CancellationToken cancellationToken)
+    private string[] EnumerateTargetsWithRetry(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                string[] targets = WithAccess(EnumerateTargets);
+                string[] targets = WithAccess(() => EnumerateTargets(snapshot));
                 if (targets.Length > 0) return targets;
+                // The cache exists but every slot belongs to this application (or has no
+                // derivatives). There is no user slot to repair; do not fail the apply.
+                if (Directory.Exists(_cacheRoot)) return targets;
             }
             catch (DirectoryNotFoundException) when (attempt < 9)
             {
@@ -142,26 +171,42 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         throw new FileNotFoundException("No existing derived lock-screen cache images were found.");
     }
 
-    /// <summary>Enumerates only existing cache derivatives; new slots or resolutions are never invented.</summary>
-    private string[] EnumerateTargets()
+    /// <summary>Enumerates only user-owned cache derivatives; application slots are left for cleanup.</summary>
+    private string[] EnumerateTargets(LockScreenRestoreSnapshot snapshot)
     {
         if (!Directory.Exists(_cacheRoot))
             throw new DirectoryNotFoundException("The current user's derived lock-screen cache is unavailable.");
         var targets = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*", SearchOption.TopDirectoryOnly))
         {
+            if (IsFallbackSlot(directory)) continue;
             string main = Path.Combine(directory, MainImageName);
             // Validate the slot before following it for any content enumeration.
             LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, main);
+            if (File.Exists(main) &&
+                string.Equals(ComputeSha256(main), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                // This slot contains the transaction image from this or an earlier apply.
+                // Backing it up would make the prayer image look like a user original and
+                // preserve it across every later restore.
+                Trace("skip-application-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
+                continue;
+            }
             if (File.Exists(main)) targets.Add(main);
             foreach (string variant in Directory.EnumerateFiles(directory, "*" + VariantSuffix, SearchOption.TopDirectoryOnly))
             {
+                // An unexpected name stays outside the transaction instead of aborting it:
+                // the backup scope is the master plus supported `_notdimmed` derivatives.
+                if (!LockScreenCacheAccess.IsSupportedImageName(Path.GetFileName(variant))) continue;
                 LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
                 targets.Add(variant);
             }
         }
         return targets.ToArray();
     }
+
+    private static bool IsFallbackSlot(string? directory) => string.Equals(Path.GetFileName(directory),
+        LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Backs up and replaces one target, preserving its original generation across retries.</summary>
     private void ApplyOne(LockScreenRestoreSnapshot snapshot, string target,
@@ -244,13 +289,22 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         }
     }
 
+    /// <summary>Returns true when the target is a slot's master image.</summary>
+    /// <param name="path">Cache target path.</param>
+    /// <returns>True for <c>LockScreen.jpg</c>.</returns>
+    private static bool IsMasterTarget(string path) =>
+        string.Equals(Path.GetFileName(path), MainImageName, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Restores one original only when the target is absent, original, or still application-owned.</summary>
-    private void RestoreOne(LockScreenCacheBackup backup, CancellationToken cancellationToken)
+    private void RestoreOne(LockScreenRestoreSnapshot snapshot, LockScreenCacheBackup backup,
+        CancellationToken cancellationToken)
     {
         ValidateBackup(backup);
         if (!string.Equals(ComputeSha256(backup.BackupPath), backup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A derived-cache original backup failed its hash validation.");
         if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
+        if (!IsMasterTarget(backup.TargetPath) && !IsFallbackSlot(Path.GetDirectoryName(backup.TargetPath)) &&
+            TryHandleStaleVariant(snapshot, backup)) return;
 
         string expectedReplacedHash = "";
         if (File.Exists(backup.TargetPath))
@@ -271,6 +325,12 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         try
         {
             File.Copy(backup.BackupPath, staged, overwrite: false);
+            // File.Copy preserves the old backup timestamp. Publish a successful
+            // Picture restore as a new master generation so the existing stale-variant
+            // guards can request regeneration instead of restoring an obsolete variant.
+            if (IsMasterTarget(backup.TargetPath) && snapshot.PreviousMode == LockScreenBackgroundMode.Picture &&
+                snapshot.IsApplied && snapshot.RestoreRequested)
+                File.SetLastWriteTimeUtc(staged, DateTime.UtcNow);
             if (File.Exists(backup.TargetPath))
             {
                 if (!string.Equals(ComputeSha256(backup.TargetPath), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
@@ -287,6 +347,62 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         finally
         {
             TryDelete(staged);
+        }
+    }
+
+    /// <summary>Deletes a derived variant only when this transaction still owns it and its master is original.</summary>
+    /// <param name="snapshot">The transaction snapshot.</param>
+    /// <param name="backup">The variant backup record.</param>
+    /// <returns>True when the variant no longer needs restoring.</returns>
+    private bool TryHandleStaleVariant(LockScreenRestoreSnapshot snapshot, LockScreenCacheBackup backup)
+    {
+        string variant = backup.TargetPath;
+        string? directory = Path.GetDirectoryName(variant);
+        if (directory is null) return false;
+
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, variant);
+        string master = Path.Combine(directory, MainImageName);
+        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, master);
+
+        LockScreenCacheBackup? masterBackup = snapshot.CacheBackups.FirstOrDefault(item =>
+            string.Equals(item.TargetPath, master, StringComparison.OrdinalIgnoreCase));
+        if (masterBackup is null || !File.Exists(master)) return false;
+        if (!string.Equals(ComputeSha256(master), masterBackup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            return false;
+        // A retry after regeneration must not recreate the old variant from its backup.
+        // Nothing is deleted here; an absent variant waits for its confirmed fresh master.
+        if (!File.Exists(variant))
+            return snapshot.PreviousMode == LockScreenBackgroundMode.Picture && snapshot.IsApplied &&
+                snapshot.RestoreRequested && File.GetLastWriteTimeUtc(master) > File.GetLastWriteTimeUtc(backup.BackupPath);
+
+        string variantHash = ComputeSha256(variant);
+        if (string.Equals(variantHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+            !MatchesGeneration(variantHash, backup.AppliedSha256, backup.PendingSha256))
+            return false;
+        if (File.GetLastWriteTimeUtc(master) <= File.GetLastWriteTimeUtc(variant)) return false;
+
+        bool deleteAttempted = false;
+        try
+        {
+            // Recheck every ownership and timestamp guard inside the access boundary.
+            if (!File.Exists(master) || !File.Exists(variant) ||
+                !string.Equals(ComputeSha256(master), masterBackup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ComputeSha256(variant), variantHash, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(variantHash, backup.OriginalSha256, StringComparison.OrdinalIgnoreCase) ||
+                !MatchesGeneration(variantHash, backup.AppliedSha256, backup.PendingSha256) ||
+                File.GetLastWriteTimeUtc(master) <= File.GetLastWriteTimeUtc(variant))
+                return false;
+
+            deleteAttempted = true;
+            _deleteVariant(variant);
+            Trace("stale-variant-deleted", $"slot={Path.GetFileName(directory)} visual=unverified");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace("stale-variant-unresolved",
+                $"slot={Path.GetFileName(directory)} category={ex.GetType().Name} visual=unverified");
+            return deleteAttempted && !File.Exists(variant);
         }
     }
 

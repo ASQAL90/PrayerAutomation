@@ -1,6 +1,5 @@
 // Smoke test verifying the lock-screen image scheduler end to end with fake backends, stores, leases, and native power APIs.
 using System.IO;
-using System.Reflection;
 using PrayerAutomation.UI;
 
 /// <summary>Entry point and shared helpers for the lock-screen scheduler smoke suite.</summary>
@@ -19,7 +18,7 @@ internal static class Program
         Assertions++;
         Console.WriteLine("PASS: " + name);
     }
-    /// <summary>Builds a scheduler with injected fakes via the non-public constructor.</summary>
+    /// <summary>Builds a scheduler with injected fakes.</summary>
     /// <param name="backend">Fake snapshot/image backend.</param>
     /// <param name="store">Fake restore store.</param>
     /// <param name="lease">Execution-request lease.</param>
@@ -30,19 +29,10 @@ internal static class Program
     internal static LockScreenImageScheduler Scheduler(FakeBackend backend, MemoryStore store, ILockScreenExecutionRequest lease,
         Func<bool>? enabled = null, IReadOnlyList<LockScreenPrayerTrigger>? triggers = null, Action<string,string>? trace = null)
     {
-        var ctor = typeof(LockScreenImageScheduler).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single();
-        var values = new Dictionary<string, object?> {
-            ["isEnabled"] = enabled ?? (() => true),
-            ["scheduleForDate"] = (Func<DateTime,IReadOnlyList<LockScreenPrayerTrigger>>)(_ => triggers ?? [new("Dhuhr", Epoch.TimeOfDay)]),
-            ["timeZone"] = (Func<TimeZoneInfo>)(() => TimeZoneInfo.Utc),
-            ["imagePath"] = "synthetic-private-image.png",
-            ["transaction"] = new LockScreenImageTransaction(backend, store),
-            ["log"] = null,
-            ["durationMinutes"] = (Func<int>)(() => 3),
-            ["executionRequest"] = lease,
-            ["trace"] = trace
-        };
-        return (LockScreenImageScheduler)ctor.Invoke(ctor.GetParameters().Select(p => values[p.Name!]).ToArray());
+        return new LockScreenImageScheduler(enabled ?? (() => true),
+            _ => triggers ?? [new("Dhuhr", Epoch.TimeOfDay)], () => TimeZoneInfo.Utc,
+            "synthetic-private-image.png", new LockScreenImageTransaction(backend, store),
+            durationMinutes: () => 3, executionRequest: lease, trace: trace);
     }
     /// <summary>Runs all scheduler smoke scenarios; returns 0 on success, 1 on failure.</summary>
     /// <returns>Process exit code.</returns>

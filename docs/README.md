@@ -16,7 +16,9 @@
 > **Catatan 2.5.1:** Rilis 2.5.1 memfokuskan optimasi ukuran paket self-contained (Tier 1 prune payload, Tier 2 tray native `Shell_NotifyIconW` tanpa WinForms) dan menyediakan tiga varian installer (universal/x64/x86). Angka versi sebelumnya di dokumen lain adalah riwayat.
 
 - [README aplikasi](../README.md): fitur, penggunaan, build, dan batas pengujian saat ini.
+- [Catatan rilis 2.9.6](release-notes/2.9.6.md): apply fail-closed dengan verifikasi sumber gambar, bridge bundel dihapus, Slot Z dilindungi, dan pembersihan riwayat manual yang lebih ketat.
 - [Inventaris third-party](THIRD_PARTY_NOTICES.md): komponen yang dipakai source/paket sekarang dan kewajiban atribusinya.
+- [Kredit gambar masjid](IMAGE_CREDITS_ID.md): sumber, fotografer, lisensi, ukuran, perubahan, dan hash delapan foto yang tertanam di `AyoJamaah.dll`; sejak 2.9.6 tidak lagi dipakai sebagai bridge.
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
 - [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.0`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.

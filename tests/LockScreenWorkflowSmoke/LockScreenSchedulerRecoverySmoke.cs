@@ -100,9 +100,9 @@ internal static class LockScreenSchedulerRecoverySmoke
         string? status = null;
         scheduler.StatusChanged += message => status = message;
         await scheduler.StartAsync(start.AddMinutes(61));
-        Assert(status is not null && status.Contains("Picture", StringComparison.Ordinal) &&
-               !status.Contains("Mode dan gambar lock screen sebelumnya", StringComparison.Ordinal),
-            "A Spotlight recovery status must promise only the prior mode; original-image restoration belongs only to Picture.");
+        Assert(status is not null && status.Contains("Mode Spotlight sudah dikembalikan", StringComparison.Ordinal) &&
+               status.Contains("layar kunci dan layar masuk", StringComparison.Ordinal),
+            "Spotlight status must report the restored mode and call for checking both actual screens.");
         Console.WriteLine("PASS: recovery status distinguishes mode restoration from Picture-only original-image restoration.");
     });
 
