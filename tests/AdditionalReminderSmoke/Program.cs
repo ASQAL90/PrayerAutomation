@@ -7,6 +7,27 @@ static void Assert(bool condition, string message)
     Console.WriteLine("OK: " + message);
 }
 
+static double ChannelLuminance(byte value)
+{
+    double channel = value / 255d;
+    return channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+}
+
+static double RelativeLuminance(string hex)
+{
+    string value = hex.TrimStart('#');
+    return 0.2126 * ChannelLuminance(Convert.ToByte(value.Substring(0, 2), 16)) +
+           0.7152 * ChannelLuminance(Convert.ToByte(value.Substring(2, 2), 16)) +
+           0.0722 * ChannelLuminance(Convert.ToByte(value.Substring(4, 2), 16));
+}
+
+static double ContrastRatio(string first, string second)
+{
+    double a = RelativeLuminance(first);
+    double b = RelativeLuminance(second);
+    return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+}
+
 Assert(AppDateTimeFormat.Date("2026-11-22") == "22 Nov 2026", "Tanggal snapshot memakai format 22 Nov 2026.");
 Assert(AppDateTimeFormat.DateTime(new DateTime(2026, 11, 25, 8, 10, 0)) == "25 Nov 2026 08.10",
     "Waktu pengingat memakai format 25 Nov 2026 08.10.");
@@ -338,6 +359,62 @@ foreach (JsonElement section in sections.EnumerateArray())
     }
     Assert(count > 0, "Bagian " + sectionId + " tidak kosong.");
     Console.WriteLine("INFO: " + sectionId + " memuat " + count + " entri.");
+}
+
+IReadOnlyList<string> sevenSlots = ["A", "B", "C", "D", "E", "F", "G"];
+IReadOnlyList<string> paddedSeven = LockScreenHistoryGrid.PadToGrid(sevenSlots, 8, "kosong");
+Assert(paddedSeven.Count == 8 && paddedSeven[7] == "kosong" &&
+       paddedSeven.Take(7).SequenceEqual(sevenSlots),
+    "Tujuh slot dipadkan menjadi delapan sel tanpa mengubah urutan.");
+IReadOnlyList<string> eightSlots = ["A", "B", "C", "D", "E", "F", "G", "H"];
+Assert(LockScreenHistoryGrid.PadToGrid(eightSlots, 8, "kosong").Count == 8,
+    "Delapan slot tidak menambah sel kosong.");
+IReadOnlyList<string> nineSlots = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+IReadOnlyList<string> paddedNine = LockScreenHistoryGrid.PadToGrid(nineSlots, 8, "kosong");
+Assert(paddedNine.Count == 16 && paddedNine[15] == "kosong" && paddedNine[8] == "I",
+    "Sembilan slot menjadi dua baris delapan sel.");
+Assert(LockScreenHistoryGrid.Rows(8, 8) == 1 && LockScreenHistoryGrid.Rows(9, 8) == 2 &&
+       LockScreenHistoryGrid.Rows(16, 8) == 2 && LockScreenHistoryGrid.Rows(17, 8) == 3,
+    "Jumlah baris dialog mengikuti jumlah sel dan kolom.");
+
+string[] darkThemeIds = ["dark", "nord", "dracula"];
+foreach (ThemePalette palette in ThemeCatalog.All)
+{
+    string callout = ThemeCatalog.CalloutBackground(palette);
+    if (darkThemeIds.Contains(palette.Id))
+    {
+        Assert(callout != palette.SurfaceAlt,
+            "Callout tema gelap " + palette.Id + " harus berbeda dari SurfaceAlt.");
+        double ratio = ContrastRatio(callout, palette.Surface);
+        Assert(ratio >= 1.25,
+            "Callout tema gelap " + palette.Id + " harus memiliki kontras minimal 1,25:1; aktual " +
+            ratio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ":1.");
+    }
+    else
+    {
+        Assert(callout == palette.SurfaceAlt,
+            "Callout tema terang " + palette.Id + " harus tetap memakai SurfaceAlt.");
+    }
+}
+foreach (ThemePalette palette in ThemeCatalog.All)
+    Assert(ThemeCatalog.IsDark(palette) == darkThemeIds.Contains(palette.Id),
+        "Klasifikasi tema gelap untuk " + palette.Id + " tidak sesuai.");
+
+ThemePalette classicTheme = ThemeCatalog.Get("classic");
+Assert(ThemeCatalog.CardGroupHeaderBackground(classicTheme) == classicTheme.Canvas,
+    "Header kartu classic memakai warna shell canvas.");
+Assert(ThemeCatalog.CardGroupHeaderBorder(classicTheme) == classicTheme.Border,
+    "Header kartu classic memakai warna border tema.");
+Assert(ThemeCatalog.CardGroupHeaderThickness(classicTheme) == 1,
+    "Header kartu classic memakai border 1 px.");
+foreach (ThemePalette palette in ThemeCatalog.All.Where(item => item.Id != "classic"))
+{
+    Assert(ThemeCatalog.CardGroupHeaderBackground(palette) == "Transparent",
+        "Header kartu tema " + palette.Id + " tetap transparan.");
+    Assert(ThemeCatalog.CardGroupHeaderBorder(palette) == "Transparent",
+        "Border header kartu tema " + palette.Id + " tetap transparan.");
+    Assert(ThemeCatalog.CardGroupHeaderThickness(palette) == 0,
+        "Header kartu tema " + palette.Id + " tidak menambah border.");
 }
 
 Console.WriteLine("Semua pemeriksaan tambahan 2.6.0 lulus.");

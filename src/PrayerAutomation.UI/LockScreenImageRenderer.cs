@@ -73,12 +73,10 @@ internal static class LockScreenImageRenderer
     /// <returns>The rendered bitmap.</returns>
     private static BitmapSource RenderBitmap(string triggerKey, TimeSpan scheduledTime, int previewWidth)
     {
-        string backgroundPath = Path.Combine(AppContext.BaseDirectory, "sedang_sholat.png");
-        string logoPath = Path.Combine(AppContext.BaseDirectory, "AyoJamaah-logo-white.png");
-        if (!File.Exists(backgroundPath))
-            throw new FileNotFoundException("The bundled prayer lock-screen image is missing.", backgroundPath);
+        BitmapImage background;
+        using (Stream artwork = LockScreenBundledAssets.OpenPrayerArtwork())
+            background = LoadBitmap(artwork);
 
-        BitmapImage background = LoadBitmap(backgroundPath);
         int width = previewWidth > 0 ? previewWidth : Math.Max(1, background.PixelWidth);
         int height = Math.Max(1, (int)Math.Round(width * (double)background.PixelHeight / Math.Max(1, background.PixelWidth)));
         DrawingVisual visual = new();
@@ -92,9 +90,10 @@ internal static class LockScreenImageRenderer
                 FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
             var culture = CultureInfo.GetCultureInfo("id-ID");
 
-            if (File.Exists(logoPath))
+            try
             {
-                BitmapImage logo = LoadBitmap(logoPath);
+                using Stream logoStream = LockScreenBundledAssets.OpenLogo();
+                BitmapImage logo = LoadBitmap(logoStream);
                 double logoSize = height * LogoFractionOfHeight;
                 double logoX = width * LogoFractionOfWidth;
                 double logoY = height * LogoTopFraction;
@@ -104,6 +103,10 @@ internal static class LockScreenImageRenderer
                     new SolidColorBrush(Color.FromArgb(215, 246, 250, 254)), pixelsPerDip);
                 dc.DrawText(brand, new Point(logoX + (logoSize - brand.Width) / 2,
                     logoY + logoSize + height * BrandGapFractionOfHeight));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
+            {
+                // The artwork remains usable when the optional brand mark cannot be read.
             }
 
             double domeLeft = width * DomeLeftFraction;
@@ -151,13 +154,12 @@ internal static class LockScreenImageRenderer
         return 1.0;
     }
 
-    /// <summary>Decodes a PNG from disk into a usable bitmap image.</summary>
-    /// <param name="path">Path of the PNG file.</param>
+    /// <summary>Decodes a PNG stream into a usable bitmap image.</summary>
+    /// <param name="stream">Seekable stream owned by the caller.</param>
     /// <returns>The decoded bitmap.</returns>
-    private static BitmapImage LoadBitmap(string path)
+    private static BitmapImage LoadBitmap(Stream stream)
     {
         BitmapImage image = new();
-        using FileStream stream = File.OpenRead(path);
         image.BeginInit();
         image.StreamSource = stream;
         image.CacheOption = BitmapCacheOption.OnLoad;

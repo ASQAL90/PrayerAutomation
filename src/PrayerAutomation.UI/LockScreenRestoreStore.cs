@@ -10,6 +10,7 @@ internal static class LockScreenStatePaths
 {
     internal const string TemporaryImagePrefix = "PrayerAutomation-LockScreen-Temporary-";
     internal const string RestoreImagePrefix = "PrayerAutomation-Restore-Original-";
+    internal const string BridgeImagePrefix = "PrayerAutomation-LockScreen-Bridge-";
     internal const string CacheBackupPrefix = "PrayerAutomation-Cache-Original-";
     // Windows keys its derived lock-screen image cache by the source path. A reused
     // path can keep a stale (or empty) cache slot and render black or an old picture,
@@ -19,6 +20,8 @@ internal static class LockScreenStatePaths
         TemporaryImagePrefix + Guid.NewGuid().ToString("N") + extension;
     internal static string NewRestoreImageName(string extension) =>
         RestoreImagePrefix + Guid.NewGuid().ToString("N") + extension;
+    internal static string NewBridgeImageName(string extension) =>
+        BridgeImagePrefix + Guid.NewGuid().ToString("N") + extension;
     internal const string JournalFileName = "lock-screen-restore.json";
     internal const string UpdateRecoveryFileName = "pending-update-cache-recovery.json";
 
@@ -191,7 +194,7 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
     /// <exception cref="InvalidDataException">Thrown when the snapshot is inconsistent or unsafe.</exception>
     private void Validate(LockScreenRestoreSnapshot snapshot)
     {
-        if (snapshot.Version != 1 || snapshot.RestoreAtUtc == default)
+        if (snapshot.Version is not (1 or 2) || snapshot.RestoreAtUtc == default)
             throw new InvalidDataException("Unsupported or incomplete lock-screen journal version.");
         if (snapshot.PreviousMode is not (LockScreenBackgroundMode.Picture or LockScreenBackgroundMode.Slideshow or LockScreenBackgroundMode.Spotlight))
             throw new InvalidDataException("Unknown previous lock-screen mode.");
@@ -201,15 +204,37 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
             !IsSha256(snapshot.TemporaryImageSha256))
             throw new InvalidDataException("Temporary lock-screen image path or hash is invalid.");
 
+        bool hasBridge = snapshot.BridgeImagePath is not null || snapshot.BridgeImageSha256 is not null ||
+                         snapshot.BridgeImageSource != LockScreenBridgeSource.None ||
+                         snapshot.ActiveBridgeImagePath is not null;
         if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
         {
             if (!LockScreenStatePaths.IsManagedFile(snapshot.PreviousImagePath ?? "", LockScreenStatePaths.RestoreImagePrefix, _directory) ||
                 !IsSha256(snapshot.PreviousImageSha256))
                 throw new InvalidDataException("Previous Picture-mode image backup is invalid.");
+            if (hasBridge)
+                throw new InvalidDataException("A Picture-mode journal must not contain a dynamic bridge image.");
         }
         else if (snapshot.PreviousImagePath is not null || snapshot.PreviousImageSha256 is not null)
         {
             throw new InvalidDataException("A Spotlight/slideshow journal must not contain a Picture-mode image backup.");
+        }
+        else if (snapshot.Version == 1)
+        {
+            if (hasBridge)
+                throw new InvalidDataException("A version 1 dynamic journal must not contain a bridge image.");
+        }
+        else
+        {
+            if (!LockScreenStatePaths.IsManagedFile(snapshot.BridgeImagePath ?? "",
+                    LockScreenStatePaths.BridgeImagePrefix, _directory) ||
+                !IsSha256(snapshot.BridgeImageSha256) ||
+                snapshot.BridgeImageSource is not (LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.EmbeddedBundle))
+                throw new InvalidDataException("The dynamic lock-screen bridge image is invalid.");
+            if (snapshot.ActiveBridgeImagePath is not null &&
+                !LockScreenStatePaths.IsManagedFile(snapshot.ActiveBridgeImagePath,
+                    LockScreenStatePaths.BridgeImagePrefix, _directory))
+                throw new InvalidDataException("The active bridge image path is invalid.");
         }
         if (snapshot.PreviousImageUnavailable &&
             (snapshot.PreviousMode != LockScreenBackgroundMode.Spotlight ||

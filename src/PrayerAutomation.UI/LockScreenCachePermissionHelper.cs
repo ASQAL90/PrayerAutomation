@@ -224,18 +224,7 @@ internal static class LockScreenCachePermissionHelper
             SafeFileHandle rootHandle = OpenPinned(root, isDirectory: true, handles);
             GrantModify(rootHandle, targetSid, isDirectory: true);
             foreach (string directory in Directory.EnumerateDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly))
-            {
-                SafeFileHandle directoryHandle = OpenPinned(directory, isDirectory: true, handles);
-                GrantModify(directoryHandle, targetSid, isDirectory: true);
-                string main = Path.Combine(directory, "LockScreen.jpg");
-                LockScreenCacheAccess.ValidateCacheTarget(root, main);
-                if (File.Exists(main)) GrantFile(main, targetSid, handles);
-                foreach (string variant in Directory.EnumerateFiles(directory, "*_notdimmed.jpg", SearchOption.TopDirectoryOnly))
-                {
-                    LockScreenCacheAccess.ValidateCacheTarget(root, variant);
-                    GrantFile(variant, targetSid, handles);
-                }
-            }
+                GrantSlotAccess(root, directory, targetSid, handles);
             AppLogger.WriteInfo("lock-screen.cache-permission-helper",
                 "scope=current-user-cache operation=grant-modify exitCode=0 ownership=unchanged traversal=pinned-no-follow");
             return 0;
@@ -246,6 +235,16 @@ internal static class LockScreenCachePermissionHelper
         }
     }
 
+    /// <summary>Grants one slot through the same pinned handles as the current-user helper.</summary>
+    internal static void GrantSlotAccess(string root, string directory, string targetSid, List<SafeFileHandle> handles)
+    {
+        LockScreenCacheAccess.ValidateCacheTarget(root, Path.Combine(directory, LockScreenCacheAccess.MainImageFileName));
+        SafeFileHandle directoryHandle = OpenPinned(directory, isDirectory: true, handles);
+        GrantModify(directoryHandle, targetSid, isDirectory: true);
+        foreach (string image in LockScreenCacheAccess.EnumerateSupportedImages(root, directory))
+            GrantFile(image, targetSid, handles);
+    }
+
     /// <summary>Opens and grants one existing derived image without following links.</summary>
     private static void GrantFile(string path, string targetSid, List<SafeFileHandle> handles)
     {
@@ -254,7 +253,7 @@ internal static class LockScreenCachePermissionHelper
     }
 
     /// <summary>Pins a file identity and rejects reparse points and multi-linked files before ACL changes.</summary>
-    private static SafeFileHandle OpenPinned(string path, bool isDirectory, List<SafeFileHandle> handles)
+    internal static SafeFileHandle OpenPinned(string path, bool isDirectory, List<SafeFileHandle> handles)
     {
         // MAXIMUM_ALLOWED both grants the access permitted by the existing DACL and
         // suppresses SetSecurityInfo propagation into descendant objects.

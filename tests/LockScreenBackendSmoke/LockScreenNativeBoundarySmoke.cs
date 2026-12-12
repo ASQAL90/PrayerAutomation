@@ -54,6 +54,7 @@ internal static class LockScreenNativeBoundarySmoke
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             File.WriteAllText(userImage, "synthetic-user-new-picture");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight), CurrentImagePath = originalImage };
+            if (slideshow == 1) File.WriteAllBytes(originalImage, native.CaptureStreamBytes);
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
@@ -131,9 +132,9 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Spotlight capture/restart recovery requires only the saved mode, not an original image URI.");
     }
 
-    /// <summary>Verifies a Spotlight restore persists a fresh temporary-prefixed repaint image through the production journal.</summary>
+    /// <summary>Verifies Spotlight restore selects the captured bridge image and never the prayer image again.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
-    internal static async Task VerifySpotlightRestoreRepaintPersistsAsync(string root)
+    internal static async Task VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(string root)
     {
         string directory = Path.Combine(root, "spotlight-repaint");
         Directory.CreateDirectory(directory);
@@ -148,20 +149,27 @@ internal static class LockScreenNativeBoundarySmoke
 
         Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
             == LockScreenTransactionResult.Applied, "The Spotlight repaint fixture must first apply.");
-        string originalTemporary = store.Load()!.TemporaryImagePath;
+        LockScreenRestoreSnapshot applied = store.Load()!;
+        string originalTemporary = applied.TemporaryImagePath;
+        int imageWritesAfterApply = native.ImageWriteCalls;
         Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
                 store.Load() is null,
-            "A Spotlight restore must persist its repaint journal through the production validator and then close it.");
-        Require(native.ModeFlags == (0, 1) && native.CurrentImagePath is not null &&
-                Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.Ordinal) &&
-                !File.Exists(originalTemporary),
-            "Spotlight restoration must select a fresh temporary-prefixed repaint image and delete the superseded temporary file.");
-        Console.WriteLine("PASS: production Spotlight restore persists a temporary-prefixed repaint image instead of an invalid restore-prefixed journal.");
+            "A Spotlight restore must close its journal after the bridge and mode are verified.");
+        Require(native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWritesAfterApply + 1,
+            "Spotlight restoration must select the captured bridge image once, not apply the prayer image again.");
+        Require(native.CurrentImagePath is not null &&
+                Path.GetFileName(native.CurrentImagePath).StartsWith(LockScreenStatePaths.BridgeImagePrefix,
+                    StringComparison.Ordinal) &&
+                native.CurrentImagePath != originalTemporary,
+            "The restored Picture URI must be the managed bridge image, never the prayer image.");
+        Require(File.Exists(native.CurrentImagePath!),
+            "The active bridge image must be retained while Windows may still reference it.");
+        Console.WriteLine("PASS: Spotlight restore selects the captured bridge image instead of the prayer image.");
     }
 
-    /// <summary>Verifies a missing previous Picture image does not block apply and restores the working Spotlight mode.</summary>
+    /// <summary>Verifies an unavailable Picture source cannot trigger a mode substitution.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
-    internal static async Task VerifyMissingPictureImageFallsBackAsync(string root)
+    internal static async Task VerifyMissingPictureImageSkipsAsync(string root)
     {
         string directory = Path.Combine(root, "picture-missing");
         Directory.CreateDirectory(directory);
@@ -180,20 +188,10 @@ internal static class LockScreenNativeBoundarySmoke
         DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
         Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
-            == LockScreenTransactionResult.Applied,
-            "A missing previous Picture image must not block the prayer-image test.");
-        LockScreenRestoreSnapshot captured = store.Load()!;
-        Require(captured.PreviousMode == LockScreenBackgroundMode.Spotlight &&
-                captured.PreviousSlideshowEnabled == 0 && captured.PreviousSpotlightEnabled == 1 &&
-                captured.PreviousImagePath is null && captured.PreviousImageSha256 is null,
-            "An inaccessible Picture source must journal Spotlight as the safe restore target, without a fake image backup.");
-        Require(native.ModeFlags == (0, 0) && native.CurrentImagePath is not null &&
-                native.CurrentImagePath != missingImage,
-            "The prayer image must still apply as Picture after the fallback journal is saved.");
-        Require(await transaction.RecoverAsync(false, start.AddMinutes(1), CancellationToken.None)
-                == LockScreenTransactionResult.Restored && native.ModeFlags == (0, 1) && store.Load() is null,
-            "Restoration after a missing Picture source must return the working Spotlight mode and close the journal.");
-        Console.WriteLine("PASS: a missing previous Picture image falls back to Spotlight, applies, and restores without blocking the user.");
+             == LockScreenTransactionResult.PreviousImageUnverified && native.ModeFlags == (0, 0) &&
+             native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 && store.Load() is null,
+             "A missing previous Picture image must leave the current mode and image untouched.");
+        Console.WriteLine("PASS: a missing previous Picture image skips apply without changing Windows.");
     }
 
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>
@@ -230,6 +228,38 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: production Picture capture/restore copies and verifies the original image; active restore files survive cleanup.");
     }
 
+    /// <summary>Verifies Picture restore falls back to the file setter when the replacement setter rejects the image.</summary>
+    /// <param name="root">Directory holding the synthetic fixture files.</param>
+    internal static async Task VerifyPictureRestoreFallsBackWhenRejectedAsync(string root)
+    {
+        string directory = Path.Combine(root, "picture-restore-fallback");
+        Directory.CreateDirectory(directory);
+        string original = Path.Combine(directory, "user-original.png");
+        string prayerImage = Path.Combine(directory, "prayer.png");
+        File.WriteAllText(original, "synthetic-original-picture");
+        File.WriteAllText(prayerImage, "synthetic-prayer-image");
+        var native = new IsolatedLockScreenPlatform
+        {
+            ModeFlags = (0, 0),
+            CurrentImagePath = original,
+            RestoreWriteFailures = 1
+        };
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+        string originalHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(original)));
+
+        Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
+            == LockScreenTransactionResult.Applied, "The fallback fixture must first apply.");
+        Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                store.Load() is null && native.ModeFlags == (0, 0) && native.ImageWriteCalls == 3 &&
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == originalHash,
+            "The file setter fallback must restore the previous Picture after TrySetLockScreenImageAsync rejects it.");
+        Console.WriteLine("PASS: Picture restore falls back to the file setter after a rejected replacement setter.");
+    }
+
     /// <summary>Verifies the backend rechecks source ownership at the native setter and refuses a changed user picture.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
     internal static async Task VerifyPreparationRecheckAsync(string root)
@@ -247,14 +277,10 @@ internal static class LockScreenNativeBoundarySmoke
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
         var store = new FileLockScreenRestoreStore(directory);
         var transaction = new LockScreenImageTransaction(backend, store);
-        bool refused = false;
-        try
-        {
-            await transaction.BeginOrExtendAsync(prayerImage,
-                new DateTimeOffset(2026, 10, 22, 5, 0, 0, TimeSpan.Zero), CancellationToken.None);
-        }
-        catch (InvalidOperationException) { refused = true; }
-        Require(refused && native.CurrentImagePath == replacement && native.ImageWriteCalls == 0 &&
+        LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(prayerImage,
+            new DateTimeOffset(2026, 10, 22, 5, 0, 0, TimeSpan.Zero), CancellationToken.None);
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                native.CurrentImagePath == replacement && native.ImageWriteCalls == 0 &&
                 native.ModeWriteCalls == 0 && store.Load() is null,
             "A changed user picture while the native setter prepares its file must refuse the write and preserve that user picture.");
         Console.WriteLine("PASS: production backend rechecks ownership at the injected native setter boundary and preserves a changed user picture.");
@@ -275,6 +301,11 @@ internal static class LockScreenNativeBoundarySmoke
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             File.WriteAllText(userImage, "synthetic-user-new-picture");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight) };
+            if (slideshow == 1)
+            {
+                native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+                File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+            }
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
@@ -302,6 +333,7 @@ internal static class LockScreenNativeBoundarySmoke
                 "Lease expiry must restore the original dynamic mode, without choosing an old dynamic image.");
             checks++;
             // A dynamic mode can initially retain the managed URI; model its later content refresh before a new lease.
+            if (slideshow == 1) File.WriteAllBytes(userImage, native.CaptureStreamBytes);
             native.CurrentImagePath = userImage;
             Require(await transaction.BeginOrExtendAsync(prayerImage, start.AddMinutes(10), CancellationToken.None, TimeSpan.FromMinutes(7))
                     == LockScreenTransactionResult.Applied, "A new isolated lease must initially apply.");
@@ -331,18 +363,24 @@ internal static class LockScreenNativeBoundarySmoke
             string prayerImage = Path.Combine(directory, "prayer.png");
             File.WriteAllText(prayerImage, "synthetic-prayer-image");
             var native = new IsolatedLockScreenPlatform { ModeFlags = (slideshow, spotlight) };
+            if (slideshow == 1)
+            {
+                native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
+                File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+            }
             var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
             var store = new FileLockScreenRestoreStore(directory);
             var transaction = new LockScreenImageTransaction(backend, store);
+            // A seven-minute lease includes the scheduler's two-minute lead-in.
             using var scheduler = new LockScreenImageScheduler(() => true,
-                _ => [new("Asr", start.TimeOfDay)], () => TimeZoneInfo.Utc, prayerImage,
-                transaction, durationMinutes: () => 7);
+                _ => [new("Asr", start.AddMinutes(2).TimeOfDay)], () => TimeZoneInfo.Utc, prayerImage,
+                transaction, durationMinutes: () => 5);
             Require((await scheduler.ProcessTickAsync(start)).Single() == LockScreenTransactionResult.Applied,
                 "The isolated production scheduler must initially apply a seven-minute prayer image.");
             native.ModeFlags = (slideshow, spotlight);
             await scheduler.ProcessTickAsync(start.AddSeconds(3));
             Require(native.ModeFlags == (0, 0) && store.Load()?.RestoreAtUtc == start.AddMinutes(7),
-                "The one-second scheduler must repair confirmed source-owned mode drift promptly, not wait thirty seconds.");
+                $"The one-second scheduler must repair confirmed source-owned mode drift promptly, not wait thirty seconds. mode={native.ModeFlags} deadline={store.Load()?.RestoreAtUtc:O} expected={start.AddMinutes(7):O}");
             checks++;
             int imageWrites = native.ImageWriteCalls;
             int modeWrites = native.ModeWriteCalls;
@@ -360,7 +398,7 @@ internal static class LockScreenNativeBoundarySmoke
                 "Active polling must restore at expiry without an extra thirty-second healthy-state delay.");
             checks++;
         }
-        Console.WriteLine("LOCKSCREEN_SCHEDULER_MODE_HOLD PASS: checks=" + checks + "; modes=2; polling_seconds=1; saved_minutes=7; native_calls=isolated-only.");
+        Console.WriteLine("LOCKSCREEN_SCHEDULER_MODE_HOLD PASS: checks=" + checks + "; modes=2; polling_seconds=1; configured_minutes=5; lead_minutes=2; lease_minutes=7; native_calls=isolated-only.");
     }
 
     /// <summary>Verifies maintenance rechecks source ownership at the image and mode write boundaries and refuses changes.</summary>
@@ -421,9 +459,9 @@ internal static class LockScreenNativeBoundarySmoke
             var transaction = new LockScreenImageTransaction(new WindowsLockScreenImageBackend(directory: directory, native: native), store);
             var errors = new List<Exception>();
             using var scheduler = new LockScreenImageScheduler(() => true,
-                _ => new[] { new LockScreenPrayerTrigger("Asr", start.TimeOfDay) },
+                _ => new[] { new LockScreenPrayerTrigger("Asr", start.AddMinutes(2).TimeOfDay) },
                 () => TimeZoneInfo.Utc, prayerImage, transaction,
-                log: (_, error) => errors.Add(error), durationMinutes: () => 7);
+                log: (_, error) => errors.Add(error), durationMinutes: () => 5);
             Require((await scheduler.ProcessTickAsync(start)).SequenceEqual(new[] { LockScreenTransactionResult.Applied }),
                 "The active backoff fixture must first apply its configured lease.");
             LockScreenRestoreSnapshot captured = store.Load()!;
@@ -479,6 +517,11 @@ internal static class LockScreenNativeBoundarySmoke
 /// <summary>Isolated <see cref="ILockScreenNativePlatform"/> with injectable mode flags, failures, and write-boundary callbacks.</summary>
 internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
 {
+    internal bool SpotlightCreativeAvailable { get; set; } = true;
+
+    public bool MatchesSpotlightCreative(string sha256) => SpotlightCreativeAvailable &&
+        sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+
     /// <summary>Slideshow and spotlight mode flags currently reported by the fake.</summary>
     internal (int SlideshowEnabled, int SpotlightEnabled) ModeFlags { get; set; }
     /// <summary>Current image path reported by the fake, or null when unavailable.</summary>
@@ -487,6 +530,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal string? MissingImagePath { get; set; }
     /// <summary>When true, Spotlight mode hides the image URI after mode writes.</summary>
     internal bool HideImageInSpotlight { get; set; }
+    /// <summary>Number of restore setters that should reject before falling back to the file setter.</summary>
+    internal int RestoreWriteFailures { get; set; }
     /// <summary>When true, the first Spotlight mode write throws once after restoring Spotlight.</summary>
     internal bool FailOnceAfterSpotlightModeWrite { get; set; }
     /// <summary>Number of confirmed mode writes.</summary>
@@ -534,6 +579,27 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
         throw new InvalidOperationException("Synthetic unavailable lock-screen image URI.");
     }
 
+    /// <summary>Bytes written by the synthetic lock-screen stream capture.</summary>
+    internal byte[] CaptureStreamBytes { get; set; } = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+    /// <summary>When true, the synthetic stream capture fails instead of writing bytes.</summary>
+    internal bool FailCaptureStream { get; set; }
+    /// <summary>Number of synthetic stream captures attempted.</summary>
+    internal int CaptureStreamCalls { get; private set; }
+
+    /// <summary>Writes synthetic JPEG bytes and returns their SHA-256, modeling the WinRT stream read.</summary>
+    /// <param name="destinationPath">Destination file that must not exist.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Uppercase SHA-256 of the written bytes.</returns>
+    public async Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken)
+    {
+        CaptureStreamCalls++;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (FailCaptureStream) throw new InvalidOperationException("Synthetic lock-screen stream unavailable.");
+        byte[] bytes = CaptureStreamBytes;
+        await File.WriteAllBytesAsync(destinationPath, bytes, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(SHA256.HashData(bytes));
+    }
+
     /// <summary>Simulates applying an image after the ownership guard allows it; honors injected callbacks and failures.</summary>
     /// <param name="imagePath">Image path to apply.</param>
     /// <param name="canWrite">Ownership guard; when it returns false the write is refused.</param>
@@ -548,6 +614,17 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
         CurrentImagePath = imagePath;
         AfterImageWrite?.Invoke();
         return Task.CompletedTask;
+    }
+
+    /// <summary>Simulates a restore setter rejection for the fallback test.</summary>
+    public Task SetImageForRestoreAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+    {
+        if (RestoreWriteFailures > 0)
+        {
+            RestoreWriteFailures--;
+            throw new InvalidOperationException("Synthetic restore setter rejection.");
+        }
+        return SetImageAsync(imagePath, canWrite, cancellationToken);
     }
 
     /// <summary>Simulates writing mode flags through the compatibility path, honoring injected callbacks and one-shot interruption.</summary>

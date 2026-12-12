@@ -64,6 +64,18 @@
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditEmail"><Run Text="email : " /><Hyperlink NavigateUri="mailto:madinalani@gmail.com" RequestNavigate="OnLinkRequestNavigate"><Run Text="madinalani@gmail.com" /></Hyperlink></TextBlock>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditLinkedIn"><Run Text="linkedin : " /><Hyperlink NavigateUri="https://linkedin.com/in/madinalani" RequestNavigate="OnLinkRequestNavigate"><Run Text="https://linkedin.com/in/madinalani" /></Hyperlink></TextBlock>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditGitHub"><Run Text="github : " /><Hyperlink NavigateUri="https://github.com/ASQAL90" RequestNavigate="OnLinkRequestNavigate"><Run Text="github.com/ASQAL90" /></Hyperlink></TextBlock>
+                    <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutImageCredits" Margin="0,12,0,10">
+                        <Run Text="gambar masjid : Wikimedia Commons" FontWeight="SemiBold" /><LineBreak />
+                        <Run Text="Masjid al-Haram, Mekkah — Wurzelgnohm — CC0" /><LineBreak />
+                        <Run Text="Masjid Nabawi, Madinah — Wurzelgnohm — CC0" /><LineBreak />
+                        <Run Text="Masjid Al-Aqsa, Yerusalem — Berthold Werner — public domain" /><LineBreak />
+                        <Run Text="Masjid Sultan Ahmed, Istanbul — Constantin Barbu — CC BY 2.0" /><LineBreak />
+                        <Run Text="Masjid Hassan II, Casablanca — Milamber's portfolio — CC BY 2.0" /><LineBreak />
+                        <Run Text="Masjid Raya Bayur, Maninjau — Arif Zanielgo — CC BY 4.0" /><LineBreak />
+                        <Run Text="Masjid Islamic Center, Samarinda — Edelweiss blogger — CC BY 4.0" /><LineBreak />
+                        <Run Text="Masjid Selimiye, Edirne — Hamdigumus — CC0" /><LineBreak />
+                        <Run Text="Sumber: Wikimedia Commons. Detail lisensi dan perubahan ada di dokumentasi aplikasi." />
+                    </TextBlock>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditCoAuthor" Margin="0,12,0,10"
                                Text="co-author : dibantu beberapa mba-mba AI" />
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditLuna"

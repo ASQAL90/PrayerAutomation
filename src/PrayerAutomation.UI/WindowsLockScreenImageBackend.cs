@@ -39,16 +39,23 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     }
 
     /// <inheritdoc/>
-    public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc)
+    public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
+        CaptureSnapshotAsync(imagePath, restoreAtUtc, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <inheritdoc/>
+    public async Task<LockScreenRestoreSnapshot> CaptureSnapshotAsync(string imagePath, DateTimeOffset restoreAtUtc,
+        CancellationToken cancellationToken)
     {
         if (!_native.IsSupported())
             throw new InvalidOperationException("The Windows user-profile lock-screen API is not supported.");
         if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             throw new FileNotFoundException("The bundled prayer lock-screen image is missing.", imagePath);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Directory.CreateDirectory(_directory);
         string? temporaryImagePath = null;
         string? previousImagePath = null;
+        string? bridgeImagePath = null;
         try
         {
             string? currentLocalImagePath = null;
@@ -57,50 +64,31 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             if (mode == LockScreenBackgroundMode.Unknown)
                 throw new InvalidOperationException("The previous lock-screen mode cannot be identified safely.");
 
+            string prayerHash = ComputeSha256(imagePath);
+            string? bridgeImageHash = null;
+            LockScreenBridgeSource bridgeSource = LockScreenBridgeSource.None;
             string? originalImagePath = null;
-            bool previousImageUnavailable = false;
             if (mode == LockScreenBackgroundMode.Picture)
             {
-                try
-                {
-                    // Read the Picture source before preparing new managed files so a stale
-                    // active transaction image is never overwritten while Windows exposes it.
-                    string candidate = GetCurrentLocalImagePath();
-                    if (Path.GetFileName(candidate).StartsWith(LockScreenStatePaths.TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // A managed temporary file belongs to an earlier transaction. Using it as
-                        // the Picture backup would restore the prayer image instead of the user's
-                        // original picture, so it is an unavailable source for restore purposes.
-                        Trace("snapshot-fallback", "previous Picture source is a managed temporary image; restoring Spotlight");
-                        previousImageUnavailable = true;
-                    }
-                    else
-                    {
-                        originalImagePath = candidate;
-                        currentLocalImagePath = candidate;
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
-                {
-                    // Windows can leave Picture mode pointing at a file that no longer exists
-                    // (for example a temporary image from an earlier session). A missing source
-                    // must not block the prayer image; Spotlight is the safe restore target.
-                    Trace("snapshot-fallback", $"previous Picture image unavailable: {ex.GetType().Name}; restoring Spotlight");
-                    previousImageUnavailable = true;
-                }
-                if (previousImageUnavailable)
-                {
-                    mode = LockScreenBackgroundMode.Spotlight;
-                    slideshowEnabled = 0;
-                    spotlightEnabled = 1;
-                    currentLocalImagePath = null;
-                }
+                originalImagePath = TryGetCurrentLocalImagePath();
+                if (originalImagePath is null ||
+                    Path.GetFileName(originalImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    LockScreenStatePaths.IsManagedFile(originalImagePath, LockScreenStatePaths.BridgeImagePrefix, _directory))
+                    throw PreviousImageUnverified("picture-source-unavailable");
+                currentLocalImagePath = originalImagePath;
             }
             else
             {
-                // A dynamic mode can retain the last Picture URI; it is not the displayed image.
-                // Keep its file protected during cleanup, but restore these modes without a Picture backup.
+                // Capture the dynamic-mode image before reading the current URI: the stream
+                // belongs to the still-active mode, while the URI can change during the read.
+                (bridgeImagePath, bridgeImageHash, bridgeSource) = await CaptureDynamicBridgeAsync(
+                    mode, prayerHash, cancellationToken).ConfigureAwait(false);
                 currentLocalImagePath = TryGetCurrentLocalImagePath();
+                (int verifiedSlideshow, int verifiedSpotlight) = _native.ReadModeFlags();
+                if (verifiedSlideshow != slideshowEnabled || verifiedSpotlight != spotlightEnabled ||
+                    LockScreenModeLogic.Resolve(verifiedSlideshow, verifiedSpotlight) != mode)
+                    throw PreviousImageUnverified("mode-changed-during-capture");
             }
 
             string imageExtension = RequireSupportedImageExtension(imagePath);
@@ -112,15 +100,21 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             string? previousImageHash = null;
             if (originalImagePath is not null)
             {
-                string originalExtension = RequireSupportedImageExtension(originalImagePath);
-                previousImagePath = Path.Combine(_directory,
-                    LockScreenStatePaths.NewRestoreImageName(originalExtension));
-                previousImageHash = PrepareManagedImage(originalImagePath, previousImagePath, originalImagePath,
-                    "previous lock-screen image");
+                try
+                {
+                    string originalExtension = RequireSupportedImageExtension(originalImagePath);
+                    previousImagePath = Path.Combine(_directory, LockScreenStatePaths.NewRestoreImageName(originalExtension));
+                    previousImageHash = PrepareManagedImage(originalImagePath, previousImagePath, originalImagePath,
+                        "previous lock-screen image");
+                }
+                catch (Exception ex) when (IsBridgeCaptureFailure(ex))
+                {
+                    throw PreviousImageUnverified("picture-backup-unavailable", ex);
+                }
             }
 
             var snapshot = new LockScreenRestoreSnapshot(
-                Version: 1,
+                Version: bridgeImagePath is null ? 1 : 2,
                 PreviousMode: mode,
                 PreviousSlideshowEnabled: slideshowEnabled,
                 PreviousSpotlightEnabled: spotlightEnabled,
@@ -130,16 +124,154 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 TemporaryImageSha256: temporaryImageHash,
                 RestoreAtUtc: restoreAtUtc,
                 IsApplied: false,
-                PreviousImageUnavailable: previousImageUnavailable);
-            CleanupOrphanedManagedFiles(currentLocalImagePath, temporaryImagePath, previousImagePath);
-            Trace("snapshot", $"previousMode={mode} slideshowFlag={slideshowEnabled} spotlightFlag={spotlightEnabled} previousImageUnavailable={previousImageUnavailable} visual=unverified");
+                BridgeImagePath: bridgeImagePath,
+                BridgeImageSha256: bridgeImageHash,
+                BridgeImageSource: bridgeSource);
+            CleanupOrphanedManagedFiles(currentLocalImagePath, temporaryImagePath, previousImagePath, bridgeImagePath);
+            Trace("snapshot", $"previousMode={mode} slideshowFlag={slideshowEnabled} spotlightFlag={spotlightEnabled} bridgeSource={bridgeSource} visual=unverified");
             return snapshot;
         }
         catch
         {
-            DeleteManagedFile(temporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
-            DeleteManagedFile(previousImagePath, LockScreenStatePaths.RestoreImagePrefix);
+            DeleteCaptureFile(temporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
+            DeleteCaptureFile(previousImagePath, LockScreenStatePaths.RestoreImagePrefix);
+            DeleteCaptureFile(bridgeImagePath, LockScreenStatePaths.BridgeImagePrefix);
             throw;
+        }
+    }
+
+    /// <summary>Captures a dynamic-mode image only when its source independently corroborates the stream.</summary>
+    /// <param name="mode">The dynamic mode active before capture.</param>
+    /// <param name="prayerSha256">SHA-256 of the prayer image that is about to be applied.</param>
+    /// <param name="cancellationToken">Token to cancel the stream read.</param>
+    /// <returns>The managed bridge path, its hash, and the capture source.</returns>
+    private async Task<(string Path, string Sha256, LockScreenBridgeSource Source)> CaptureDynamicBridgeAsync(
+        LockScreenBackgroundMode mode, string prayerSha256, CancellationToken cancellationToken)
+    {
+        string capturePath = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(".capture"));
+        try
+        {
+            string capturedHash;
+            try
+            {
+                capturedHash = await _native.CaptureImageStreamAsync(capturePath, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException || IsBridgeCaptureFailure(ex))
+            {
+                throw PreviousImageUnverified("stream-unavailable", ex);
+            }
+
+            if (string.IsNullOrWhiteSpace(capturedHash) || capturedHash.Length != 64 ||
+                !string.Equals(ComputeSha256(capturePath), capturedHash, StringComparison.OrdinalIgnoreCase))
+                throw PreviousImageUnverified("stream-hash-mismatch");
+            if (string.Equals(capturedHash, prayerSha256, StringComparison.OrdinalIgnoreCase))
+                throw PreviousImageUnverified("prayer-hash");
+            if (!MatchesDynamicSource(mode, capturedHash))
+                throw PreviousImageUnverified("stream-source-unverified");
+
+            string? extension = TryDetectImageExtension(capturePath);
+            if (extension is null)
+                throw PreviousImageUnverified("stream-format-unsupported");
+            string bridgePath = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(extension));
+            File.Move(capturePath, bridgePath);
+            Trace("bridge-capture", $"source=native-stream extension={extension} visual=unverified");
+            return (bridgePath, capturedHash, LockScreenBridgeSource.NativeStream);
+        }
+        finally
+        {
+            TryDeleteFile(capturePath);
+        }
+    }
+
+    private LockScreenPreviousImageUnverifiedException PreviousImageUnverified(string reason, Exception? cause = null)
+    {
+        Trace("snapshot-skipped", $"reason={reason} category={cause?.GetType().Name ?? "none"} visual=unverified");
+        return new LockScreenPreviousImageUnverifiedException(cause);
+    }
+
+    private bool MatchesDynamicSource(LockScreenBackgroundMode mode, string hash)
+    {
+        try
+        {
+            if (mode == LockScreenBackgroundMode.Spotlight)
+                return _native.MatchesSpotlightCreative(hash);
+
+            string? path = TryGetCurrentLocalImagePath();
+            return path is not null && !IsManagedCaptureSource(path) &&
+                   string.Equals(ComputeSha256(path), hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (IsBridgeCaptureFailure(ex))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Returns true when the native image URI points at an application-managed file.</summary>
+    /// <param name="currentImagePath">Current native image path, or null.</param>
+    /// <returns>True for temporary, restore, or bridge files.</returns>
+    private bool IsManagedCaptureSource(string? currentImagePath)
+    {
+        if (string.IsNullOrWhiteSpace(currentImagePath)) return false;
+        return LockScreenStatePaths.IsManagedFile(currentImagePath,
+                   LockScreenStatePaths.TemporaryImagePrefix, _directory) ||
+               LockScreenStatePaths.IsManagedFile(currentImagePath,
+                   LockScreenStatePaths.RestoreImagePrefix, _directory) ||
+               LockScreenStatePaths.IsManagedFile(currentImagePath,
+                   LockScreenStatePaths.BridgeImagePrefix, _directory);
+    }
+
+    /// <summary>Detects a supported image extension from the file header.</summary>
+    /// <param name="path">Image file to inspect.</param>
+    /// <returns>The extension, or null when the format is unsupported.</returns>
+    private static string? TryDetectImageExtension(string path)
+    {
+        Span<byte> header = stackalloc byte[8];
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        int read = stream.Read(header);
+        if (read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) return ".jpg";
+        if (read >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E &&
+            header[3] == 0x47 && header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A &&
+            header[7] == 0x0A) return ".png";
+        if (read >= 2 && header[0] == 0x42 && header[1] == 0x4D) return ".bmp";
+        return null;
+    }
+
+    /// <summary>Identifies failures that make a capture or source unverifiable.</summary>
+    /// <param name="exception">The capture exception.</param>
+    /// <returns>True for native and IO failures; false for programming errors.</returns>
+    private static bool IsBridgeCaptureFailure(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or SecurityException or InvalidDataException or
+            InvalidOperationException or NotSupportedException or TimeoutException or
+            System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException;
+
+    /// <summary>Deletes a file created during the current capture attempt without checking the active URI.</summary>
+    /// <param name="path">Managed file path, or null.</param>
+    /// <param name="prefix">Required managed prefix.</param>
+    private void DeleteCaptureFile(string? path, string prefix)
+    {
+        if (path is null || !LockScreenStatePaths.IsManagedFile(path, prefix, _directory)) return;
+        if (TryDeleteFile(path)) return;
+        _log?.Invoke("lock-screen.capture-cleanup", new IOException("A partial lock-screen capture file could not be deleted."));
+    }
+
+    /// <summary>Best-effort deletion of one file.</summary>
+    /// <param name="path">File path, or null.</param>
+    /// <returns>True when the file no longer exists.</returns>
+    private static bool TryDeleteFile(string? path)
+    {
+        try
+        {
+            if (path is not null && File.Exists(path)) File.Delete(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
         }
     }
 
@@ -150,13 +282,25 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         cancellationToken.ThrowIfCancellationRequested();
         if (!_native.IsSupported())
             throw new InvalidOperationException("The Windows user-profile lock-screen API is not supported.");
-        if (!IsRestored(snapshot) && !IsFallbackApplySource(snapshot))
-            throw new InvalidOperationException("The lock-screen state changed after its recovery snapshot was captured.");
+        if (!IsApplySourceUnchanged(snapshot))
+            throw PreviousImageUnverified("source-changed-before-apply");
         if (!string.Equals(ComputeSha256(snapshot.TemporaryImagePath), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The temporary lock-screen image does not match its saved hash.");
 
-        bool SourceUnchanged() => IsRestored(snapshot) || IsFallbackApplySource(snapshot);
-        await _native.SetImageAsync(snapshot.TemporaryImagePath, SourceUnchanged, cancellationToken).ConfigureAwait(false);
+        bool sourceChanged = false;
+        bool SourceUnchanged()
+        {
+            sourceChanged = !IsApplySourceUnchanged(snapshot);
+            return !sourceChanged;
+        }
+        try
+        {
+            await _native.SetImageAsync(snapshot.TemporaryImagePath, SourceUnchanged, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex) when (sourceChanged)
+        {
+            throw PreviousImageUnverified("source-changed-at-apply", ex);
+        }
         if (CheckTemporaryImage(snapshot) != LockScreenImageOwnership.TemporaryImage)
             throw new InvalidOperationException("Windows did not expose the newly selected lock-screen image for verification.");
 
@@ -200,10 +344,25 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         try
         {
             if (currentMode == LockScreenBackgroundMode.Unknown || string.IsNullOrWhiteSpace(currentImagePath) ||
-                !File.Exists(currentImagePath) || !File.Exists(snapshot.TemporaryImagePath) ||
-                !string.Equals(ComputeSha256(snapshot.TemporaryImagePath), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
+                !File.Exists(currentImagePath))
                 return LockScreenImageOwnership.Unknown;
             string currentHash = ComputeSha256(currentImagePath);
+
+            // A bridge is classified before the temporary-file check: the prayer image may
+            // already be gone, but the bridge still proves the dynamic mode was restored.
+            if (snapshot.RestoreRequested && snapshot.PreviousMode is
+                    (LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow) &&
+                snapshot.Version >= 2 && !string.IsNullOrWhiteSpace(snapshot.BridgeImagePath) &&
+                !string.IsNullOrWhiteSpace(snapshot.BridgeImageSha256) &&
+                string.Equals(currentHash, snapshot.BridgeImageSha256, StringComparison.OrdinalIgnoreCase) &&
+                (PathsEqual(currentImagePath, snapshot.BridgeImagePath) ||
+                 (snapshot.ActiveBridgeImagePath is not null &&
+                  PathsEqual(currentImagePath, snapshot.ActiveBridgeImagePath))))
+                return LockScreenImageOwnership.BridgeImage;
+
+            if (!File.Exists(snapshot.TemporaryImagePath) ||
+                !string.Equals(ComputeSha256(snapshot.TemporaryImagePath), snapshot.TemporaryImageSha256, StringComparison.OrdinalIgnoreCase))
+                return LockScreenImageOwnership.Unknown;
             if (snapshot.RestoreRequested && snapshot.PreviousImagePath is not null &&
                 PathsEqual(currentImagePath, snapshot.PreviousImagePath) &&
                 string.Equals(currentHash, snapshot.PreviousImageSha256, StringComparison.OrdinalIgnoreCase))
@@ -258,20 +417,39 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         cancellationToken.ThrowIfCancellationRequested();
         TraceNativeState("restore-before", snapshot);
 
-        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+        LockScreenRestoreSnapshot finalSnapshot = snapshot.PreviousMode switch
         {
-            string previousImagePath = snapshot.PreviousImagePath ??
-                throw new InvalidDataException("The previous Picture-mode image backup is missing.");
-            if (!File.Exists(previousImagePath) ||
-                !string.Equals(ComputeSha256(previousImagePath), snapshot.PreviousImageSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The previous Picture-mode image backup failed validation.");
+            LockScreenBackgroundMode.Picture =>
+                await RestorePictureAsync(snapshot, cancellationToken).ConfigureAwait(false),
+            _ when snapshot.Version >= 2 && snapshot.BridgeImagePath is not null =>
+                await RestoreDynamicBridgeAsync(snapshot, cancellationToken).ConfigureAwait(false),
+            // Version 1 dynamic journals stay mode-only; they cannot invent a bridge.
+            _ => RestoreLegacyDynamicMode(snapshot)
+        };
 
-            await _native.SetImageAsync(previousImagePath,
-                () => CheckTemporaryImage(snapshot) is LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
-                cancellationToken).ConfigureAwait(false);
-            if (!CurrentImageMatches(snapshot.PreviousImageSha256))
-                throw new InvalidOperationException("Windows did not confirm restoration of the previous Picture-mode image.");
-        }
+        if (!IsRestored(finalSnapshot))
+            throw new InvalidOperationException("The previous lock-screen mode or image could not be verified after restoration.");
+        TraceNativeState("restore-after", finalSnapshot);
+    }
+
+    /// <summary>Restores a Picture-mode backup through a fresh managed copy.</summary>
+    /// <param name="snapshot">The snapshot to restore.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The snapshot with the active restore path recorded.</returns>
+    private async Task<LockScreenRestoreSnapshot> RestorePictureAsync(LockScreenRestoreSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        string previousImagePath = snapshot.PreviousImagePath ??
+            throw new InvalidDataException("The previous Picture-mode image backup is missing.");
+        if (!File.Exists(previousImagePath) ||
+            !string.Equals(ComputeSha256(previousImagePath), snapshot.PreviousImageSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The previous Picture-mode image backup failed validation.");
+
+        await _native.SetImageAsync(previousImagePath,
+            () => CheckTemporaryImage(snapshot) is LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+            cancellationToken).ConfigureAwait(false);
+        if (!CurrentImageMatches(snapshot.PreviousImageSha256))
+            throw new InvalidOperationException("Windows did not confirm restoration of the previous Picture-mode image.");
 
         _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
             canWrite: () => CheckTemporaryImage(snapshot) is
@@ -283,21 +461,87 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         if (CheckTemporaryImage(snapshot) is not
             (LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage))
             throw new InvalidOperationException("The lock-screen source changed before the fresh restore copy was prepared.");
-        LockScreenRestoreSnapshot repaintSnapshot = PrepareRepaintCopy(snapshot);
-        string repaintPath = repaintSnapshot.PreviousMode == LockScreenBackgroundMode.Picture
-            ? repaintSnapshot.PreviousImagePath!
-            : repaintSnapshot.TemporaryImagePath;
-        await _native.SetImageForRestoreAsync(repaintPath,
-            () => CheckTemporaryImage(snapshot) is
-                LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
-            cancellationToken).ConfigureAwait(false);
+        LockScreenRestoreSnapshot finalSnapshot = PrepareRepaintCopy(snapshot);
+        try
+        {
+            await _native.SetImageForRestoreAsync(finalSnapshot.PreviousImagePath!,
+                () => CheckTemporaryImage(snapshot) is
+                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            // Some Windows sessions reject the replacement setter even though the file
+            // is valid. The file setter is the supported fallback for the same fresh copy.
+            await _native.SetImageAsync(finalSnapshot.PreviousImagePath!,
+                () => CheckTemporaryImage(snapshot) is
+                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage,
+                cancellationToken).ConfigureAwait(false);
+        }
         _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
-            canWrite: () => CheckTemporaryImage(repaintSnapshot) is
+            canWrite: () => CheckTemporaryImage(finalSnapshot) is
                 LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
+        return finalSnapshot;
+    }
 
-        if (!IsRestored(snapshot))
-            throw new InvalidOperationException("The previous lock-screen mode or image could not be verified after restoration.");
-        TraceNativeState("restore-after", repaintSnapshot);
+    /// <summary>Restores a version 1 dynamic journal by mode only.</summary>
+    /// <param name="snapshot">The legacy snapshot to restore.</param>
+    /// <returns>The unchanged snapshot.</returns>
+    private LockScreenRestoreSnapshot RestoreLegacyDynamicMode(LockScreenRestoreSnapshot snapshot)
+    {
+        _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
+            canWrite: () => CheckTemporaryImage(snapshot) is
+                LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage);
+        return snapshot;
+    }
+
+    /// <summary>Sets the captured bridge image, then restores the original dynamic mode flags.</summary>
+    /// <param name="snapshot">The version 2 snapshot to restore.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The snapshot with the active bridge path recorded.</returns>
+    private async Task<LockScreenRestoreSnapshot> RestoreDynamicBridgeAsync(LockScreenRestoreSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        string bridgePath = snapshot.BridgeImagePath!;
+        if (!File.Exists(bridgePath) ||
+            !string.Equals(ComputeSha256(bridgePath), snapshot.BridgeImageSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The captured lock-screen bridge image failed validation.");
+
+        LockScreenRestoreSnapshot working = snapshot;
+        LockScreenImageOwnership ownership = CheckTemporaryImage(working);
+        if (ownership == LockScreenImageOwnership.BridgeImage)
+        {
+            // The bridge was already selected before a crash. Keep it and finish the flags.
+        }
+        else if (ownership == LockScreenImageOwnership.TemporaryImage)
+        {
+            working = PrepareBridgeRepaintCopy(working);
+            try
+            {
+                await _native.SetImageForRestoreAsync(working.ActiveBridgeImagePath!,
+                    () => CheckTemporaryImage(working) is
+                        LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.BridgeImage,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                await _native.SetImageAsync(working.ActiveBridgeImagePath!,
+                    () => CheckTemporaryImage(working) is
+                        LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.BridgeImage,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            if (CheckTemporaryImage(working) != LockScreenImageOwnership.BridgeImage)
+                throw new InvalidOperationException("Windows did not expose the selected bridge image for verification.");
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                "The lock-screen source changed before the bridge image could be restored.");
+        }
+
+        _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
+            canWrite: () => CheckTemporaryImage(working) == LockScreenImageOwnership.BridgeImage);
+        return working;
     }
 
     /// <inheritdoc/>
@@ -326,7 +570,27 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) != snapshot.PreviousMode)
                 return false;
 
-            return snapshot.PreviousMode != LockScreenBackgroundMode.Picture || CurrentImageMatches(snapshot.PreviousImageSha256);
+            if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+                return CurrentImageMatches(snapshot.PreviousImageSha256);
+
+            // Version 1 journals remain mode-only for compatibility. A version 2
+            // dynamic journal must also prove the bridge or an external source is
+            // active: matching flags alone can still leave the prayer image visible.
+            if (snapshot.Version < 2 || snapshot.BridgeImagePath is null)
+                return true;
+
+            string? currentImagePath = TryGetCurrentLocalImagePath();
+            if (currentImagePath is null)
+            {
+                // Windows can stop exposing the Picture URI once the dynamic flags are
+                // back. That only proves restoration after this journal's restore has
+                // set and verified the bridge (RestoreRequested); before that, matching
+                // flags can still hide the prayer image in the Picture slot.
+                return snapshot.RestoreRequested;
+            }
+            LockScreenImageOwnership ownership =
+                ClassifyImageOwnership(snapshot, currentImagePath, snapshot.PreviousMode);
+            return ownership is LockScreenImageOwnership.BridgeImage or LockScreenImageOwnership.DifferentImage;
         }
         catch (Exception ex) when (IsVerificationFailure(ex))
         {
@@ -334,16 +598,29 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         }
     }
 
-    /// <summary>Confirms the unchanged Picture source state for a fallback journal before apply.</summary>
-    /// <param name="snapshot">Snapshot captured with <see cref="LockScreenRestoreSnapshot.PreviousImageUnavailable"/>.</param>
-    /// <returns>True when the current state is still the Picture mode observed at capture.</returns>
-    private bool IsFallbackApplySource(LockScreenRestoreSnapshot snapshot)
+    /// <summary>Confirms the lock-screen source still matches the captured state before a first apply.</summary>
+    /// <param name="snapshot">Snapshot captured immediately before apply.</param>
+    /// <returns>True when the captured Picture source or dynamic mode is still current.</returns>
+    private bool IsApplySourceUnchanged(LockScreenRestoreSnapshot snapshot) =>
+        snapshot.PreviousMode == LockScreenBackgroundMode.Picture
+            ? !snapshot.PreviousImageUnavailable && IsRestored(snapshot)
+            : IsDynamicApplySourceUnchanged(snapshot);
+
+    /// <summary>Confirms that the captured dynamic mode and its verified source are still current.</summary>
+    /// <param name="snapshot">Snapshot captured immediately before apply.</param>
+    /// <returns>True when the dynamic mode and source still match the capture.</returns>
+    private bool IsDynamicApplySourceUnchanged(LockScreenRestoreSnapshot snapshot)
     {
-        if (!snapshot.PreviousImageUnavailable || snapshot.IsApplied) return false;
+        if (snapshot.RestoreRequested ||
+            snapshot.PreviousMode is not (LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow))
+            return false;
         try
         {
             (int slideshowEnabled, int spotlightEnabled) = _native.ReadModeFlags();
-            return LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) == LockScreenBackgroundMode.Picture;
+            return slideshowEnabled == snapshot.PreviousSlideshowEnabled &&
+                   spotlightEnabled == snapshot.PreviousSpotlightEnabled &&
+                   LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) == snapshot.PreviousMode &&
+                   snapshot.BridgeImageSha256 is { } hash && MatchesDynamicSource(snapshot.PreviousMode, hash);
         }
         catch (Exception ex) when (IsVerificationFailure(ex))
         {
@@ -364,34 +641,51 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         _cacheRepair?.Cleanup(snapshot);
         DeleteManagedFile(snapshot.TemporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix);
         DeleteManagedFile(snapshot.PreviousImagePath, LockScreenStatePaths.RestoreImagePrefix);
+        DeleteManagedFile(snapshot.BridgeImagePath, LockScreenStatePaths.BridgeImagePrefix);
+        DeleteManagedFile(snapshot.ActiveBridgeImagePath, LockScreenStatePaths.BridgeImagePrefix);
     }
 
-    /// <summary>Copies the transaction image to a fresh managed name and journals that identity.</summary>
+    /// <summary>Copies the Picture backup to a fresh managed name and journals that identity.</summary>
     /// <param name="snapshot">The restore snapshot being invalidated.</param>
     /// <returns>A snapshot whose active restore image has a new file name.</returns>
     private LockScreenRestoreSnapshot PrepareRepaintCopy(LockScreenRestoreSnapshot snapshot)
     {
-        bool restoresPictureImage = snapshot.PreviousMode == LockScreenBackgroundMode.Picture;
-        string source = restoresPictureImage ? snapshot.PreviousImagePath! : snapshot.TemporaryImagePath;
-        string expectedHash = restoresPictureImage ? snapshot.PreviousImageSha256! : snapshot.TemporaryImageSha256;
-        // The journal validates TemporaryImagePath against the temporary prefix and
-        // PreviousImagePath against the restore prefix. A dynamic-mode repaint is a
-        // fresh temporary source, not a Picture backup.
-        string fresh = Path.Combine(_directory, restoresPictureImage
-            ? LockScreenStatePaths.NewRestoreImageName(Path.GetExtension(source))
-            : LockScreenStatePaths.NewTemporaryImageName(Path.GetExtension(source)));
-        string freshPrefix = restoresPictureImage
-            ? LockScreenStatePaths.RestoreImagePrefix
-            : LockScreenStatePaths.TemporaryImagePrefix;
+        string source = snapshot.PreviousImagePath ??
+            throw new InvalidDataException("The previous Picture-mode image backup is missing.");
+        string expectedHash = snapshot.PreviousImageSha256 ??
+            throw new InvalidDataException("The previous Picture-mode image hash is missing.");
+        // TrySetLockScreenImageAsync requires a different file name on replacement.
+        string fresh = Path.Combine(_directory,
+            LockScreenStatePaths.NewRestoreImageName(Path.GetExtension(source)));
         File.Copy(source, fresh, overwrite: false);
         if (!string.Equals(ComputeSha256(fresh), expectedHash, StringComparison.OrdinalIgnoreCase))
         {
-            DeleteManagedFile(fresh, freshPrefix);
+            DeleteCaptureFile(fresh, LockScreenStatePaths.RestoreImagePrefix);
             throw new InvalidDataException("The fresh restore image does not match the transaction hash.");
         }
-        LockScreenRestoreSnapshot updated = restoresPictureImage
-            ? snapshot with { PreviousImagePath = fresh }
-            : snapshot with { TemporaryImagePath = fresh };
+        LockScreenRestoreSnapshot updated = snapshot with { PreviousImagePath = fresh };
+        _persistSnapshot?.Invoke(updated);
+        return updated;
+    }
+
+    /// <summary>Copies the captured bridge to a fresh managed name and journals that identity.</summary>
+    /// <param name="snapshot">The snapshot being restored.</param>
+    /// <returns>A snapshot whose active bridge path is the fresh copy.</returns>
+    private LockScreenRestoreSnapshot PrepareBridgeRepaintCopy(LockScreenRestoreSnapshot snapshot)
+    {
+        string source = snapshot.BridgeImagePath ??
+            throw new InvalidDataException("The captured lock-screen bridge image is missing.");
+        string expectedHash = snapshot.BridgeImageSha256 ??
+            throw new InvalidDataException("The captured lock-screen bridge image hash is missing.");
+        string fresh = Path.Combine(_directory,
+            LockScreenStatePaths.NewBridgeImageName(Path.GetExtension(source)));
+        File.Copy(source, fresh, overwrite: false);
+        if (!string.Equals(ComputeSha256(fresh), expectedHash, StringComparison.OrdinalIgnoreCase))
+        {
+            DeleteCaptureFile(fresh, LockScreenStatePaths.BridgeImagePrefix);
+            throw new InvalidDataException("The fresh bridge image does not match the captured hash.");
+        }
+        LockScreenRestoreSnapshot updated = snapshot with { ActiveBridgeImagePath = fresh };
         _persistSnapshot?.Invoke(updated);
         return updated;
     }
@@ -491,11 +785,14 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <param name="prefix">Required managed-file prefix.</param>
     private void DeleteManagedFile(string? path, string prefix)
     {
-        if (!LockScreenStatePaths.IsManagedFile(path ?? "", prefix, _directory)) return;
+        if (path is null || !LockScreenStatePaths.IsManagedFile(path, prefix, _directory)) return;
         try
         {
             string? currentImagePath = TryGetCurrentLocalImagePath();
-            if (currentImagePath is not null && PathsEqual(currentImagePath, path!)) return;
+            // Fail closed: when the active URI cannot be read, a managed file may still
+            // be displayed. Leave it for a later orphan pass instead of deleting it.
+            if (currentImagePath is null) return;
+            if (PathsEqual(currentImagePath, path)) return;
             if (File.Exists(path)) File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
@@ -511,7 +808,8 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         try
         {
             foreach (string prefix in new[] { LockScreenStatePaths.TemporaryImagePrefix,
-                         LockScreenStatePaths.RestoreImagePrefix, LockScreenStatePaths.CacheBackupPrefix })
+                         LockScreenStatePaths.RestoreImagePrefix, LockScreenStatePaths.BridgeImagePrefix,
+                         LockScreenStatePaths.CacheBackupPrefix })
             {
                 foreach (string file in Directory.EnumerateFiles(_directory, prefix + "*", SearchOption.TopDirectoryOnly))
                 {
@@ -555,20 +853,42 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <exception cref="InvalidDataException">The snapshot is not a valid application-owned transaction.</exception>
     private void ValidateSnapshotPaths(LockScreenRestoreSnapshot snapshot)
     {
-        if (snapshot.Version != 1 ||
+        if (snapshot.Version is not (1 or 2) ||
             !LockScreenStatePaths.IsManagedFile(snapshot.TemporaryImagePath, LockScreenStatePaths.TemporaryImagePrefix, _directory) ||
             string.IsNullOrWhiteSpace(snapshot.TemporaryImageSha256) || snapshot.TemporaryImageSha256.Length != 64)
             throw new InvalidDataException("The lock-screen snapshot is not a valid application-owned transaction.");
+        bool hasBridge = snapshot.BridgeImagePath is not null || snapshot.BridgeImageSha256 is not null ||
+                         snapshot.BridgeImageSource != LockScreenBridgeSource.None ||
+                         snapshot.ActiveBridgeImagePath is not null;
         if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
         {
             if (!LockScreenStatePaths.IsManagedFile(snapshot.PreviousImagePath ?? "", LockScreenStatePaths.RestoreImagePrefix, _directory) ||
                 string.IsNullOrWhiteSpace(snapshot.PreviousImageSha256) || snapshot.PreviousImageSha256.Length != 64)
                 throw new InvalidDataException("The previous Picture-mode image backup is invalid.");
+            if (hasBridge)
+                throw new InvalidDataException("A Picture-mode journal must not contain a dynamic bridge image.");
         }
         else if (snapshot.PreviousMode is not (LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow) ||
                  snapshot.PreviousImagePath is not null || snapshot.PreviousImageSha256 is not null)
         {
             throw new InvalidDataException("The saved previous lock-screen mode or image backup is invalid.");
+        }
+        else if (snapshot.Version == 1)
+        {
+            if (hasBridge)
+                throw new InvalidDataException("A version 1 dynamic journal must not contain a bridge image.");
+        }
+        else
+        {
+            if (!LockScreenStatePaths.IsManagedFile(snapshot.BridgeImagePath ?? "",
+                    LockScreenStatePaths.BridgeImagePrefix, _directory) ||
+                string.IsNullOrWhiteSpace(snapshot.BridgeImageSha256) || snapshot.BridgeImageSha256.Length != 64 ||
+                snapshot.BridgeImageSource is not (LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.EmbeddedBundle))
+                throw new InvalidDataException("The dynamic lock-screen bridge image is invalid.");
+            if (snapshot.ActiveBridgeImagePath is not null &&
+                !LockScreenStatePaths.IsManagedFile(snapshot.ActiveBridgeImagePath,
+                    LockScreenStatePaths.BridgeImagePrefix, _directory))
+                throw new InvalidDataException("The active bridge image path is invalid.");
         }
         if (snapshot.CacheBackups is null)
             throw new InvalidDataException("The derived-cache recovery list is missing.");
@@ -606,7 +926,11 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             try
             {
                 string current = _native.GetCurrentLocalImagePath();
-                role = PathsEqual(current, snapshot.TemporaryImagePath) ? "temporary" : "other";
+                role = PathsEqual(current, snapshot.TemporaryImagePath) ? "temporary"
+                    : snapshot.PreviousImagePath is not null && PathsEqual(current, snapshot.PreviousImagePath) ? "restoration"
+                    : snapshot.BridgeImagePath is not null && PathsEqual(current, snapshot.BridgeImagePath) ? "bridge"
+                    : snapshot.ActiveBridgeImagePath is not null && PathsEqual(current, snapshot.ActiveBridgeImagePath) ? "bridge-fresh"
+                    : "other";
             }
             catch (Exception) { }
             Trace(action, $"mode={LockScreenModeLogic.Resolve(slideshow, spotlight)} slideshowFlag={slideshow} spotlightFlag={spotlight} apiUriRole={role} verification=config-only visual=unverified");

@@ -105,6 +105,8 @@ menyimpan gambar hanya di memori. Hash sumber/cache yang benar tetap tidak boleh
 
 Pemulihan **gambar Spotlight yang sedang terlihat ketika sesi tetap terkunci**, tanpa unlock→lock, di-skip untuk finalisasi ini. Belum ada rute lengkap yang dapat dibuktikan dalam batas tanpa admin, tanpa private API/manipulasi sesi, dan tanpa mengganti Spotlight menjadi Picture permanen. Ini keputusan kelayakan dalam batas tersebut, bukan klaim bahwa semua versi Windows mustahil melakukannya.
 
+Build 2.9.5 menambahkan bridge best-effort: gambar yang dikembalikan `GetImageStream()` dipasang lagi sebelum mode asli dipulihkan. Sejak 2.9.6 bridge hanya dipakai bila stream terbukti berasal dari sumber yang sama dengan gambar yang tampil; bila tidak, transaksi dilewati. Bridge tidak mengubah keputusan historis di atas dan tidak membuktikan repaint pada sesi yang sama; hasilnya tetap `visual=unverified`.
+
 ## Bukti pengguna, bukan hasil simulasi
 
 Pada uji R2: trigger 11:35:55.792, deadline 12:35:55.792, hasil restore 12:35:57.088. Pada 12.37 pengguna masih melihat gambar sholat hingga unlock→lock. **Penerimaan visual tetap GAGAL.** Durasi transaksi tersebut 60 menit; konfigurasi 10 menit dari transaksi selanjutnya tidak dipakai untuk menafsirkan kasus itu.
@@ -131,7 +133,7 @@ Keberhasilan setter/configuration berbeda dari bukti visual pada sesi locked yan
 
 - Opt-in penggantian gambar, auto-lock, konfigurasi, Startup, journal recovery, dan mitigasi deadline yang sudah ada tidak dihapus atau diaktifkan ulang oleh keputusan SKIP.
 - Pengaturan mode asal tetap dicoba dipulihkan oleh alur yang ada; untuk Spotlight/Slideshow jangan menganggap status mode sebagai jaminan gambar aktif pulih tepat setelah durasi.
-- Bila mode Picture menunjuk ke berkas yang sudah tidak dapat diakses (misalnya sisa gambar sementara dari sesi sebelumnya), uji tidak digagalkan. Sebelum memasang gambar sholat, aplikasi mencatat **Spotlight** sebagai mode pemulihan yang aman. Mempertahankan Picture tanpa berkas akan meninggalkan gambar sholat sebagai gambar lock screen setelah durasi; karena itu fallback ini disengaja dan dicatat di log.
+- Bila mode Picture menunjuk ke berkas yang sudah tidak dapat diakses (misalnya sisa gambar sementara dari sesi sebelumnya), transaksi 2.9.6 dilewati karena gambar sebelumnya tidak dapat diverifikasi. Versi 2.9.0 mencatat **Spotlight** sebagai mode pemulihan pengganti; fallback itu dihapus agar aplikasi tidak meninggalkan gambar sholat di layar tanpa bukti pemulihan.
 - Mode standar tidak memakai desktop-wallpaper fallback, elevasi, unlock→lock otomatis, perubahan power plan global, atau force-kill LockApp. Opsi lanjutan 2.8.0 hanya menambahkan helper UAC dan replace cache terjurnal seperti dijelaskan di atas; force-kill dan unlock→lock otomatis tetap tidak dipakai.
 - Fitur Taskbar Window native merupakan opsi terpisah; keberhasilannya tidak mengubah penerimaan lock screen ini.
 
@@ -143,9 +145,36 @@ Path + SHA256 tetap diverifikasi seperti sebelumnya. Berkas yang masih ditampilk
 
 Windows mengikat turunan gambar lock screen ke **path sumber**, bukan ke isi berkas. Memakai ulang satu path membuat Windows membuka slot cache lama yang bisa berisi turunan gambar lama atau kosong. Bukti pengguna pada satu mesin yang sama: setelah isi `SystemData` dikosongkan, mode Picture/Spotlight/Slideshow normal, tetapi uji 2.4.0 dengan path stabil hanya menghasilkan hitam pekat; 2.3.1 dengan path GUID menghasilkan slot `LockScreen_D`/`LockScreen_E` dan gambar sholat yang benar. Path GUID memaksa Windows mengalokasikan slot baru tanpa UAC dan tanpa menyentuh cache sistem.
 
-Konsekuensinya, entri `Recent pictures` dapat bertambah. Aplikasi tidak menghapus entri lama. Bila perlu, bersihkan manual lewat **Settings → Personalization → Lock screen → Browse/riwayat gambar**. Jangan mengubah Registry, menaikkan privilege, restart LockApp, atau menghapus paksa cache sistem untuk tujuan ini.
+Perubahan 2.9.1: slot yang berisi gambar sholat tidak dicadangkan sebagai gambar asli, sehingga slot itu tidak dikembalikan ke gambar sholat pada setiap pemulihan. Pemulihan Spotlight/Slideshow tidak lagi memilih gambar sholat sebagai gambar Picture terakhir; mode asal ditulis tanpa memasang gambar baru. Setelah pemulihan Picture berhasil, slot gambar sholat milik aplikasi dihapus.
+
+Perubahan 2.9.2: pemulihan memakai setter alternatif jika Windows menolak salinan restore, dan pembersihan dilakukan setelah semua jalur restore yang berhasil. Untuk Spotlight/Slideshow, hash gambar transaksi masuk antrean pembersihan yang diproses saat unlock/lock berikutnya. Dialog pembersihan menampilkan thumbnail sehingga pengguna memilih slot sendiri; tidak ada penghapusan seluruh riwayat secara default.
+
+Perubahan 2.9.3: dialog pembersihan memakai grid 8 kolom (tujuh slot ditambah satu sel kosong, slot kedelapan mengisi baris, sisanya turun baris) tanpa scroll horizontal; thumbnail dan pilihan kartu diperbaiki. Paket uji menyertakan probe read-only `LockScreen.GetImageStream()` sebagai aplikasi unpackaged. Probe itu belum membuktikan bahwa gambar Spotlight/Slideshow yang sedang terlihat dapat diambil atau dipasang kembali; kode bridge belum dimasukkan. Hasil probe di PC menentukan langkah berikutnya.
+
+Perubahan 2.9.4: indikator pilihan di dialog dipindah ke samping label Slot agar tidak menutupi thumbnail; klik di mana saja pada kartu tetap memilih. Panel riwayat gambar memakai latar turunan tema yang lebih tegas pada tema gelap, dan judul kartu Windows Classic memakai header bergaya shell. Probe v2 melaporkan objek stream terpisah dari byte yang benar-benar terbaca, mencoba cast `IRandomAccessStream`, `AsStreamForRead`, `IInputStream`, dan `DataReader`, serta membaca folder Slideshow dari registry. Probe tetap hanya membaca. Kode bridge, gambar bundle, dan transaksi backup/restore cache belum dimasukkan; semuanya disiapkan untuk 2.9.5 setelah hasil probe Picture, Spotlight, dan Slideshow dinilai.
+
+Perubahan 2.9.5: mode Spotlight/Slideshow sekarang menyalin stream gambar yang sedang tampil ke berkas terkelola dan memakai salah satu dari delapan foto masjid bawaan sebagai cadangan bila stream tidak dapat dibaca, kosong, terlalu besar, sama dengan gambar sholat, atau menunjuk berkas milik aplikasi. Restore memilih salinan bridge baru sebelum menulis flag mode; jurnal v2 menyimpan path, hash, dan sumber bridge, sedangkan jurnal v1 tetap dipulihkan dengan mode saja. URI gambar dinamis yang tidak lagi diekspos Windows hanya diterima sebagai bukti pulih setelah restore diminta; sebelum itu jurnal dipertahankan. Pemulihan cache mengembalikan master tiap slot lebih dulu, lalu varian; varian hanya dihapus bila hash-nya terbukti milik transaksi, master sudah kembali ke versi asli, dan stempel waktu master lebih baru. Stempel waktu yang sama dianggap tidak pasti dan varian dipulihkan. Ini tetap bukan bukti piksel: stream dapat berisi gambar yang berbeda dari yang terlihat, dan LockApp dapat mempertahankan permukaan lama pada sesi terkunci.
+
+Probe v3 menambahkan `stream_matches_original_image=ya/tidak/tidak diketahui`. Probe tetap hanya membaca. Hasil Picture, Spotlight, dan Slideshow di PC tetap menentukan apakah bridge memadai; jangan menyebut visual lulus sebelum ada bukti pada layar kunci nyata.
+
+Slot lama dari versi sebelumnya bisa dibersihkan lewat **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen**. Pembersihan menyentuh data sistem Windows yang tidak didokumentasikan untuk diedit, jadi statusnya adalah tindakan lanjutan di luar dukungan resmi Microsoft. Slot dicadangkan sebelum dihapus, hanya SID pengguna saat ini yang disentuh, dan slot yang cocok dengan gambar aktif dipertahankan. Jika helper izin gagal, pembersihan dibatalkan dan riwayat dibiarkan.
 
 Bagian ini tidak mengubah batas verifikasi: status tetap `verification=config-only visual=unverified` sampai penerimaan visual dilakukan pada Windows nyata.
+
+## Perubahan perilaku pada 2.9.6
+
+Apply hanya berjalan bila gambar sebelumnya bisa dibuktikan. Bila tidak, aplikasi tidak mengganti apa pun: tidak ada setter, tidak ada jurnal, dan mode lock screen dibiarkan apa adanya. Ini menggantikan pendekatan 2.9.5 yang memakai foto masjid bawaan sebagai bridge ketika stream tidak terbaca.
+
+- **Spotlight** memerlukan SHA-256 stream `LockScreen.GetImageStream()` yang sama dengan berkas di folder `Assets` provider Spotlight yang dirujuk registry `...\CurrentVersion\LockScreen\Creative` (`LandscapeAssetPath` atau `PortraitAssetPath`). Path harus absolut, tepat di folder itu, bukan reparse point, dan hash harus cocok.
+- **Slideshow dan Picture** memerlukan kecocokan dengan berkas lokal yang dilaporkan Windows dan berkas itu bukan berkas terkelola aplikasi.
+- Bila verifikasi gagal, status menjelaskan bahwa gambar tidak diubah karena gambar sebelumnya belum dapat diverifikasi. Jadwal dan pengingat tetap berjalan.
+- Fallback ke delapan foto masjid bawaan sudah tidak dipakai. `EmbeddedBundle` hanya dipertahankan untuk kompatibilitas jurnal lama. Foto masjid tetap tertanam dan kreditnya tetap ada.
+- Antrean hash `history-cleanup-hashes.json` tidak lagi diproses. Slot cache tidak dihapus otomatis saat startup atau unlock; berkas antrean lama dibiarkan utuh.
+- Penghapusan manual di dialog riwayat hanya berjalan untuk slot terpilih yang tidak aktif, berada di mode Picture, dan identitas berkasnya tidak berubah antara inspeksi, karantina, dan hapus. Di Spotlight/Slideshow slot dilaporkan dilewati, bukan dihapus.
+- `LockScreen_Z` selalu dilindungi dan tidak pernah dihapus; dialog tetap menampilkannya dengan label “Slot Z (cadangan Windows)”.
+- Helper izin memberi akses ke semua berkas yang didukung di slot, termasuk varian bernomor. Ini memperbaiki regresi 2.9.6 ketika master sudah hilang tetapi varian bernomor gagal dihapus karena akses ditolak.
+- Folder karantina dipangkas setelah 7 hari. Pemangkasan mendukung struktur datar dan satu tingkat `LockScreen_*`, memeriksa seluruh isi sebelum menghapus, memakai handle terpin, dan tidak rekursif. Junction dihapus sebagai link tanpa menyentuh target; root junction dan subfolder tak terduga dibiarkan.
+- Menghapus berkas slot tidak membuat layar kunci kosong. Layar yang sedang terkunci mempertahankan frame terakhir; tampilan Spotlight/Slideshow muncul setelah unlock lalu lock lagi.
 
 ## Updater menunggu pemulihan
 
@@ -159,7 +188,7 @@ Kasus ini masuk batas `visual=unverified`: path + SHA256 dan mode flag yang bena
 
 Korelasinya dengan regresi awal 2.4.0: versi itu sempat mengganti path GUID dengan satu nama stabil per peran. Panduan paket pemulihan manual mencatat bahwa reset satu slot hanya sementara karena pemilihan gambar lain dapat memakai slot riwayat lain yang masih berisi cache lama. Uji A/B setelah cache dikosongkan mengonfirmasi bahwa path stabil menghasilkan hitam, sedangkan path GUID menghasilkan slot baru dan gambar yang benar. Kini perilaku GUID dikembalikan, dengan seluruh jaminan safety 2.4.0 dipertahankan.
 
-Batasnya tetap tegas: paket pemulihan itu tindakan manual satu kali untuk cache yang sudah lama, bukan bagian aplikasi. Ia tidak menghapus entri `Recent pictures`, tidak mengubah config/journal aplikasi, dan tidak mengubah perilaku aplikasi. Aplikasi tidak mengadopsi UAC, penghentian LockApp, rename cache sistem, atau penghapusan isi `SystemData`; penghapusan manual yang pernah dilakukan pengguna adalah pemulihan satu kali dan sebaiknya tidak diulang tanpa kebutuhan nyata. Entri lama tetap dibersihkan manual lewat Settings Windows.
+Paket pemulihan manual itu tetap bukan bukti bahwa semua operasi cache aman untuk dijalankan otomatis. Aplikasi 2.9.1 memakai helper izin yang sudah ada untuk operasi terbatas: melewati slot gambar sholat saat cache repair, menghapus slot milik transaksi setelah pemulihan Picture, dan membersihkan riwayat lewat tombol diagnostik dengan cadangan. Aplikasi tidak restart LockApp dan tidak mengambil alih ownership folder sistem. Jika ada slot yang tidak dapat diverifikasi, aplikasi membiarkannya dan mencatatnya di log.
 
 Riset lengkap, 10 sumber primer/14 kutipan literal, dan bukti transaksi disimpan dalam arsip finalisasi di luar repo. Dokumen ini tidak menyatakan uji visible lock screen baru telah dilakukan.
 

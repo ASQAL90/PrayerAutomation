@@ -80,6 +80,19 @@
             <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="HeaderTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource CardHeaderBackgroundBrush}"
+                                BorderBrush="{DynamicResource CardHeaderBorderBrush}"
+                                BorderThickness="{DynamicResource CardHeaderBorderThickness}"
+                                Padding="{DynamicResource CardHeaderPadding}"
+                                CornerRadius="2">
+                            <ContentPresenter Content="{Binding}" RecognizesAccessKey="True" />
+                        </Border>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="FormBodyText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="FontSize" Value="14" />
@@ -818,7 +831,7 @@
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="Penyimpanan &amp; diagnostik" Style="{StaticResource CardGroup}">
+                            <GroupBox x:Name="StorageDiagnosticsGroup" Header="Penyimpanan &amp; diagnostik" Style="{StaticResource CardGroup}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource FormHelpText}" Name="StorageSummaryText" AutomationProperties.AutomationId="StorageSummaryText" Text="Menghitung pemakaian…" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Log disimpan di folder data pengguna dan dipotong otomatis (2 MB, tiga berkas, disimpan 30 hari). Cache berisi unduhan pembaruan dan gambar lock screen sementara; pengaturan tidak dihapus." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
@@ -829,6 +842,18 @@
                                         <Button Name="ResetConfigButton" Content="Reset pengaturan awal" AutomationProperties.AutomationId="ResetConfigButton" Style="{StaticResource SettingsActionButton}" Click="ResetConfig_Click" ToolTip="Hapus pengaturan dan cadangannya, lalu kembalikan nilai awal seperti instal baru. Log, unduhan, dan catatan pemulihan lock screen tidak diubah. Perubahan form yang belum disimpan akan dibatalkan." />
                                         <Button Name="ExportDiagnosticsButton" Content="Ekspor diagnostik" AutomationProperties.AutomationId="ExportDiagnosticsButton" Style="{StaticResource SettingsActionButton}" Click="ExportDiagnostics_Click" ToolTip="Simpan laporan berisi versi, ringkasan pengaturan, ukuran berkas, dan cuplikan log yang sudah disanitasi." />
                                     </WrapPanel>
+                                    <Border x:Name="LockScreenHistoryCallout" Margin="0,10,0,0" Padding="10"
+                                            Background="{DynamicResource CalloutBackgroundBrush}"
+                                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                                            CornerRadius="{DynamicResource CardCornerRadius}">
+                                        <StackPanel>
+                                            <TextBlock Text="Riwayat gambar lock screen" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Windows menyimpan beberapa gambar lock screen terakhir. Membersihkan riwayat tidak menghapus berkas gambar asli atau gambar yang sedang dipakai." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,2" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Tindakan lanjutan: Windows tidak menyediakan cara resmi untuk membersihkan riwayat ini. Aplikasi hanya menghapus slot riwayat yang cocok dan menyimpan cadangannya. Pilih mode Picture dan gambar biasa sebelum membersihkan." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                            <Button Name="ClearLockScreenHistoryButton" Content="Bersihkan riwayat gambar lock screen" AutomationProperties.AutomationId="ClearLockScreenHistoryButton" Style="{StaticResource SettingsActionButton}" MinWidth="260" HorizontalAlignment="Left" Click="ClearLockScreenHistory_Click" ToolTip="Hapus riwayat gambar lock screen selain gambar yang sedang dipakai. Tindakan ini di luar dukungan resmi Microsoft." />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Name="LockScreenHistoryStatusText" AutomationProperties.AutomationId="LockScreenHistoryStatusText" Foreground="{DynamicResource MutedTextBrush}" Text="Belum diperiksa." TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
                                     <TextBlock Style="{StaticResource FormHelpText}" Name="StorageStatusText" AutomationProperties.AutomationId="StorageStatusText" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                 </StackPanel>
                             </GroupBox>

@@ -30,6 +30,13 @@ internal static class ThemeManager
         resources["SuccessTextBrush"] = ToBrush(Current.SuccessText);
         resources["WarningTextBrush"] = ToBrush(Current.WarningText);
         resources["NoteTextBrush"] = ToBrush(Current.NoteText);
+        resources["CalloutBackgroundBrush"] = ToBrush(ThemeCatalog.CalloutBackground(Current));
+        resources["CardHeaderBackgroundBrush"] = ToBrush(ThemeCatalog.CardGroupHeaderBackground(Current));
+        resources["CardHeaderBorderBrush"] = ToBrush(ThemeCatalog.CardGroupHeaderBorder(Current));
+        resources["CardHeaderBorderThickness"] = new Thickness(ThemeCatalog.CardGroupHeaderThickness(Current));
+        resources["CardHeaderPadding"] = ThemeCatalog.CardGroupHeaderThickness(Current) > 0
+            ? new Thickness(4, 0, 4, 0)
+            : new Thickness(0);
         resources["CardCornerRadius"] = new CornerRadius(Current.CornerRadius);
         AppBranding.Apply(resources, Current);
     }

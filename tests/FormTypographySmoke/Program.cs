@@ -236,6 +236,7 @@ internal static class Program
                 Check(settingsScroll.VerticalOffset >= settingsScroll.ScrollableHeight - 1, "The complete settings content must remain reachable by scrolling.");
             }
             Check(JsonSerializer.Serialize(settings, settingsType) == settingsBefore, "Layout/copy tests must not change synthetic saved settings.");
+            VerifyThemeSurfaces(window, application, assembly, tabs);
             VerifyDropdownText(window, application, assembly, tabs, output);
             VerifyStartupAbsent(application);
         }
@@ -389,6 +390,86 @@ internal static class Program
         // than a rounded TextBlock at the exact end of a word.
         measured.Measure(new Size(text.ActualWidth + 1, double.PositiveInfinity));
         return measured.DesiredSize.Height;
+    }
+
+    /// <summary>Verifies the derived callout and settings-card header surfaces across all themes.</summary>
+    /// <param name="window">Main window under test.</param>
+    /// <param name="application">Application used to apply theme presets.</param>
+    /// <param name="assembly">Product assembly containing the theme catalog.</param>
+    /// <param name="tabs">Main tab control.</param>
+    private static void VerifyThemeSurfaces(Window window, Application application, Assembly assembly, TabControl tabs)
+    {
+        Type manager = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!;
+        MethodInfo apply = manager.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!;
+        Type catalogType = assembly.GetType("PrayerAutomation.UI.ThemeCatalog", true)!;
+        var catalog = (IEnumerable)catalogType
+            .GetProperty("All", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+        MethodInfo calloutOf = catalogType.GetMethod("CalloutBackground", BindingFlags.Public | BindingFlags.Static)!;
+        MethodInfo headerBackgroundOf = catalogType.GetMethod("CardGroupHeaderBackground", BindingFlags.Public | BindingFlags.Static)!;
+        MethodInfo headerThicknessOf = catalogType.GetMethod("CardGroupHeaderThickness", BindingFlags.Public | BindingFlags.Static)!;
+        Border callout = (Border)window.FindName("LockScreenHistoryCallout")!;
+        GroupBox storage = (GroupBox)window.FindName("StorageDiagnosticsGroup")!;
+        tabs.SelectedIndex = 3;
+        Pump();
+        storage.ApplyTemplate();
+        storage.UpdateLayout();
+        Pump();
+        int themes = 0, calloutChecks = 0, headerChecks = 0;
+        foreach (object theme in catalog)
+        {
+            string id = (string)theme.GetType().GetProperty("Id")!.GetValue(theme)!;
+            apply.Invoke(null, [application, id]);
+            Pump();
+            themes++;
+
+            Brush surface = (Brush)window.FindResource("SurfaceBrush");
+            Brush surfaceAlt = (Brush)window.FindResource("SurfaceAltBrush");
+            Check(callout.Background is SolidColorBrush && surfaceAlt is SolidColorBrush && surface is SolidColorBrush,
+                id + ": callout and surface brushes must be solid.");
+            if (callout.Background is SolidColorBrush calloutInk && surfaceAlt is SolidColorBrush altInk && surface is SolidColorBrush surfaceInk)
+            {
+                string expectedCallout = (string)calloutOf.Invoke(null, [theme])!;
+                Check(calloutInk.Color == (Color)ColorConverter.ConvertFromString(expectedCallout),
+                    id + ": callout background must match the derived theme color.");
+                if (id is "dark" or "nord" or "dracula")
+                {
+                    double ratio = Contrast(calloutInk.Color, surfaceInk.Color);
+                    Check(ratio >= 1.25, id + ": callout contrast " +
+                        ratio.ToString("0.00", CultureInfo.InvariantCulture) + ":1 must be at least 1.25:1.");
+                }
+                else
+                {
+                    Check(calloutInk.Color == altInk.Color, id + ": non-dark callout must stay SurfaceAlt.");
+                }
+                calloutChecks++;
+            }
+
+            DependencyObject? headerText = Descendants(storage)
+                .Where(element => element is TextBlock or AccessText)
+                .FirstOrDefault(element => element switch
+                {
+                    TextBlock textBlock => textBlock.Text == "Penyimpanan & diagnostik",
+                    AccessText accessText => accessText.Text == "Penyimpanan & diagnostik",
+                    _ => false
+                });
+            Border? headerBox = headerText is null ? null : Ancestors(headerText).OfType<Border>().FirstOrDefault();
+            Check(headerBox is not null, id + ": the settings card header must render inside a Border.");
+            if (headerBox?.Background is SolidColorBrush headerInk)
+            {
+                string expectedHeader = (string)headerBackgroundOf.Invoke(null, [theme])!;
+                double expectedThickness = (double)headerThicknessOf.Invoke(null, [theme])!;
+                Check(headerInk.Color == (Color)ColorConverter.ConvertFromString(expectedHeader),
+                    id + ": card header background must match the theme.");
+                Check(headerBox.BorderThickness.Left == expectedThickness,
+                    id + ": card header border thickness must match the theme.");
+                headerChecks++;
+            }
+        }
+        apply.Invoke(null, [application, "light"]);
+        Pump();
+        Check(themes == 8 && calloutChecks == 8 && headerChecks == 8,
+            "Theme surface checks must cover all eight themes: themes=" + themes +
+            ", callout=" + calloutChecks + ", header=" + headerChecks + ".");
     }
 
     /// <summary>Verifies dropdown popup item contrast across all themes, selectors, and item states.</summary>
@@ -583,6 +664,22 @@ internal static class Program
         yield return root;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
             foreach (DependencyObject child in Descendants(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+    /// <summary>Enumerates the visual ancestors of a dependency object, nearest first.</summary>
+    /// <param name="child">Object whose ancestors are enumerated.</param>
+    /// <returns>Visual parents starting with the immediate parent.</returns>
+    private static IEnumerable<DependencyObject> Ancestors(DependencyObject child)
+    {
+        DependencyObject? current = child;
+        while (current is not null)
+        {
+            DependencyObject? parent = null;
+            try { parent = VisualTreeHelper.GetParent(current); }
+            catch (InvalidOperationException) { }
+            if (parent is null) yield break;
+            yield return parent;
+            current = parent;
+        }
     }
     /// <summary>Renders an element to a PNG file with the themed background brush.</summary>
     /// <param name="element">Element to capture.</param>

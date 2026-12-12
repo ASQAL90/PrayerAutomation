@@ -14,10 +14,12 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="LockScreenRestoreStatus.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="LockScreenRestoreStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WindowsLockScreenImageBackend.cs" Link="WindowsLockScreenImageBackend.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBundledAssets.cs" Link="LockScreenBundledAssets.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="ILockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs" Link="LockScreenNativePlatform.cs" Condition="Exists('../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs')" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="LockScreenCacheRepair.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanup.cs" Link="LockScreenHistoryCleanup.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="LockScreenCachePermissionClient.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionHelper.cs" Link="LockScreenCachePermissionHelper.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WpfLockScreenCacheImageEncoder.cs" Link="WpfLockScreenCacheImageEncoder.cs" />
