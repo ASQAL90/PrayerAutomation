@@ -1,8 +1,10 @@
 # Kredit gambar masjid — Ayo Jama'ah! 2.9.5
 
-Delapan foto masjid dipakai sebagai gambar cadangan (bridge) ketika aplikasi tidak
-bisa membaca gambar lock screen Windows yang sedang tampil. Semua foto ditanam di
-dalam `AyoJamaah.dll`; tidak ada berkas gambar lepas di folder aplikasi.
+Delapan foto masjid pernah dipakai sebagai gambar cadangan (bridge) ketika aplikasi
+tidak bisa membaca gambar lock screen Windows yang sedang tampil. Sejak 2.9.6
+fallback itu dihapus, sehingga foto tidak lagi dipakai sebagai bridge; gambar tetap
+ditanam di dalam `AyoJamaah.dll` dan kreditnya dipertahankan. Tidak ada berkas gambar
+lepas di folder aplikasi.
 
 Sumber semua foto adalah Wikimedia Commons. Foto CC0 dan public domain tetap
 dicantumkan sebagai penghargaan. Foto CC BY 2.0 dan CC BY 4.0 memerlukan atribusi,
