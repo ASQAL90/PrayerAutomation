@@ -1706,6 +1706,10 @@ public partial class MainWindow : Window
             {
                 LockScreenStatus.Text = "Perangkat ini dikelola kebijakan organisasi; gambar lock screen tidak diubah. Hubungi admin IT.";
             }
+            else if (result == LockScreenTransactionResult.PreviousImageUnverified)
+            {
+                LockScreenStatus.Text = LockScreenRestoreStatus.PreviousImageUnverified;
+            }
             else
             {
                 LockScreenStatus.Text = "Status lock screen belum dapat diverifikasi; gambar uji tidak dipasang.";
@@ -1960,7 +1964,8 @@ public partial class MainWindow : Window
                 LockScreenHistoryStatusText.Text = "Pembersihan dibatalkan.";
                 return;
             }
-            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(dialog.SelectedSlots);
+            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(
+                slots.Where(slot => dialog.SelectedSlots.Contains(slot.SlotName, StringComparer.OrdinalIgnoreCase)).ToArray());
             LockScreenHistoryStatusText.Text = outcome.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

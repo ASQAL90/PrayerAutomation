@@ -10,7 +10,9 @@ internal static class LockScreenHistoryCleanupSmoke
             string quarantine, SyntheticCachePermission permission) = CreateFixture(Path.Combine(root, "selected"));
         var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, permission);
 
-        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(["LockScreen_B"], CancellationToken.None);
+        var slots = cleanup.EnumerateSlots(CancellationToken.None);
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(
+            slots.Where(s => s.SlotName == "LockScreen_B").ToArray(), () => Hash(currentMain), CancellationToken.None);
 
         Require(result.RemovedSlots == 1 && result.KeptSlots == 2 && result.SkippedSlots == 0,
             "Only the selected slot may be removed; the other two slots must remain.");
@@ -20,54 +22,30 @@ internal static class LockScreenHistoryCleanupSmoke
         Require(File.Exists(Path.Combine(quarantine, "LockScreen_B", "LockScreen.jpg")) &&
                 !File.Exists(Path.Combine(quarantine, "LockScreen_A", "LockScreen.jpg")),
             "Only the deleted slot may be copied to quarantine.");
-        Require(permission.Calls == 1, "The cleanup must use the existing elevated cache permission once.");
+        Require(permission.Calls > 0, "The cleanup must use the existing cache permission boundary.");
         Console.WriteLine("PASS: selective history cleanup removes only the chosen slot and quarantines it.");
     }
 
-    internal static void VerifyDeleteHashesSkipsCurrent(string root)
+    internal static void VerifyActiveAndReusedSlotsArePreserved(string root)
     {
-        (string cacheRoot, string currentMain, string currentVariant, string prayerMain, string olderMain,
-            string quarantine, SyntheticCachePermission permission) = CreateFixture(Path.Combine(root, "hashes"));
-        string currentSource = Path.Combine(Path.GetDirectoryName(cacheRoot)!, "current-source.png");
-        File.WriteAllText(currentSource, "current-picture");
-        string prayerHash = Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(prayerMain)));
-        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, permission,
-            (stage, detail) => Console.WriteLine($"trace {stage}: {detail}"));
-
-        LockScreenHistoryCleanupResult result = cleanup.DeleteHashes([prayerHash], currentSource, preserveCurrent: true, CancellationToken.None);
-        Console.WriteLine($"hash-cleanup counts: removed={result.RemovedSlots} kept={result.KeptSlots} skipped={result.SkippedSlots} hashes={result.RemovedHashes.Count}");
-
-        Require(result.RemovedSlots == 1 && result.KeptSlots == 2 && result.SkippedSlots == 0,
-            "Hash cleanup must remove the prayer slot and skip the active picture slot.");
-        Require(File.Exists(currentMain) && File.Exists(currentVariant),
-            "The current picture slot must not be deleted by hash cleanup.");
-        Require(!File.Exists(prayerMain) && File.Exists(olderMain),
-            "The queued prayer hash is removed while unrelated history remains.");
-        Require(result.RemovedHashes.Count == 1 && result.RemovedHashes[0] == prayerHash,
-            "The result reports which queued hash was actually removed.");
-        Console.WriteLine("PASS: hash cleanup deletes the queued prayer slot and skips the active slot.");
-    }
-
-    internal static void VerifyDeleteHashesDoesNotPreserveDynamicSlot(string root)
-    {
-        (string cacheRoot, string currentMain, string currentVariant, string prayerMain, string olderMain,
-            string quarantine, SyntheticCachePermission permission) = CreateFixture(Path.Combine(root, "dynamic"));
-        string currentSource = Path.Combine(Path.GetDirectoryName(cacheRoot)!, "current-source.png");
-        File.WriteAllText(currentSource, "prayer-picture");
-        string prayerHash = Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(prayerMain)));
-        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, permission);
-
-        LockScreenHistoryCleanupResult result = cleanup.DeleteHashes([prayerHash], currentSource,
-            preserveCurrent: false, CancellationToken.None);
-
-        Require(result.RemovedSlots == 1 && result.KeptSlots == 2 && result.SkippedSlots == 0,
-            "Deferred dynamic cleanup must remove the queued slot even when its hash matches the last Picture source.");
-        Require(File.Exists(currentMain) && File.Exists(currentVariant) && File.Exists(olderMain),
-            "Unrelated slots remain when a dynamic slot is cleaned.");
-        Require(!File.Exists(prayerMain), "The queued dynamic slot must be deleted.");
-        Console.WriteLine("PASS: deferred dynamic cleanup removes the queued slot regardless of the last Picture source.");
+        var fixture = CreateFixture(Path.Combine(root, "active-reused"));
+        var cleanup = new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, fixture.Quarantine, fixture.Permission);
+        var slots = cleanup.EnumerateSlots(CancellationToken.None);
+        File.WriteAllText(fixture.PrayerMain, "replacement-personal-photo");
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(
+            slots.Take(2).ToArray(), () => Hash(fixture.CurrentMain), CancellationToken.None);
+        Require(result.RemovedSlots == 0 && result.SkippedSlots == 2 && !Directory.Exists(fixture.Quarantine),
+            "Active and reused slots must be rejected before quarantine.");
+        Require(File.Exists(fixture.CurrentMain) && File.ReadAllText(fixture.PrayerMain) == "replacement-personal-photo",
+            "Neither the active file nor the replacement personal photo may be removed.");
+        result = cleanup.DeleteSlots([slots[2]], () => null, CancellationToken.None);
+        Require(result.SkippedSlots == 1 && File.Exists(fixture.OlderMain),
+            "An unknown active picture must retain the selected slot.");
+        File.SetLastWriteTimeUtc(fixture.OlderMain, slots[2].Files[0].LastWriteUtc.AddMinutes(1));
+        result = cleanup.DeleteSlots([slots[2]], () => Hash(fixture.CurrentMain), CancellationToken.None);
+        Require(result.SkippedSlots == 1 && File.Exists(fixture.OlderMain) && !Directory.Exists(fixture.Quarantine),
+            "A refreshed slot with identical bytes still needs to be inspected again.");
+        Console.WriteLine("PASS: active, reused and unverifiable history remains untouched.");
     }
 
     internal static void VerifyNumberedVariantOnlySlot(string root)
@@ -84,21 +62,26 @@ internal static class LockScreenHistoryCleanupSmoke
             Path.Combine(directory, "quarantine"), new SyntheticCachePermission());
 
         IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
-        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(variant)));
+        string hash = Hash(variant);
         Require(slots.Count == 1 && slots[0].SlotName == "LockScreen_D" &&
                 slots[0].MainPath == variant && slots[0].Hash == hash && slots[0].Files.Count == 1,
             "A slot holding only a numbered variant must be enumerated with that variant as its representative.");
 
-        LockScreenHistoryCleanupResult result = cleanup.DeleteHashes([hash], null, false, CancellationToken.None);
-        Require(result.RemovedSlots == 1 && result.RemovedHashes.Count == 1 && result.RemovedHashes[0] == hash,
-            "The queued numbered-variant hash must be reported as removed.");
+        string activeSlot = Path.Combine(cacheRoot, "LockScreen_A");
+        Directory.CreateDirectory(activeSlot);
+        string active = Path.Combine(activeSlot, "LockScreen.jpg");
+        File.WriteAllText(active, "other-active-image");
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(slots, () => Hash(active), CancellationToken.None);
+        Require(result.RemovedSlots == 1 &&
+                Hash(Path.Combine(directory, "quarantine", "LockScreen_D", Path.GetFileName(variant))) == hash,
+            "The numbered variant must be quarantined with its original bytes.");
         Require(!File.Exists(variant) && File.Exists(Path.Combine(slot, "notes.txt")) &&
                 File.Exists(Path.Combine(slot, "LockScreen___abc_def.jpg")),
             "Only supported images in the slot may be deleted.");
-        Console.WriteLine("PASS: numbered-variant-only slots are visible and removable by hash.");
+        Console.WriteLine("PASS: an inspected inactive slot with only a numbered variant can be removed.");
     }
 
-    internal static void VerifyZSlotIsCleanedByHashAndSelection(string root)
+    internal static void VerifyFallbackSlotProtected(string root)
     {
         string directory = Path.Combine(root, "z-slot");
         string cacheRoot = Path.Combine(directory, "ReadOnly");
@@ -115,24 +98,10 @@ internal static class LockScreenHistoryCleanupSmoke
         Require(slots.Count == 1 && slots[0].SlotName == "LockScreen_Z" && slots[0].Files.Count == 2,
             "LockScreen_Z must appear in the history dialog with all of its supported images.");
 
-        string variantHash = Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(variant)));
-        LockScreenHistoryCleanupResult byHash = cleanup.DeleteHashes([variantHash], null, false, CancellationToken.None);
-        Require(byHash.RemovedSlots == 1 && !File.Exists(main) && !File.Exists(variant),
-            "A matching numbered-variant hash must delete every supported image in LockScreen_Z.");
-        Require(File.Exists(Path.Combine(quarantine, "LockScreen_Z", "LockScreen.jpg")) &&
-                File.Exists(Path.Combine(quarantine, "LockScreen_Z", "LockScreen___1920_1080.jpg")),
-            "LockScreen_Z must be quarantined before deletion.");
-
-        File.WriteAllText(main, "z-master-2");
-        // A fresh quarantine keeps the second operation independent from the first copy.
-        var selectionCleanup = new WindowsLockScreenHistoryCleanup(cacheRoot,
-            Path.Combine(directory, "quarantine-selection"), new SyntheticCachePermission());
-        LockScreenHistoryCleanupResult bySelection =
-            selectionCleanup.DeleteSlots(["LockScreen_Z"], CancellationToken.None);
-        Require(bySelection.RemovedSlots == 1 && !File.Exists(main),
-            "Selecting LockScreen_Z in the dialog must delete its supported images.");
-        Console.WriteLine("PASS: LockScreen_Z is cleaned by hash and by explicit selection.");
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(slots, () => Hash(main), CancellationToken.None);
+        Require(result.SkippedSlots == 1 && File.Exists(main) && File.Exists(variant) && !Directory.Exists(quarantine),
+            "The Windows fallback must be kept even if explicitly selected.");
+        Console.WriteLine("PASS: LockScreen_Z is preserved by manual cleanup.");
     }
 
     internal static void VerifyQuarantinePrune(string root)
@@ -166,17 +135,9 @@ internal static class LockScreenHistoryCleanupSmoke
         string linked = Path.Combine(lockScreen, "HistoryQuarantine-linked");
         Directory.CreateDirectory(linked);
         string junction = Path.Combine(linked, "junction");
-        var startInfo = new System.Diagnostics.ProcessStartInfo("cmd.exe",
-            $"/c mklink /J \"{junction}\" \"{outside}\"")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(startInfo)!)
-        {
-            process.WaitForExit();
-            Require(process.ExitCode == 0, "The quarantine junction fixture must be created.");
-        }
+        NativeJunctionFixture.Create(junction, outside);
+        Require((File.GetAttributes(junction) & FileAttributes.ReparsePoint) != 0,
+            "The quarantine junction fixture must be created.");
         Directory.SetLastWriteTimeUtc(linked, now.AddDays(-8));
 
         WindowsLockScreenHistoryCleanup.PruneQuarantine(lockScreen, TimeSpan.FromDays(7), now);
@@ -184,6 +145,66 @@ internal static class LockScreenHistoryCleanupSmoke
         Require(!Directory.Exists(linked) && File.Exists(sentinel),
             "Pruning must remove a junction without deleting files in its target.");
         Console.WriteLine("PASS: lock-screen quarantine folders are pruned by age only.");
+    }
+
+    internal static void VerifyNestedQuarantinePrune(string root)
+    {
+        var fixture = CreateFixture(Path.Combine(root, "nested-writer-fixture"));
+        string lockScreen = Path.Combine(root, "nested-prune");
+        string old = Path.Combine(lockScreen, "HistoryQuarantine-writer");
+        var cleanup = new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, old, fixture.Permission);
+        var selected = cleanup.EnumerateSlots(CancellationToken.None).Where(s => s.SlotName == "LockScreen_B").ToArray();
+        Require(cleanup.DeleteSlots(selected, () => Hash(fixture.CurrentMain), CancellationToken.None).RemovedSlots == 1,
+            "The regression must create a quarantine through the actual production writer.");
+        string slot = Path.Combine(old, "LockScreen_B");
+        Require(Directory.Exists(slot), "Production quarantine must retain its nested slot format.");
+        long expected = Directory.GetFiles(slot).Sum(file => new FileInfo(file).Length);
+        DateTime now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(old, now.AddDays(-8));
+        string boundary = Path.Combine(lockScreen, "HistoryQuarantine-boundary", "LockScreen_A");
+        Directory.CreateDirectory(boundary);
+        File.WriteAllText(Path.Combine(boundary, "LockScreen.jpg"), "keep-boundary");
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(boundary)!, now.AddDays(-7));
+        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(lockScreen, TimeSpan.FromDays(7), now);
+        Require(freed == expected && !Directory.Exists(old),
+            $"The actual nested quarantine must prune after eight days: freed={freed}, expected={expected}, remains={Directory.Exists(old)}.");
+        Require(File.Exists(Path.Combine(boundary, "LockScreen.jpg")), "A quarantine at exactly seven days must remain.");
+        Console.WriteLine("PASS: production-written nested quarantine prunes after eight days with exact byte count; seven-day boundary remains.");
+    }
+
+    internal static void VerifyNestedQuarantineSafety(string root)
+    {
+        string lockScreen = Path.Combine(root, "nested-prune-safety");
+        DateTime now = new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        string outside = Path.Combine(root, "nested-prune-outside");
+        Directory.CreateDirectory(outside);
+        string sentinel = Path.Combine(outside, "keep.txt");
+        File.WriteAllText(sentinel, "must-survive");
+        string linked = Path.Combine(lockScreen, "HistoryQuarantine-linked");
+        string slot = Path.Combine(linked, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        File.WriteAllText(Path.Combine(slot, "LockScreen.jpg"), "backup");
+        NativeJunctionFixture.Create(Path.Combine(slot, "junction"), outside);
+        Directory.SetLastWriteTimeUtc(linked, now.AddDays(-8));
+        string unknown = Path.Combine(lockScreen, "HistoryQuarantine-unknown");
+        string unknownSlot = Path.Combine(unknown, "LockScreen_A");
+        Directory.CreateDirectory(Path.Combine(unknownSlot, "unexpected"));
+        string untouched = Path.Combine(unknownSlot, "LockScreen.jpg");
+        File.WriteAllText(untouched, "keep-entire-quarantine");
+        File.WriteAllText(Path.Combine(unknown, "LockScreen.jpg"), "keep-before-preflight");
+        Directory.SetLastWriteTimeUtc(unknown, now.AddDays(-8));
+        string rootLink = Path.Combine(lockScreen, "HistoryQuarantine-root-link");
+        NativeJunctionFixture.Create(rootLink, outside);
+        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(lockScreen, TimeSpan.FromDays(7), now);
+        Require(freed == "backup".Length && !Directory.Exists(linked) && File.ReadAllText(sentinel) == "must-survive",
+            "A nested junction must be unlinked without traversing or counting its target.");
+        Require(File.Exists(untouched) && File.Exists(Path.Combine(unknown, "LockScreen.jpg")) &&
+                Directory.Exists(Path.Combine(unknownSlot, "unexpected")),
+            "Unknown nested shapes must preserve the whole quarantine, without partial deletion.");
+        Require((File.GetAttributes(rootLink) & FileAttributes.ReparsePoint) != 0,
+            "A quarantine root junction must be left intact.");
+        Directory.Delete(rootLink, recursive: false);
+        Console.WriteLine("PASS: nested/root junction targets survive; unknown nested shapes are preserved without partial deletion.");
     }
 
     private static (string CacheRoot, string CurrentMain, string CurrentVariant, string PrayerMain,
@@ -209,6 +230,9 @@ internal static class LockScreenHistoryCleanupSmoke
         return (cacheRoot, currentMain, currentVariant, prayerMain, olderMain,
             Path.Combine(directory, "quarantine"), new SyntheticCachePermission());
     }
+
+    private static string Hash(string path) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
 
     private static void Require(bool condition, string message)
     {

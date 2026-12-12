@@ -57,8 +57,13 @@ internal enum LockScreenTransactionResult
     NoActiveTransaction,
     PendingVerification,
     ManagedByPolicy,
-    ForcedRestored
+    ForcedRestored,
+    PreviousImageUnverified
 }
+
+/// <summary>No restorable source could be verified before making any Windows changes.</summary>
+internal sealed class LockScreenPreviousImageUnverifiedException(Exception? inner = null)
+    : InvalidOperationException("The previous lock-screen image could not be verified.", inner);
 
 /// <summary>One derived Windows cache file and its application-managed original backup.</summary>
 internal sealed record LockScreenCacheBackup(
@@ -280,12 +285,16 @@ internal sealed class LockScreenImageTransaction
             if (_isManagedByPolicy?.Invoke() == true)
                 return LockScreenTransactionResult.ManagedByPolicy;
 
-            LockScreenRestoreSnapshot snapshot = (await _backend
-                .CaptureSnapshotAsync(imagePath, nowUtc.Add(duration), cancellationToken)
-                .ConfigureAwait(false)) with
+            LockScreenRestoreSnapshot snapshot;
+            try
             {
-                IsApplied = false
-            };
+                snapshot = (await _backend.CaptureSnapshotAsync(imagePath, nowUtc.Add(duration), cancellationToken)
+                    .ConfigureAwait(false)) with { IsApplied = false };
+            }
+            catch (LockScreenPreviousImageUnverifiedException)
+            {
+                return LockScreenTransactionResult.PreviousImageUnverified;
+            }
             try
             {
                 _store.Save(snapshot);
@@ -305,6 +314,11 @@ internal sealed class LockScreenImageTransaction
                 snapshot = snapshot with { IsApplied = true };
                 _store.Save(snapshot);
                 return LockScreenTransactionResult.Applied;
+            }
+            catch (LockScreenPreviousImageUnverifiedException)
+            {
+                ClearPending(snapshot);
+                return LockScreenTransactionResult.PreviousImageUnverified;
             }
             catch
             {

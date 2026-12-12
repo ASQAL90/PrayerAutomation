@@ -62,7 +62,7 @@ try
     await LockScreenNativeBoundarySmoke.VerifyMaintenanceBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRecoveryWithoutOriginalImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(root);
-    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageFallsBackAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageSkipsAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureRestoreFallsBackWhenRejectedAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
@@ -70,6 +70,7 @@ try
     await LockScreenNativeBoundarySmoke.VerifyApplyModeBoundaryPreservesUserImageAsync(root);
     await LockScreenModeValueWriteSmoke.VerifyModeOnlyActivationBoundariesAsync(root);
     await LockScreenCacheRepairSmoke.VerifyApplyResumeAndRestoreAsync(root);
+    LockScreenCacheRepairSmoke.VerifyDynamicCacheDoesNotClaimSlots(root);
     LockScreenCacheRepairSmoke.VerifyExternalCacheChangePreserved(root);
     await LockScreenCacheRepairSmoke.VerifySecondFileFailureRollsBackAsync(root);
     LockScreenCacheRepairSmoke.VerifyPendingGenerationCanRestore(root);
@@ -80,15 +81,20 @@ try
     LockScreenCacheRepairSmoke.VerifyOtherTransactionArtifactIgnored(root);
     LockScreenCacheRepairSmoke.VerifySameContentTransactionsHaveDifferentOwnerTokens(root);
     LockScreenCacheRepairSmoke.VerifyStaleVariantRules(root);
+    await LockScreenCacheRepairSmoke.VerifyPictureRestoreMasterGenerationAsync(root);
+    LockScreenCacheRepairSmoke.VerifyPictureRestoreGenerationGuards(root);
     LockScreenCacheRepairSmoke.VerifyTargetScope(root);
     LockScreenCacheRepairSmoke.VerifyAppOwnedSlotIsNotBackedUp(root);
-    LockScreenCacheRepairSmoke.VerifyTemporarySlotCleanup(root);
+    LockScreenCacheRepairSmoke.VerifyIdenticalHistoryIsNotDeleted(root);
     LockScreenHistoryCleanupSmoke.VerifyDeleteSelectedSlots(root);
-    LockScreenHistoryCleanupSmoke.VerifyDeleteHashesSkipsCurrent(root);
-    LockScreenHistoryCleanupSmoke.VerifyDeleteHashesDoesNotPreserveDynamicSlot(root);
+    LockScreenHistoryCleanupSmoke.VerifyActiveAndReusedSlotsArePreserved(root);
     LockScreenHistoryCleanupSmoke.VerifyNumberedVariantOnlySlot(root);
-    LockScreenHistoryCleanupSmoke.VerifyZSlotIsCleanedByHashAndSelection(root);
+    LockScreenHistoryCleanupSmoke.VerifyFallbackSlotProtected(root);
     LockScreenHistoryCleanupSmoke.VerifyQuarantinePrune(root);
+    LockScreenHistoryCleanupSmoke.VerifyNestedQuarantinePrune(root);
+    LockScreenHistoryCleanupSmoke.VerifyNestedQuarantineSafety(root);
+    LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root);
+    LockScreenCachePermissionSmoke.VerifyRejectedTargets(root);
     await LockScreenPermissionPipeSmoke.VerifyServerPipeAcceptsClientAsync();
     Console.WriteLine("PASS: production ownership classifier checks path+hash, unreadable sources, partial restore and mode overrides without native calls.");
 }

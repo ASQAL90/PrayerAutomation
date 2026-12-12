@@ -3,6 +3,9 @@ namespace PrayerAutomation.UI;
 /// <summary>Native interop abstraction for reading and writing lock-screen state.</summary>
 internal interface ILockScreenNativePlatform
 {
+    /// <summary>Checks whether the exact image bytes belong to a current Spotlight creative.</summary>
+    bool MatchesSpotlightCreative(string sha256);
+
     /// <summary>Returns true when the Windows user-profile personalization API is supported.</summary>
     /// <returns>True when supported.</returns>
     bool IsSupported();

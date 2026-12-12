@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.System.UserProfile;
+using FileAttributes = System.IO.FileAttributes;
 
 namespace PrayerAutomation.UI;
 
@@ -14,6 +15,34 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
     internal const string SlideshowRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Lock Screen";
     /// <summary>Registry path of the spotlight (rotating) lock-screen setting.</summary>
     internal const string SpotlightRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+
+    /// <inheritdoc/>
+    public bool MatchesSpotlightCreative(string sha256)
+    {
+        using RegistryKey? creative = Registry.CurrentUser.OpenSubKey(SlideshowRegistryPath + @"\Creative");
+        if (creative is null) return false;
+
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string assets = Path.Combine(local, "Packages", "Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy",
+            "LocalState", "Assets");
+        return MatchesSpotlightAsset(assets, creative.GetValue("LandscapeAssetPath") as string, sha256) ||
+               MatchesSpotlightAsset(assets, creative.GetValue("PortraitAssetPath") as string, sha256);
+    }
+
+    internal static bool MatchesSpotlightAsset(string assets, string? path, string sha256)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return false;
+        path = Path.GetFullPath(path);
+        if (!string.Equals(Path.GetDirectoryName(path), assets, StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            return false;
+
+        for (DirectoryInfo? folder = new(assets); folder is not null; folder = folder.Parent)
+            if ((folder.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+
+        using FileStream stream = File.OpenRead(path);
+        return string.Equals(Convert.ToHexString(SHA256.HashData(stream)), sha256, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <inheritdoc/>
     public bool IsSupported() => UserProfilePersonalizationSettings.IsSupported();
