@@ -295,6 +295,21 @@ internal sealed class LockScreenImageScheduler : IDisposable
 
     /// <summary>True while a temporary lock-screen image is applied and not yet restored.</summary>
     internal bool HasActiveImage => _transaction.HasActiveImage;
+    internal bool IsRestoreOnly => _restoreOnly;
+
+    internal Task<T> InspectCacheAsync<T>(Func<LockScreenRestoreSnapshot?, T> inspect) =>
+        _transaction.InspectCacheAsync(inspect);
+
+    internal Task<T> RunCacheMaintenanceAsync<T>(Func<T> maintain) => _transaction.RunCacheMaintenanceAsync(maintain);
+
+    internal async Task HandleSessionUnlockAsync(DateTimeOffset nowUtc)
+    {
+        if (_disposed || _restoreOnly || !HasPendingRecovery) return;
+        if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
+        if (_disposed || _restoreOnly) return;
+        _nextRecoveryCheckAtUtc = DateTimeOffset.MinValue;
+        await ProcessTickAsync(nowUtc);
+    }
 
     /// <summary>Cancels a pending recovery without restoring; the current lock-screen state is left as-is.</summary>
     internal void CancelPendingRecovery()
@@ -565,7 +580,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
         {
             DateTimeOffset? restoreAt = _transaction.RestoreAtUtc;
             SetStatus(restoreAt.HasValue
-                ? $"Gambar sholat tampil sementara; gambar semula dikembalikan sekitar {restoreAt.Value.ToLocalTime():HH:mm}. Mode awal akan dipulihkan; fitur gambar tidak mengunci sesi."
+                ? $"Gambar sholat aktif hingga sekitar {restoreAt.Value.ToLocalTime():HH:mm}. Jika layar masih terkunci, foto masjid tampil sampai sesi dibuka."
                 : "Gambar lock screen sementara aktif; waktu pengembalian belum bisa dibaca.");
         }
         else if (result == LockScreenTransactionResult.ExternalChangePreserved)
@@ -591,18 +606,21 @@ internal sealed class LockScreenImageScheduler : IDisposable
     private void PublishRecoveryStatus(LockScreenTransactionResult result)
     {
         if (result == LockScreenTransactionResult.Restored)
-            SetStatus(LockScreenRestoreStatus.ForMode(_transaction.LastRestoredMode));
+            SetStatus(_transaction.LastRestoreUsedPictureFallback ? LockScreenRestoreStatus.PictureFallback :
+                LockScreenRestoreStatus.ForMode(_transaction.LastRestoredMode));
         else if (result == LockScreenTransactionResult.ExternalChangePreserved)
             SetStatus("Perubahan lock screen dari pengguna dipertahankan; aplikasi tidak menimpanya.");
         else if (result == LockScreenTransactionResult.PendingVerification)
-            SetStatus("Lock screen belum bisa dipastikan; pemulihan ditunda.");
+            SetStatus(_transaction.HasConfirmedExpiryMosque
+                ? "Foto masjid sementara sudah dipilih. Lock screen dipulihkan saat sesi dibuka."
+                : "Lock screen belum bisa dipastikan; pemulihan ditunda.");
         else if (result == LockScreenTransactionResult.Active)
         {
             SetStatus("Gambar lock screen sementara masih aktif; pemulihan otomatis tetap berjalan.");
         }
         else if (result == LockScreenTransactionResult.ForcedRestored)
         {
-            SetStatus("Pemulihan lock screen diselesaikan secara paksa; catatan pemulihan dihapus.");
+            SetStatus("Pembaruan dapat dilanjutkan. Pemulihan lock screen yang tertunda akan dilanjutkan setelah aplikasi dibuka kembali.");
         }
     }
 

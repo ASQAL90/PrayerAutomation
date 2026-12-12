@@ -11,6 +11,8 @@ internal sealed class WindowsLockScreenCachePermission : ILockScreenCachePermiss
 {
     /// <inheritdoc/>
     public void EnsureAccess() => LockScreenCachePermissionClient.GrantAccess();
+
+    public void RefreshAccess() => LockScreenCachePermissionClient.GrantAccess(allowElevation: false);
 }
 
 /// <summary>Current-user SystemData scoping and elevated helper command-line handling.</summary>

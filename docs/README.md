@@ -1,8 +1,10 @@
 # Indeks dokumentasi Ayo Jama'ah!
 
-## Mulai di sini — ringkasan 2.9.6
+## Mulai di sini — ringkasan 2.9.7
 
-> **Rilis 2.9.6:** stable terbaru adalah `v2.9.6`. Riwayat lock screen tidak lagi terisi gambar sholat dan bisa dibersihkan per slot dari dialog diagnostik, apply kini fail-closed dengan verifikasi sumber gambar, `LockScreen_Z` dilindungi, dan fallback foto masjid dihapus. Catatan lengkap ada di [`release-notes/2.9.6.md`](release-notes/2.9.6.md).
+> **Rilis 2.9.7:** stable terbaru adalah `v2.9.7`. Installer menanyakan izin gambar layar kunci saat penyiapan awal; setelah durasi gambar sholat habis dan sesi masih terkunci, delapan foto masjid berganti tiap 30 detik. Pemulihan memakai gambar asli, lalu salinan `LockScreen_Z` yang lolos verifikasi, lalu riwayat Windows yang memenuhi syarat. Pembersihan riwayat mengikuti pilihan pengguna dan melaporkan slot yang dilewati. Catatan lengkap ada di [`release-notes/2.9.7.md`](release-notes/2.9.7.md).
+>
+> **Rilis 2.9.6:** apply fail-closed dengan verifikasi sumber gambar, `LockScreen_Z` dilindungi, dan fallback foto masjid sebagai bridge dihapus. Catatan lengkap ada di [`release-notes/2.9.6.md`](release-notes/2.9.6.md).
 >
 > **Catatan 2.9.0:** zona waktu kota tersedia dari data bawaan, paket akurasi opsional menambah batas wilayah, persetujuan lock screen cukup sekali per sesi, dan pemulihan gambar serta paket offline diperbaiki. Catatan lengkap ada di [`release-notes/2.9.0.md`](release-notes/2.9.0.md).
 >
@@ -18,13 +20,14 @@
 > **Catatan 2.5.1:** Rilis 2.5.1 memfokuskan optimasi ukuran paket self-contained (Tier 1 prune payload, Tier 2 tray native `Shell_NotifyIconW` tanpa WinForms) dan menyediakan tiga varian installer (universal/x64/x86). Angka versi sebelumnya di dokumen lain adalah riwayat.
 
 - [README aplikasi](../README.md): fitur, penggunaan, build, dan batas pengujian saat ini.
+- [Catatan rilis 2.9.7](release-notes/2.9.7.md): izin gambar layar kunci di installer, rotasi delapan foto masjid, rantai pemulihan, dan pembersihan riwayat yang lebih luas.
 - [Catatan rilis 2.9.6](release-notes/2.9.6.md): apply fail-closed dengan verifikasi sumber gambar, bridge bundel dihapus, Slot Z dilindungi, dan pembersihan riwayat manual yang lebih ketat.
 - [Inventaris third-party](THIRD_PARTY_NOTICES.md): komponen yang dipakai source/paket sekarang dan kewajiban atribusinya.
-- [Kredit gambar masjid](IMAGE_CREDITS_ID.md): sumber, fotografer, lisensi, ukuran, perubahan, dan hash delapan foto yang tertanam di `AyoJamaah.dll`; sejak 2.9.6 tidak lagi dipakai sebagai bridge.
+- [Kredit gambar masjid](IMAGE_CREDITS_ID.md): sumber, fotografer, lisensi, ukuran, perubahan, dan hash delapan foto yang tertanam di `AyoJamaah.dll`; sejak 2.9.7 dipakai lagi untuk rotasi setelah gambar sholat, bukan sebagai bridge.
 - [Penghargaan dan asal source](SOURCE_ORIGINS_ID.md): referensi teknis dan algoritma lintas bahasa yang dipakai source sekarang.
-- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.6`, unduhan aktif memakai aset rilis terbaru.
+- [Paket distribusi lokal](DISTRIBUTION_ID.md): riwayat paket lokal dan status unsigned; stable terbaru `v2.9.7`, unduhan aktif memakai aset rilis terbaru.
 - [GeoTimeZone](GEOTIMEZONE_LICENSE_ID.md): snapshot logical terikat, input TBB yang dinyatakan, batas lookup dan kewajiban ODbL.
-- [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): percobaan pengganti SDK projection, bukti kegagalan, dan alasan diparkir pada 2.9.0.
+- [Proyeksi WinRT tertanam](EMBEDDED_PROJECTION_ID.md): status build uji 2.9.7, syarat payload, dan hasil uji Windows yang masih terbuka.
 - [Metadata publisher](PUBLISHER_METADATA_ID.md): hasil PE, identitas upgrade yang dipertahankan, dan perbedaan metadata/signing.
 - [Penandatanganan pembaruan](UPDATE_SIGNING_ID.md): kunci manifest delta, secret CI, dan aset pembaruan rilis 2.4.2.
 - [Audit repository lokal](REPOSITORY_AUDIT_ID.md): source/history, output build, catatan internal, dan batas pemeriksaan.

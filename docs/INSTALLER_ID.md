@@ -1,6 +1,6 @@
-# Installer Ayo Jama'ah! 2.2.1
+# Installer Ayo Jama'ah! 2.9.7
 
-> **Rilis 2.9.0:** installer universal, x64, dan x86 dibangun oleh workflow `Release` dari tag `v2.9.0`. Bagian 2.4.2 dan 2.2.1 di bawah adalah riwayat, bukan status unduhan aktif.
+> **Rilis 2.9.7:** installer universal, x64, dan x86 dibangun oleh workflow `Release` dari tag `v2.9.7`. Bagian 2.4.2 dan 2.2.1 di bawah adalah riwayat, bukan status unduhan aktif.
 
 > **Pengecekan versi terpasang:** pada instalasi manual, `DisplayVersion` di registry uninstall (fallback: versi file `AyoJamaah.exe`) dibandingkan dengan versi pemasang. Versi sama atau lebih baru memunculkan konfirmasi Ya/Tidak dengan default Tidak; pilihan Ya menimpa. Pembaruan otomatis `/UPDATEMODE` melewati konfirmasi ini dan tetap lanjut tanpa dialog.
 
@@ -43,10 +43,11 @@ Payload tidak dibangun ulang oleh installer. Kalau payload sengaja dibangun ulan
 ## Alur pemasangan
 
 1. Halaman info: pemasangan per-user, pengaturan lama dipertahankan, dan pengingat untuk memilih **Keluar** dari aplikasi/tray. Pilihan pintasan desktop tidak dicentang.
-2. Halaman **Mulai dari baru** hanya muncul jika `%APPDATA%\PrayerAutomation\config.json` ditemukan. Opsi ini menghapus folder pengaturan dan value Run `PrayerAutomation`; jurnal lock screen tidak disentuh.
-3. Sebelum menulis, installer memeriksa target, proses produk, mutex, dan jurnal pemulihan lock screen. Jika ada masalah, pengguna dapat memilih penutupan normal lalu **Coba Lagi**, atau menutup paksa setelah konfirmasi terpisah.
-4. Payload, shortcut Start Menu, uninstaller, dan registry HKCU ditulis. Uninstaller terdaftar dengan AppId lama `{8B76B6D5-1B3C-4E13-9A39-000000000001}`.
-5. Pilihan **Jalankan aplikasi** tersedia di halaman akhir dan tidak dicentang.
+2. Jika ada pengaturan lama, pemasang menawarkan **Mulai dari awal**. Pilihan ini menghapus folder pengaturan dan entri yang menjalankan aplikasi saat masuk Windows. Catatan pemulihan layar kunci tetap disimpan.
+3. Pada pemasangan baru atau setelah memilih **Mulai dari awal**, halaman **Penyiapan awal** menawarkan izin mengganti gambar layar kunci sementara. Kotaknya kosong. Jika dicentang, pilihan disimpan untuk peluncuran pertama aplikasi yang terpasang. Windows mungkin meminta izin administrator secara terpisah. Pembaruan yang memakai pengaturan lama mempertahankan izin yang sudah tersimpan. Pengguna portable dengan profil baru bisa memberi izin lewat **Pengaturan → Simpan pengaturan**.
+4. Sebelum menulis, pemasang memeriksa target, proses aplikasi, mutex, dan catatan pemulihan layar kunci. Jika ada masalah, pengguna dapat menutup aplikasi lalu memilih **Coba Lagi**, atau memilih penutupan paksa setelah konfirmasi terpisah.
+5. Pemasang menulis berkas aplikasi, pintasan Start Menu, program penghapus, dan entri HKCU. AppId lama `{8B76B6D5-1B3C-4E13-9A39-000000000001}` tetap dipakai.
+6. **Jalankan Ayo Jama'ah! sekarang** sudah dicentang pada halaman akhir. Hapus centangnya jika ingin membuka aplikasi nanti.
 
 ## Alur uninstall
 

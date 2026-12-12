@@ -294,7 +294,7 @@ string[] settingsSections = settingsStack?.Elements().Select(element =>
 Assert(settingsSections.SequenceEqual(new[]
        {
            "Estimasi waktu sholat hari ini", "Lokasi dan standar perhitungan", "CorrectionsRow",
-           "Tema, Pengingat dan Tampilan Widget", "Pengingat tambahan",
+            "Tema, pengingat, dan widget", "Pengingat tambahan",
        "Pengaturan tambahan", "Penyimpanan & diagnostik"
        }),
     "Settings sections must be grouped in the requested order.");
@@ -539,7 +539,7 @@ string mapCursorSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,
 string tileServiceSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "OpenStreetMapTileService.cs"));
 Assert(mapDialogXaml.Contains("© OpenStreetMap contributors", StringComparison.Ordinal) &&
        mapDialogXaml.Contains("x:Name=\"MapOnlineConsentCheckBox\"", StringComparison.Ordinal) &&
-       mapDialogXaml.Contains("Tampilkan tile peta online", StringComparison.Ordinal) &&
+       mapDialogXaml.Contains("Muat peta OpenStreetMap lewat internet", StringComparison.Ordinal) &&
        mapDialogXaml.Contains("x:Name=\"ConfirmMapPointButton\"", StringComparison.Ordinal) &&
        mapDialogXaml.Contains("IsCancel=\"True\"", StringComparison.Ordinal) &&
        !mapDialogXaml.Contains("WebView2", StringComparison.Ordinal),
@@ -673,13 +673,11 @@ Assert(lockScreenNative.Contains("LockScreen.SetImageFileAsync", StringCompariso
        !lockScreenBackend.Contains("requireAdministrator", StringComparison.OrdinalIgnoreCase),
     "The Windows backend must touch only the lock-screen API and current-user mode flags, never desktop wallpaper or elevation.");
 var lockScreenModeWriteCalls = System.Text.RegularExpressions.Regex.Matches(lockScreenBackend, @"_native\.WriteModeFlags\(([^;]*)\);");
-var guardedModeWrites = lockScreenModeWriteCalls.Cast<System.Text.RegularExpressions.Match>()
-    .Where(write => write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal)).ToList();
-var forcedModeWrite = lockScreenModeWriteCalls.Cast<System.Text.RegularExpressions.Match>()
-    .Single(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal));
+var unguardedModeWrites = lockScreenModeWriteCalls.Cast<System.Text.RegularExpressions.Match>()
+    .Where(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal)).ToArray();
 int forcedStart = lockScreenBackend.IndexOf("ForceRestoreAsync", StringComparison.Ordinal);
 int forcedEnd = lockScreenBackend.IndexOf("/// <inheritdoc/>", forcedStart, StringComparison.Ordinal);
-Assert(lockScreenModeWriteCalls.Count == 7 && guardedModeWrites.Count == 6 &&
+Assert(lockScreenModeWriteCalls.Count > 1 && unguardedModeWrites is [var forcedModeWrite] &&
        forcedStart >= 0 && forcedEnd > forcedStart &&
        forcedModeWrite.Index > forcedStart && forcedModeWrite.Index < forcedEnd &&
        string.Equals(forcedModeWrite.Groups[1].Value.Trim(),
@@ -698,6 +696,10 @@ Assert(lockScreenStore.Contains("Flush(flushToDisk: true)", StringComparison.Ord
        uiProject.Contains("PrayerAutomation.UI.Assets.sedang_sholat.png", StringComparison.Ordinal) &&
        uiProject.Contains("PrayerAutomation.UI.Assets.Mosques.%(Filename)%(Extension)", StringComparison.Ordinal),
     "The recovery journal must be durable, startup must recover it before scheduling, and the bundled artwork must be embedded in the assembly.");
+AppSettings newProfile = AppSettings.CreateFreshInstall();
+Assert(!newProfile.LockScreenEnabled && !newProfile.LockScreenOptIn && newProfile.LockScreenDurationMinutes == 15 &&
+       newProfile.StartupEnabled && newProfile.StartHidden && newProfile.AutoLockEnabled && newProfile.UpdateAutoCheck,
+    "A new profile must wait for explicit image consent and preserve the other additional-settings defaults.");
 string startupSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StartupRegistration.cs"));
 Assert(startupSource.Contains("Registry.CurrentUser.CreateSubKey", StringComparison.Ordinal) &&
        codeBehind.Contains("StartupRegistration.SetEnabled", StringComparison.Ordinal) &&

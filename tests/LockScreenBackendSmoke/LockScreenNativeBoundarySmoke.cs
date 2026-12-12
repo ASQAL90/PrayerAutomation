@@ -142,8 +142,9 @@ internal static class LockScreenNativeBoundarySmoke
         File.WriteAllText(prayerImage, "synthetic-prayer-image");
         var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 1) };
         var store = new FileLockScreenRestoreStore(directory);
+        bool locked = true;
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
-            persistSnapshot: store.Save);
+            persistSnapshot: store.Save, readSessionLocked: () => locked);
         var transaction = new LockScreenImageTransaction(backend, store);
         DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
@@ -152,6 +153,10 @@ internal static class LockScreenNativeBoundarySmoke
         LockScreenRestoreSnapshot applied = store.Load()!;
         string originalTemporary = applied.TemporaryImagePath;
         int imageWritesAfterApply = native.ImageWriteCalls;
+        Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                store.Load() is { ReplacementImagePath: not null } && native.ModeFlags == (0, 0),
+            "A locked Spotlight restore must select a bridge and wait for unlock.");
+        locked = false;
         Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
                 store.Load() is null,
             "A Spotlight restore must close its journal after the bridge and mode are verified.");
@@ -169,29 +174,101 @@ internal static class LockScreenNativeBoundarySmoke
 
     /// <summary>Verifies an unavailable Picture source cannot trigger a mode substitution.</summary>
     /// <param name="root">Directory holding the synthetic fixture files.</param>
-    internal static async Task VerifyMissingPictureImageSkipsAsync(string root)
-    {
-        string directory = Path.Combine(root, "picture-missing");
-        Directory.CreateDirectory(directory);
-        string prayerImage = Path.Combine(directory, "prayer.png");
-        string missingImage = Path.Combine(directory, "deleted-user-picture.png");
-        File.WriteAllText(prayerImage, "synthetic-prayer-image");
-        var native = new IsolatedLockScreenPlatform
-        {
-            ModeFlags = (0, 0),
-            MissingImagePath = missingImage
-        };
-        var store = new FileLockScreenRestoreStore(directory);
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
-            persistSnapshot: store.Save);
-        var transaction = new LockScreenImageTransaction(backend, store);
-        DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+    private static byte[] RedPixelBitmap() => Convert.FromHexString(
+        "424D3A0000000000000036000000280000000100000001000000010018000000000004000000000000000000000000000000000000000000FF00");
 
-        Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
-             == LockScreenTransactionResult.PreviousImageUnverified && native.ModeFlags == (0, 0) &&
-             native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 && store.Load() is null,
-             "A missing previous Picture image must leave the current mode and image untouched.");
-        Console.WriteLine("PASS: a missing previous Picture image skips apply without changing Windows.");
+    internal static async Task VerifyMissingPictureImageUsesFallbackAsync(string root)
+    {
+        foreach (string fallback in new[] { "valid", "known-prayer", "invalid", "missing" })
+        {
+            string directory = Path.Combine(root, "picture-missing-" + fallback);
+            string cache = Path.Combine(directory, "cache");
+            string slot = Path.Combine(cache, "LockScreen_Z");
+            Directory.CreateDirectory(slot);
+            string z = Path.Combine(slot, "LockScreen.jpg");
+            string prayerImage = Path.Combine(directory, "prayer.png");
+            string missingImage = Path.Combine(directory, "deleted-user-picture.png");
+            File.WriteAllText(prayerImage, "synthetic-prayer-image");
+            byte[] originalFallback = fallback switch
+            {
+                "valid" => RedPixelBitmap(),
+                "known-prayer" => File.ReadAllBytes(prayerImage),
+                _ => [0xFF, 0xD8, 0xFF, 0xE0]
+            };
+            if (fallback != "missing") File.WriteAllBytes(z, originalFallback);
+            var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), MissingImagePath = missingImage };
+            var store = new FileLockScreenRestoreStore(directory);
+            bool locked = true;
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+                readCacheRoot: () => cache, readSessionLocked: () => locked);
+            var transaction = new LockScreenImageTransaction(backend, store);
+            DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
+
+            Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
+                == LockScreenTransactionResult.Applied && store.Load() is { PreviousImageUnavailable: true } snapshot &&
+                (snapshot.BridgeImageSource == LockScreenBridgeSource.WindowsFallback) == (fallback == "valid"),
+                "A missing Picture original still applies, accepting only a valid, independent Z copy: " + fallback);
+            string? selectedMosque = store.Load()!.FallbackMosqueResource;
+            // Replace Windows' Z file after apply. Restore must use the already journaled copy.
+            if (fallback == "valid") File.WriteAllText(z, "windows-reused-z");
+            DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
+            Require(await transaction.RecoverAsync(true, expiry, CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
+                    store.Load()?.MosqueImage?.Path == native.CurrentImagePath,
+                "While still locked, show the mosque even with a valid Z backup.");
+            string? shownMosquePath = native.CurrentImagePath;
+            locked = false;
+            Require(await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                transaction.LastRestoreUsedPictureFallback && native.ModeFlags == (0, 0) && store.Load() is null &&
+                File.Exists(native.CurrentImagePath), "Picture restoration must retain its active fallback.");
+            using Stream mosque = LockScreenBundledAssets.OpenFallbackMosque(selectedMosque);
+            string expectedHash = Convert.ToHexString(fallback == "valid" ? SHA256.HashData(originalFallback) : SHA256.HashData(mosque));
+            Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == expectedHash &&
+                (fallback == "valid" ? !File.Exists(shownMosquePath) : native.CurrentImagePath == shownMosquePath) &&
+                (fallback == "valid" ? File.ReadAllText(z) == "windows-reused-z" :
+                    fallback == "missing" ? !File.Exists(z) : File.ReadAllBytes(z).SequenceEqual(originalFallback)),
+                "Restore must choose the pre-apply Z copy or mosque without writing Windows' Z file.");
+        }
+        Console.WriteLine("PASS: locked Picture shows the mosque; after unlock it restores the pre-apply Z copy or retains the active mosque.");
+    }
+
+    internal static async Task VerifyUnlockHistoryFallbackAsync(string root)
+    {
+        foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
+        {
+            string directory = Path.Combine(root, "unlock-history-" + mode);
+            string cache = Path.Combine(directory, "ReadOnly");
+            string eligible = WriteSlot("LockScreen_B", RedPixelBitmap());
+            string prayer = WriteSlot("LockScreen_A", [8, 4, 2, 1]);
+            WriteSlot("LockScreen_Z", [0xFF, 0xD8, 0xFF, 0xE0]);
+            var native = new IsolatedLockScreenPlatform { ModeFlags = mode, FailCaptureStream = true };
+            var store = new FileLockScreenRestoreStore(directory);
+            bool locked = true;
+            var transaction = new LockScreenImageTransaction(new WindowsLockScreenImageBackend(directory: directory,
+                native: native, readCacheRoot: () => cache, readSessionLocked: () => locked), store);
+            DateTimeOffset start = DateTimeOffset.UtcNow;
+            Require(await transaction.BeginOrExtendAsync(prayer, start, CancellationToken.None) == LockScreenTransactionResult.Applied,
+                "No original or Z must still allow apply.");
+            DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
+            await transaction.RecoverAsync(true, expiry, CancellationToken.None);
+            string mosque = native.CurrentImagePath!;
+            locked = false;
+            LockScreenTransactionResult restored = await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None);
+            bool usesEligible = File.ReadAllBytes(native.CurrentImagePath!).SequenceEqual(File.ReadAllBytes(eligible));
+            Require(restored == LockScreenTransactionResult.Restored &&
+                native.ModeFlags == mode && store.Load() is null && !File.Exists(mosque) &&
+                usesEligible && File.Exists(prayer),
+                $"Unlock must restore {mode}; result={restored}, flags={native.ModeFlags}, history={usesEligible}, mosque-retained={File.Exists(mosque)}.");
+
+            string WriteSlot(string name, byte[] bytes)
+            {
+                string slot = Path.Combine(cache, name);
+                Directory.CreateDirectory(slot);
+                string image = Path.Combine(slot, "LockScreen.jpg");
+                File.WriteAllBytes(image, bytes);
+                return image;
+            }
+        }
+        Console.WriteLine("PASS: Picture, Slideshow and Spotlight use eligible history after unlock when original and Z are unavailable.");
     }
 
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>
@@ -585,6 +662,15 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal bool FailCaptureStream { get; set; }
     /// <summary>Number of synthetic stream captures attempted.</summary>
     internal int CaptureStreamCalls { get; private set; }
+    internal string? RenderedHashOverride { get; set; }
+    internal string? RenderedImagePath { get; set; }
+
+    public Task<string> ReadImageStreamHashAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(RenderedHashOverride ??
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(RenderedImagePath ?? GetCurrentLocalImagePath()))));
+    }
 
     /// <summary>Writes synthetic JPEG bytes and returns their SHA-256, modeling the WinRT stream read.</summary>
     /// <param name="destinationPath">Destination file that must not exist.</param>
@@ -595,7 +681,7 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
         CaptureStreamCalls++;
         cancellationToken.ThrowIfCancellationRequested();
         if (FailCaptureStream) throw new InvalidOperationException("Synthetic lock-screen stream unavailable.");
-        byte[] bytes = CaptureStreamBytes;
+        byte[] bytes = RenderedImagePath is null ? CaptureStreamBytes : File.ReadAllBytes(RenderedImagePath);
         await File.WriteAllBytesAsync(destinationPath, bytes, cancellationToken).ConfigureAwait(false);
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

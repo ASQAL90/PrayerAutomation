@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
@@ -14,13 +16,153 @@ internal sealed record LockScreenHistoryFile(string Path, string Sha256, DateTim
 
 /// <summary>One lock-screen history slot exposed for inspection and selective cleanup.</summary>
 internal sealed record LockScreenHistorySlot(string SlotName, string MainPath, string Hash,
-    DateTimeOffset CreatedUtc, IReadOnlyList<LockScreenHistoryFile> Files);
+    DateTimeOffset CreatedUtc, IReadOnlyList<LockScreenHistoryFile> Files)
+{
+    internal bool IsNeededForRecovery(LockScreenRestoreSnapshot? snapshot, bool protectTemporary = true)
+    {
+        if (snapshot is null) return false;
+        return Files.Any(file => file.Sha256 == snapshot.PreviousImageSha256 ||
+            file.Sha256 == snapshot.BridgeImageSha256 || file.Sha256 == snapshot.ReplacementImageSha256 ||
+            file.Sha256 == snapshot.MosqueImage?.Sha256 || file.Sha256 == snapshot.PendingMosqueImage?.Sha256 ||
+            file.Sha256 == snapshot.MosqueImage?.RenderedSha256 ||
+            file.Sha256 == snapshot.CapturedImageSha256 ||
+            (protectTemporary && file.Sha256 == snapshot.TemporaryImageSha256) ||
+            snapshot.CacheBackups.Any(backup => string.Equals(Path.GetDirectoryName(backup.TargetPath),
+                Path.GetDirectoryName(file.Path), StringComparison.OrdinalIgnoreCase)));
+    }
+}
 
 /// <summary>Result of a scoped history cleanup.</summary>
-internal sealed record LockScreenHistoryCleanupResult(int RemovedSlots, int KeptSlots, int SkippedSlots);
+internal sealed record LockScreenHistoryCleanupResult(int RemovedSlots, int KeptSlots, IReadOnlyList<string> SkipReasons)
+{
+    internal int SkippedSlots => SkipReasons.Count;
+}
+
+/// <summary>Both the rendered stream and original URI can identify cache slots that must be kept.</summary>
+internal sealed record LockScreenActiveImages((int Slideshow, int Spotlight) Mode, string RenderedHash, string? SourceHash)
+{
+    internal bool Matches(string hash) => string.Equals(hash, RenderedHash, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(hash, SourceHash, StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>User-facing outcome of the diagnostic history cleanup.</summary>
 internal sealed record LockScreenHistoryCleanupOutcome(bool Success, string Message);
+
+/// <summary>Remembers exact cache generations selected by a journaled transaction until Windows leaves them inactive.</summary>
+internal sealed class LockScreenOwnedHistoryCleanup(string directory, Func<WindowsLockScreenHistoryCleanup> createCleanup,
+    Func<CancellationToken, LockScreenActiveImages?> readActive, Action<string, Exception>? log = null)
+{
+    private readonly string _path = Path.Combine(directory, "owned-cache-cleanup.json");
+
+    internal bool IsKnownApplicationImage(string hash)
+    {
+        try { return Read().Values.Any(slot => slot?.Hash == hash); }
+        catch (Exception ex) when (IsCacheFailure(ex)) { return false; }
+    }
+
+    internal bool IsKnownApplicationDerivative(string path, string hash)
+    {
+        try
+        {
+            string? slot = Path.GetFileName(Path.GetDirectoryName(path));
+            return slot is not null && Read().TryGetValue(slot, out LockScreenHistorySlot? generation) &&
+                generation?.Files is { Count: > 0 } &&
+                generation.Files.Skip(1).Any(file => file.LastWriteUtc >= generation.Files[0].LastWriteUtc &&
+                    file.Sha256 == hash && string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (IsCacheFailure(ex)) { return false; }
+    }
+
+    internal void Remember(string path, string hash, LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken,
+        bool confirmedMosque = false)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            DateTime sourceCreated = File.GetCreationTimeUtc(path);
+            // An older matching cache entry can be a copy the user deliberately selected before the lease.
+            LockScreenHistorySlot[] matches = createCleanup().ReadSlots(cancellationToken).Where(slot =>
+                slot.Hash == hash && !slot.SlotName.Equals(LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase) &&
+                slot.Files[0].LastWriteUtc > sourceCreated &&
+                !snapshot.CacheBackups.Any(backup => string.Equals(Path.GetDirectoryName(backup.TargetPath),
+                    Path.GetDirectoryName(slot.MainPath), StringComparison.OrdinalIgnoreCase) &&
+                    (!confirmedMosque || backup.OriginalSha256 == hash || backup.AppliedSha256 == hash || backup.PendingSha256 == hash))).ToArray();
+            if (matches.Length != 1 || hash == snapshot.CapturedImageSha256) return;
+            var entries = Read();
+            LockScreenHistorySlot selected = matches[0];
+            if (entries.TryGetValue(selected.SlotName, out LockScreenHistorySlot? existing) && SameGeneration(existing, selected)) return;
+            entries[selected.SlotName] = selected;
+            Save(entries);
+        }
+        catch (Exception ex) when (IsCacheFailure(ex)) { log?.Invoke("lock-screen.owned-history-record", ex); }
+    }
+
+    internal void Retry(LockScreenRestoreSnapshot? snapshot, CancellationToken cancellationToken, bool protectTemporary = true)
+    {
+        try
+        {
+            var entries = Read();
+            if (entries.Count == 0) return;
+            var cleanup = createCleanup();
+            var current = cleanup.ReadSlots(cancellationToken);
+            if (current.Count == 0) return;
+            bool changed = false;
+            foreach ((string name, LockScreenHistorySlot selected) in entries.ToArray())
+            {
+                LockScreenHistorySlot? slot = current.FirstOrDefault(item => item.SlotName == name);
+                if (slot is not null && (SameGeneration(selected, slot) || HasSameMaster(selected, slot)))
+                {
+                 var result = cleanup.DeleteSlots([slot], () => readActive(cancellationToken),
+                        item => item.IsNeededForRecovery(snapshot, protectTemporary), cancellationToken,
+                        requestAccess: false);
+                    if (result.RemovedSlots == 0) continue;
+                }
+                entries.Remove(name);
+                changed = true;
+            }
+            if (changed) Save(entries);
+        }
+        catch (Exception ex) when (IsCacheFailure(ex)) { log?.Invoke("lock-screen.owned-history-retry", ex); }
+    }
+
+    private Dictionary<string, LockScreenHistorySlot> Read()
+    {
+        if (!File.Exists(_path)) return new(StringComparer.OrdinalIgnoreCase);
+        using FileStream stream = File.OpenRead(_path);
+        return JsonSerializer.Deserialize<Dictionary<string, LockScreenHistorySlot>>(stream) ?? new();
+    }
+
+    private void Save(Dictionary<string, LockScreenHistorySlot> entries)
+    {
+        if (entries.Count == 0) { File.Delete(_path); return; }
+        string pending = _path + ".writing";
+        try
+        {
+            using (FileStream stream = File.Create(pending))
+            {
+                JsonSerializer.Serialize(stream, entries);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(pending, _path, overwrite: true);
+        }
+        finally { File.Delete(pending); }
+    }
+
+    private static bool SameGeneration(LockScreenHistorySlot? first, LockScreenHistorySlot second) =>
+        first?.Files is not null && first.CreatedUtc == second.CreatedUtc && first.Files.SequenceEqual(second.Files);
+
+    // Windows can add display-size derivatives after the slot is first recorded. Allow
+    // new derivatives of the same master, but never a rewritten master or derivative.
+    private static bool HasSameMaster(LockScreenHistorySlot? first, LockScreenHistorySlot second) =>
+        first?.Files is { Count: > 0 } && first.CreatedUtc == second.CreatedUtc &&
+        Path.GetFileName(first.MainPath).Equals("LockScreen.jpg", StringComparison.OrdinalIgnoreCase) &&
+        first.Files[0] == second.Files[0] && second.Files.Skip(1).All(file =>
+            first.Files.FirstOrDefault(old => string.Equals(old.Path, file.Path, StringComparison.OrdinalIgnoreCase)) is { } oldFile
+                ? oldFile == file : file.LastWriteUtc >= first.Files[0].LastWriteUtc);
+
+    private static bool IsCacheFailure(Exception ex) => ex is IOException or UnauthorizedAccessException or
+        InvalidDataException or InvalidOperationException or JsonException;
+}
 
 /// <summary>
 /// Reads and selectively clears lock-screen picture slots. This is a scoped diagnostic
@@ -50,12 +192,11 @@ internal sealed class WindowsLockScreenHistoryCleanup
     /// <summary>Enumerates current-user history slots without deleting anything.</summary>
     internal IReadOnlyList<LockScreenHistorySlot> EnumerateSlots(CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(_cacheRoot)) return [];
         _permission.EnsureAccess();
         return ReadSlots(cancellationToken);
     }
 
-    private IReadOnlyList<LockScreenHistorySlot> ReadSlots(CancellationToken cancellationToken)
+    internal IReadOnlyList<LockScreenHistorySlot> ReadSlots(CancellationToken cancellationToken)
     {
         if (!Directory.Exists(_cacheRoot)) return [];
         var slots = new List<LockScreenHistorySlot>();
@@ -86,29 +227,43 @@ internal sealed class WindowsLockScreenHistoryCleanup
         return slots.OrderBy(slot => slot.SlotName, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    /// <summary>Quarantines and removes only inspected slot generations proven inactive in Picture mode.</summary>
+    /// <summary>Quarantines and removes only inspected slot generations proven inactive.</summary>
     internal LockScreenHistoryCleanupResult DeleteSlots(IReadOnlyList<LockScreenHistorySlot> selected,
-        Func<string?> readActivePictureHash, CancellationToken cancellationToken)
+        Func<string?> readActiveHash, CancellationToken cancellationToken) => DeleteSlots(selected,
+            () => readActiveHash() is { } hash ? new LockScreenActiveImages((0, 0), hash, hash) : null,
+            _ => false, cancellationToken);
+
+    internal LockScreenHistoryCleanupResult DeleteSelectedSlots(IReadOnlyList<LockScreenHistorySlot> selected,
+        CancellationToken cancellationToken) => DeleteSlots(selected, null, null, cancellationToken);
+
+    internal LockScreenHistoryCleanupResult DeleteSlots(IReadOnlyList<LockScreenHistorySlot> selected,
+        Func<LockScreenActiveImages?>? readActive, Func<LockScreenHistorySlot, bool>? isNeededForRecovery,
+        CancellationToken cancellationToken, bool requestAccess = true)
     {
-        int total = EnumerateSlots(cancellationToken).Count;
+        int total = (requestAccess ? EnumerateSlots(cancellationToken) : ReadSlots(cancellationToken)).Count;
         int removed = 0;
-        int skipped = 0;
+        bool refreshedAccess = false;
+        var skipped = new List<string>();
         foreach (LockScreenHistorySlot slot in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                CheckInactiveGeneration(slot, readActivePictureHash, cancellationToken);
+                CheckGeneration(slot, readActive, isNeededForRecovery, cancellationToken);
                 QuarantineSlot(slot);
-                string activeHash = CheckInactiveGeneration(slot, readActivePictureHash, cancellationToken);
-                foreach (LockScreenHistoryFile file in slot.Files)
+                LockScreenActiveImages? active = CheckGeneration(slot, readActive, isNeededForRecovery, cancellationToken);
+                // Leave the master until last so a retry can still validate the generation.
+                foreach (LockScreenHistoryFile file in slot.Files.Reverse())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, file.Path);
-                    if (ReadGeneration(file.Path) != file ||
-                        !string.Equals(readActivePictureHash(), activeHash, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("The cache image or active picture changed before removal.");
-                    DeleteKnownFile(file.Path);
+                    try { DeleteUnchangedFile(file, active); }
+                    catch (Exception ex) when (!requestAccess && !refreshedAccess && LockScreenCacheAccess.IsAccessDenied(ex))
+                    {
+                        // Windows may recreate cache files with a fresh ACL after the first grant.
+                        refreshedAccess = true;
+                        _permission.RefreshAccess();
+                        DeleteUnchangedFile(file, active);
+                    }
                 }
                 removed++;
                 _trace?.Invoke("history-cleanup-remove",
@@ -116,29 +271,47 @@ internal sealed class WindowsLockScreenHistoryCleanup
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
             {
-                skipped++;
+                string reason = ex is SlotKeptException ? ex.Message : LockScreenCacheAccess.IsAccessDenied(ex)
+                    ? "akses Windows ditolak" : "slot tidak dapat dicadangkan atau dibersihkan";
+                skipped.Add($"{slot.SlotName}: {reason}");
                 _trace?.Invoke("history-cleanup-skip", $"slot={slot.SlotName} category={ex.GetType().Name} message={ex.Message}");
             }
         }
-        return new LockScreenHistoryCleanupResult(removed, Math.Max(0, total - removed - skipped), skipped);
+        return new LockScreenHistoryCleanupResult(removed, Math.Max(0, total - removed - skipped.Count), skipped);
+
+        void DeleteUnchangedFile(LockScreenHistoryFile file, LockScreenActiveImages? active)
+        {
+            LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, file.Path);
+            if (ReadGeneration(file.Path) != file || (readActive is not null && readActive() != active))
+                throw new SlotKeptException("gambar berubah saat diperiksa");
+            DeleteKnownFile(file.Path);
+        }
     }
 
-    private string CheckInactiveGeneration(LockScreenHistorySlot selected, Func<string?> readActivePictureHash,
+    private sealed class SlotKeptException(string message) : InvalidOperationException(message);
+
+    private LockScreenActiveImages? CheckGeneration(LockScreenHistorySlot selected,
+        Func<LockScreenActiveImages?>? readActive, Func<LockScreenHistorySlot, bool>? isNeededForRecovery,
         CancellationToken cancellationToken)
     {
-        string? active = readActivePictureHash();
-        if (string.IsNullOrWhiteSpace(active) ||
+        if (readActive is not null &&
             string.Equals(selected.SlotName, LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The active picture is unknown or the selected slot is Windows fallback.");
+            throw new SlotKeptException("cadangan Windows");
 
         IReadOnlyList<LockScreenHistorySlot> slots = ReadSlots(cancellationToken);
         LockScreenHistorySlot? current = slots.FirstOrDefault(slot =>
             string.Equals(slot.SlotName, selected.SlotName, StringComparison.OrdinalIgnoreCase));
         if (current is null || current.CreatedUtc != selected.CreatedUtc || !current.Files.SequenceEqual(selected.Files))
-            throw new IOException("The selected cache slot changed after inspection.");
-        if (ContainsHash(current, active) || !slots.Any(slot => ContainsHash(slot, active)) ||
-            !string.Equals(readActivePictureHash(), active, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The selected slot is active or the active picture cannot be verified.");
+            throw new SlotKeptException("slot berubah sejak diperiksa");
+        if (readActive is null) return null;
+        if (isNeededForRecovery?.Invoke(current) == true) throw new SlotKeptException("dibutuhkan untuk pemulihan");
+
+        LockScreenActiveImages? active = readActive();
+        if (active is null) throw new SlotKeptException("gambar aktif tidak dapat dibaca");
+        if (current.Files.Any(file => active.Matches(file.Sha256)))
+            throw new SlotKeptException("masih dipakai Windows");
+        if (!slots.Any(slot => ContainsHash(slot, active.RenderedHash)) || readActive() != active)
+            throw new SlotKeptException("slot aktif belum dapat dipastikan");
         return active;
     }
 
@@ -194,12 +367,50 @@ internal sealed class WindowsLockScreenHistoryCleanup
     /// <summary>Returns the first eight hash characters used by diagnostic traces.</summary>
     private static string Short(string hash) => hash.Length <= 8 ? hash : hash[..8];
 
-    /// <summary>Deletes quarantine folders older than the supplied age; returns the bytes freed.</summary>
+    /// <summary>Removes app-owned images on request, without touching Windows slots or recovery sources.</summary>
+    internal static (long Freed, bool ManagedImagesKept) ClearImageCopies(string directory, bool pendingRecovery,
+        Func<string> readSelectedPath)
+    {
+        long freed = PruneQuarantine(directory, null, DateTime.UtcNow);
+        if (pendingRecovery) return (freed, true);
+        try
+        {
+            var folder = new DirectoryInfo(directory);
+            if (!folder.Exists) return (freed, false);
+            if ((folder.Attributes & FileAttributes.ReparsePoint) != 0) return (freed, true);
+            string selected = readSelectedPath();
+            foreach (FileInfo file in folder.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+            {
+                if (!LockScreenStatePaths.IsManagedFile(file.FullName, LockScreenStatePaths.TemporaryImagePrefix, directory) &&
+                    !LockScreenStatePaths.IsManagedFile(file.FullName, LockScreenStatePaths.RestoreImagePrefix, directory) &&
+                    !LockScreenStatePaths.IsManagedFile(file.FullName, LockScreenStatePaths.BridgeImagePrefix, directory) &&
+                    !LockScreenStatePaths.IsManagedFile(file.FullName, LockScreenStatePaths.CacheBackupPrefix, directory))
+                    continue;
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    string.Equals(file.FullName, selected, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(readSelectedPath(), selected, StringComparison.OrdinalIgnoreCase)) return (freed, true);
+                try
+                {
+                    long length = file.Length;
+                    file.Delete();
+                    freed += length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return (freed, false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException)
+        {
+            return (freed, true);
+        }
+    }
+
+    /// <summary>Deletes quarantine folders; an optional age applies to automatic maintenance.</summary>
     /// <param name="lockScreenDirectory">Folder that owns the quarantine folders.</param>
-    /// <param name="maxAge">Maximum age a quarantine copy is kept.</param>
+    /// <param name="minAge">Minimum age, or null for explicit cleanup.</param>
     /// <param name="utcNow">Reference time for the age comparison.</param>
     /// <returns>Bytes freed, or zero when nothing was pruned.</returns>
-    internal static long PruneQuarantine(string lockScreenDirectory, TimeSpan maxAge, DateTime utcNow)
+    internal static long PruneQuarantine(string lockScreenDirectory, TimeSpan? minAge, DateTime utcNow)
     {
         long freed = 0;
         var handles = new List<SafeFileHandle>();
@@ -208,7 +419,7 @@ internal sealed class WindowsLockScreenHistoryCleanup
             var folder = new DirectoryInfo(lockScreenDirectory);
             if (!folder.Exists) return 0;
             LockScreenCachePermissionHelper.OpenPinned(folder.FullName, isDirectory: true, handles);
-            DateTime cutoff = utcNow - maxAge;
+            DateTime? cutoff = utcNow - minAge;
             foreach (DirectoryInfo quarantine in folder.EnumerateDirectories(
                          QuarantinePrefix + "*", SearchOption.TopDirectoryOnly))
             {
@@ -233,7 +444,7 @@ internal sealed class WindowsLockScreenHistoryCleanup
     }
 
     /// <summary>Preflights one flat/slot-nested backup and pins directories before non-recursive deletion.</summary>
-    private static long PruneOneQuarantine(DirectoryInfo quarantine, DateTime cutoff)
+    private static long PruneOneQuarantine(DirectoryInfo quarantine, DateTime? cutoff)
     {
         var handles = new List<SafeFileHandle>();
         try

@@ -21,6 +21,8 @@ internal interface ILockScreenNativePlatform
     /// <returns>Uppercase SHA-256 of the bytes written.</returns>
     Task<string> CaptureImageStreamAsync(string destinationPath, CancellationToken cancellationToken) =>
         Task.FromException<string>(new NotSupportedException("The native lock-screen image stream is not available."));
+    Task<string> ReadImageStreamHashAsync(CancellationToken cancellationToken) =>
+        Task.FromException<string>(new NotSupportedException("The native lock-screen image stream is not available."));
     /// <summary>Sets the lock-screen image, refusing the write if <paramref name="canWrite"/> turns false.</summary>
     /// <param name="imagePath">Path of the image file to set.</param>
     /// <param name="canWrite">Ownership callback consulted before and during the write.</param>

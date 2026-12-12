@@ -131,9 +131,9 @@
         <CheckBox Grid.Row="4" Margin="0,10,0,0"
                   x:Name="MapOnlineConsentCheckBox" AutomationProperties.AutomationId="MapOnlineConsentCheckBox"
                   Checked="MapOnlineConsentCheckBox_Changed" Unchecked="MapOnlineConsentCheckBox_Changed"
-                  ToolTip="Peta online aktif secara default. Hapus centang untuk memakai grid offline tanpa mengirim permintaan tile.">
+                  ToolTip="Peta dimuat saat jendela ini dibuka. Hapus centang untuk berhenti memuat gambar peta dan tetap memilih titik dari kisi koordinat.">
             <TextBlock Style="{StaticResource MapCheckBoxText}"
-                       Text="Tampilkan tile peta online OpenStreetMap (menggunakan internet)" />
+                       Text="Muat peta OpenStreetMap lewat internet" />
         </CheckBox>
 
         <TextBlock Grid.Row="5" x:Name="MapSelectionStatus" AutomationProperties.AutomationId="MapSelectionStatus"

@@ -174,6 +174,15 @@ Apply hanya berjalan bila gambar sebelumnya bisa dibuktikan. Bila tidak, aplikas
 - `LockScreen_Z` selalu dilindungi dan tidak pernah dihapus; dialog tetap menampilkannya dengan label “Slot Z (cadangan Windows)”.
 - Helper izin memberi akses ke semua berkas yang didukung di slot, termasuk varian bernomor. Ini memperbaiki regresi 2.9.6 ketika master sudah hilang tetapi varian bernomor gagal dihapus karena akses ditolak.
 - Folder karantina dipangkas setelah 7 hari. Pemangkasan mendukung struktur datar dan satu tingkat `LockScreen_*`, memeriksa seluruh isi sebelum menghapus, memakai handle terpin, dan tidak rekursif. Junction dihapus sebagai link tanpa menyentuh target; root junction dan subfolder tak terduga dibiarkan.
+
+## Perubahan perilaku pada 2.9.7
+
+- Gambar sholat tetap dipasang bila mode asal diketahui tetapi gambarnya tidak dapat dicadangkan. Jurnal v3 menyimpan mode, bukti sumber yang tersedia, dan tahapan pemulihan. Jurnal v1/v2 tetap dibaca dengan aturan lama.
+- Picture memulihkan gambar semula, lalu mencoba salinan `LockScreen_Z` atau entri riwayat Windows yang lolos verifikasi, lalu foto masjid bawaan. Pilihan foto masjid diacak per uji atau pemicu sholat, menghindari pengulangan langsung, dan disimpan di jurnal untuk pemulihan setelah restart.
+- Bila masih terkunci saat durasi habis, aplikasi beralih ke foto masjid dan memeriksa sumber serta gambar yang dikirim Windows. Pemeriksaan menerima foto yang sama meski Windows menyimpan ulang JPEG-nya. Setelah itu, aplikasi membersihkan slot baru untuk gambar sholat; salinan lama yang asalnya belum diketahui tetap ada. Aplikasi mencoba mengganti foto setiap 30 detik dalam mode Picture. Jika pergantian berikutnya tidak dapat dikonfirmasi, rotasi berhenti sampai unlock.
+- Setelah unlock, aplikasi memulihkan mode awal. Cache masjid baru dibersihkan setelah Windows mengirim gambar lain. Jika Windows belum berganti gambar, aplikasi mencoba lagi pada pemeriksaan berikutnya. Bila sesi sudah terbuka saat durasi habis, pemulihan berjalan langsung. Foto sumber dan folder Slideshow tetap utuh.
+- Pembersihan manual menghapus cache slot yang dipilih pengguna di semua mode, termasuk slot aktif, slot terkait pemulihan, dan `LockScreen_Z`. Aturan 2.9.6 yang hanya mengizinkan slot tidak aktif di mode Picture tidak berlaku lagi untuk pembersihan manual. Jika Slot Z dipilih, dialog meminta konfirmasi dan menjelaskan bahwa gambar di layar masuk bisa berubah. Foto sumber, folder Slideshow, dan jurnal tetap utuh. Pembersihan otomatis tetap memakai bukti stream aktif dan generasi slot, serta melindungi `LockScreen_Z`. File `history-cleanup-hashes.json` lama tidak ditulis atau dipakai untuk menghapus.
+- Verifikasi WinRT dan cache belum membuktikan gambar yang tampil pada layar jam atau layar PIN. Keduanya perlu diuji terpisah pada Windows 10/11.
 - Menghapus berkas slot tidak membuat layar kunci kosong. Layar yang sedang terkunci mempertahankan frame terakhir; tampilan Spotlight/Slideshow muncul setelah unlock lalu lock lagi.
 
 ## Updater menunggu pemulihan

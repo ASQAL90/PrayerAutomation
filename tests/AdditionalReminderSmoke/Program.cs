@@ -218,8 +218,10 @@ Assert(mainSource.Contains("PersistFullOfflineDataChoice", StringComparison.Ordi
     "Checkbox, status versi, gating versi, dan tautan kredit tersambung di jendela utama.");
 Assert(mainSource.Contains("_savedFormBaseline[FullOfflineDataDraftIndex] = enabled", StringComparison.Ordinal),
     "Centang paket data hanya memperbarui baseline checkbox, bukan seluruh form.");
-Assert(mainSource.Contains("if (_offlineDataDownloadCancellation is null) UpdateOfflineDataControls();", StringComparison.Ordinal),
-    "Perubahan checkbox tidak menyegarkan kontrol saat unduhan berjalan, sehingga tombol batal tetap aktif.");
+Assert(mainSource.Contains("bool isChecked = !canDownload || _settings.FullOfflineDataEnabled;", StringComparison.Ordinal) &&
+       mainSource.Contains("if (_loadingSettings || _offlineDataDownloadCancellation is not null) return;", StringComparison.Ordinal) &&
+       mainSource.Contains("candidate.FullOfflineDataEnabled = _settings.FullOfflineDataEnabled;", StringComparison.Ordinal),
+     "Paket lengkap tetap dicentang saat tombol terkunci walau pengaturan direset; status terpasang tidak menjadi izin unduh.");
 Assert(mainSource.Contains("DownloadFullDataCheckBox.IsEnabled = false;", StringComparison.Ordinal) &&
        mainSource.Contains("DownloadFullDataButton.IsEnabled = true;", StringComparison.Ordinal) &&
        mainSource.Contains("DownloadFullDataButton.Content = \"Batalkan unduhan\";", StringComparison.Ordinal),
@@ -237,18 +239,18 @@ Assert(mainSource.Contains("checkedSnapshot == _offlinePackSnapshot", StringComp
        mainSource.Contains("checkedComplete == _offlinePackComplete", StringComparison.Ordinal),
     "Hasil pemeriksaan manifest yang selesai setelah unduhan tidak mengaktifkan ulang tombol.");
 Assert(OfflinePackStatus.Installed(3) ==
-       "Paket akurasi lengkap v3 terpasang: lokasi, batas wilayah, dan zona waktu. Siap dipakai tanpa internet." &&
+       "Data tambahan v3 terpasang. Data lokasi, batas wilayah, dan zona waktu bisa dipakai tanpa internet." &&
        !OfflinePackStatus.Installed(3).Contains("Nov 2026", StringComparison.Ordinal),
     "Status paket lengkap menampilkan versi v3, bukan tanggal snapshot.");
 Assert(OfflinePackStatus.LocationOnly(2) ==
-       "Data lokasi global v2 terpasang. Poligon opsional belum terpasang; kota tetap memakai data bawaan.",
+       "Paket lokasi global v2 belum memuat batas wilayah. Pencarian kota masih memakai data bawaan.",
     "Status cache lokasi saja menampilkan versi v2.");
 Assert(OfflinePackStatus.IncompleteCache.Contains("tidak lengkap", StringComparison.Ordinal) &&
        OfflinePackStatus.IncompleteCache.Contains("Unduh ulang", StringComparison.Ordinal),
     "Cache paket yang tidak lengkap memberi pesan unduh ulang yang jelas.");
 Assert(LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Picture) ==
-       "Gambar lock screen sebelumnya sudah kembali.",
-    "Status Picture menyatakan gambar sudah kembali tanpa meminta kunci ulang.");
+       "Windows mengonfirmasi gambar sebelumnya. Periksa tampilannya pada layar kunci dan layar masuk.",
+    "Status Picture membedakan konfirmasi Windows dari tampilan sebenarnya.");
 Assert(LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Spotlight).Contains("Kunci layar sekali lagi", StringComparison.Ordinal) &&
        LockScreenRestoreStatus.ForMode(LockScreenBackgroundMode.Slideshow).Contains("Kunci layar sekali lagi", StringComparison.Ordinal),
     "Status Spotlight dan Slideshow meminta kunci layar sekali lagi.");

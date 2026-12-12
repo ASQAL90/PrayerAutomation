@@ -150,8 +150,6 @@ internal sealed class AppSettings
             MethodId = 99,
             CalculationStandard = MuhammadiyahMethodLabel,
             RemindersEnabled = true,
-            LockScreenEnabled = true,
-            LockScreenOptIn = true,
             AutoLockEnabled = true,
             StartupEnabled = true,
             StartHidden = true,

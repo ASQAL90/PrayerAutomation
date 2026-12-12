@@ -194,7 +194,7 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
     /// <exception cref="InvalidDataException">Thrown when the snapshot is inconsistent or unsafe.</exception>
     private void Validate(LockScreenRestoreSnapshot snapshot)
     {
-        if (snapshot.Version is not (1 or 2) || snapshot.RestoreAtUtc == default)
+        if (snapshot.Version is not (1 or 2 or LockScreenRestoreSnapshot.CurrentVersion) || snapshot.RestoreAtUtc == default)
             throw new InvalidDataException("Unsupported or incomplete lock-screen journal version.");
         if (snapshot.PreviousMode is not (LockScreenBackgroundMode.Picture or LockScreenBackgroundMode.Slideshow or LockScreenBackgroundMode.Spotlight))
             throw new InvalidDataException("Unknown previous lock-screen mode.");
@@ -207,7 +207,9 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         bool hasBridge = snapshot.BridgeImagePath is not null || snapshot.BridgeImageSha256 is not null ||
                          snapshot.BridgeImageSource != LockScreenBridgeSource.None ||
                          snapshot.ActiveBridgeImagePath is not null;
-        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
+        if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion)
+            ValidateCurrentImages(snapshot, _directory);
+        else if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture)
         {
             if (!LockScreenStatePaths.IsManagedFile(snapshot.PreviousImagePath ?? "", LockScreenStatePaths.RestoreImagePrefix, _directory) ||
                 !IsSha256(snapshot.PreviousImageSha256))
@@ -236,7 +238,7 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
                     LockScreenStatePaths.BridgeImagePrefix, _directory))
                 throw new InvalidDataException("The active bridge image path is invalid.");
         }
-        if (snapshot.PreviousImageUnavailable &&
+        if (snapshot.Version < LockScreenRestoreSnapshot.CurrentVersion && snapshot.PreviousImageUnavailable &&
             (snapshot.PreviousMode != LockScreenBackgroundMode.Spotlight ||
              snapshot.PreviousSlideshowEnabled != 0 || snapshot.PreviousSpotlightEnabled != 1))
             throw new InvalidDataException("An unavailable Picture source must journal Spotlight as the safe restore target.");
@@ -252,6 +254,45 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
                 !IsOwnerToken(backup.OwnerToken))
                 throw new InvalidDataException("A derived-cache recovery record is invalid.");
         }
+    }
+
+    internal static void ValidateCurrentImages(LockScreenRestoreSnapshot snapshot, string directory)
+    {
+        bool HasValidPair(string? path, string? hash, string prefix) => path is null
+            ? hash is null
+            : IsSha256(hash) && LockScreenStatePaths.IsManagedFile(path, prefix, directory);
+
+        bool picture = snapshot.PreviousMode == LockScreenBackgroundMode.Picture;
+        if (LockScreenModeLogic.Resolve(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled) != snapshot.PreviousMode ||
+            snapshot.PreviousMode == LockScreenBackgroundMode.Unknown ||
+            !HasValidPair(snapshot.PreviousImagePath, snapshot.PreviousImageSha256, LockScreenStatePaths.RestoreImagePrefix) ||
+            (!picture && snapshot.PreviousImagePath is not null) ||
+            snapshot.PreviousImageUnavailable != (picture ? snapshot.PreviousImagePath is null : snapshot.BridgeImagePath is null) ||
+            (snapshot.CapturedImageSha256 is not null &&
+                (snapshot.CapturedImagePath is null || !IsSha256(snapshot.CapturedImageSha256))))
+            throw new InvalidDataException("The captured lock-screen mode or original image is invalid.");
+
+        if (!HasValidPair(snapshot.BridgeImagePath, snapshot.BridgeImageSha256, LockScreenStatePaths.BridgeImagePrefix) ||
+            snapshot.ActiveBridgeImagePath is not null ||
+            (snapshot.BridgeImagePath is null ? snapshot.BridgeImageSource != LockScreenBridgeSource.None :
+                snapshot.BridgeImageSource is not (LockScreenBridgeSource.WindowsFallback or LockScreenBridgeSource.WindowsHistory) &&
+                (picture || snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream)))
+            throw new InvalidDataException("The saved lock-screen fallback is invalid.");
+
+        if (!HasValidPair(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256,
+                picture ? LockScreenStatePaths.RestoreImagePrefix : LockScreenStatePaths.BridgeImagePrefix) ||
+            (!snapshot.RestoreRequested && (snapshot.ReplacementImagePath is not null || snapshot.DynamicModeRestoreStarted)) ||
+            (picture && snapshot.DynamicModeRestoreStarted))
+            throw new InvalidDataException("The replacement lock-screen image or restore phase is invalid.");
+
+        string prefix = picture ? LockScreenStatePaths.RestoreImagePrefix : LockScreenStatePaths.BridgeImagePrefix;
+        bool ValidMosque(LockScreenMosqueImage? image) => image is null ||
+            (image.Path is not null && HasValidPair(image.Path, image.Sha256, prefix) &&
+                (image.RenderedSha256 is null || IsSha256(image.RenderedSha256)));
+        if (!ValidMosque(snapshot.MosqueImage) || !ValidMosque(snapshot.PendingMosqueImage) ||
+            (!snapshot.RestoreRequested && (snapshot.MosqueImage is not null || snapshot.PendingMosqueImage is not null)) ||
+            (snapshot.NextMosqueAtUtc.HasValue && snapshot.MosqueImage is null))
+            throw new InvalidDataException("The mosque slideshow journal is invalid.");
     }
 
     /// <summary>Validates the optional transaction identity used by displaced cache artifacts.</summary>
