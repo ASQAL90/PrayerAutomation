@@ -1,6 +1,6 @@
 # Distribusi lokal — Ayo Jama'ah!
 
-> **Status 2.9.0:** rilis [v2.9.0](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.0) dibangun dari tag `v2.9.0`; aset installer NSIS dual-arch, portable x64/x86, `SHA256SUMS.txt`, dan manifest/delta pembaruan bertanda tangan dibangun oleh workflow `Release` di GitHub Actions. Rilis lama tetap ada sebagai riwayat. Uji install/upgrade/uninstall dan verifikasi visual dilakukan di Windows sebelum rilis. Catatan 2.2.1/2.1.0 di bawah adalah riwayat paket lokal, bukan rujukan unduhan terbaru.
+> **Status 2.9.6:** rilis [v2.9.6](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.6) dibangun dari tag `v2.9.6` (`1ac752e`, menunjuk `ab93313`); aset installer NSIS dual-arch, portable x64/x86, `SHA256SUMS.txt`, dan manifest/delta pembaruan bertanda tangan dibangun oleh workflow `Release` di GitHub Actions. Rilis lama tetap ada sebagai riwayat. Uji install/upgrade/uninstall dan verifikasi visual tetap harus dilakukan di Windows; build ini belum menjalani uji visual lock screen. Catatan 2.2.1/2.1.0 di bawah adalah riwayat paket lokal, bukan rujukan unduhan terbaru.
 
 Paket di bawah disiapkan lokal untuk pemeriksaan pengguna. **Unsigned: signing belum selesai.** CompanyName/AppPublisher `Ayo Jama'ah!` hanya metadata, bukan publisher Authenticode terverifikasi. SmartScreen/Smart App Control masih dapat memperingatkan atau memblokir. Tidak ada pemasangan sertifikat self-signed, pengecualian Defender, atau perubahan trust Windows.
 
