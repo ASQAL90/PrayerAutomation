@@ -20,6 +20,7 @@ internal static class Program
         VerifyBridgeIsUsedWhenOriginalIsMissing();
         VerifyApplicationArtworkIsNeverARestoreTarget();
         VerifyUnverifiedFilesAreNeverARestoreTarget();
+        VerifyRestoreHashVerificationPreservesTransientFailure();
         VerifyUnprovenWindowsFallbacksAreBlocked();
         VerifyBlockedDecisionCarriesNoPath();
         VerifyDiagnosticTransactionFilterKeepsEvidence();
@@ -34,6 +35,7 @@ internal static class Program
         await VerifyBlockedJournalSurvivesUpdateAsync();
         await VerifyUnreadableJournalSurvivesUpdateAsync();
         await VerifyTransientRestoreIoRemainsRetryableAsync();
+        await VerifyUnauthorizedRestoreIoRemainsRetryableAsync();
         await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
             ? "PASS: restore source policy installs only proven user-owned images, blocks everything else, keeps diagnostic transaction evidence, and separates active recovery from blocked recovery."
@@ -88,6 +90,38 @@ internal static class Program
             null, null, false, false, LockScreenBridgeSource.None);
         Require(decision.Blocked && !decision.HasVerifiedSource,
             "A file that no longer matches its journaled hash must block the restore.");
+    }
+
+    private static void VerifyRestoreHashVerificationPreservesTransientFailure()
+    {
+        bool transientFailurePropagated = false;
+        try
+        {
+            LockScreenRestoreFileVerifier.MatchesForRestore(
+                "original.jpg", new string('A', 64),
+                _ => throw new IOException("Injected transient file-lock failure."));
+        }
+        catch (IOException)
+        {
+            transientFailurePropagated = true;
+        }
+
+        Require(transientFailurePropagated,
+            "A transient I/O failure while hashing a restore source must remain retryable instead of becoming an unverified source.");
+
+        bool missingFileIsInvalid = false;
+        try
+        {
+            missingFileIsInvalid = !LockScreenRestoreFileVerifier.MatchesForRestore(
+                "missing.jpg", new string('A', 64),
+                path => throw new FileNotFoundException("Missing restore source.", path));
+        }
+        catch (FileNotFoundException)
+        {
+            // A truly missing source is handled below as an invalid candidate.
+        }
+        Require(missingFileIsInvalid,
+            "A genuinely missing restore source must be rejected without preserving a retryable I/O state.");
     }
 
     private static void VerifyUnprovenWindowsFallbacksAreBlocked()
@@ -369,6 +403,30 @@ internal static class Program
         }
     }
 
+    private static async Task VerifyUnauthorizedRestoreIoRemainsRetryableAsync()
+    {
+        DateTimeOffset deadline = new(2026, 12, 13, 9, 30, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot pending = new(
+            LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, "temporary.png", new string('A', 64), deadline, true);
+        var store = new MemoryRestoreStore(pending);
+        var backend = new WorkflowBackend
+        {
+            Ownership = LockScreenImageOwnership.TemporaryImage,
+            TransientRestoreFailure = new UnauthorizedAccessException("Injected transient ACL failure.")
+        };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult? result = null;
+        Exception? failure = null;
+        try { result = await transaction.RestoreAsync(CancellationToken.None); }
+        catch (Exception ex) { failure = ex; }
+
+        Require(failure is null && result == LockScreenTransactionResult.PendingVerification &&
+                store.Snapshot is not null && store.Snapshot.RestoreBlockedReason is null && !store.Deleted,
+            "An unauthorized transient restore failure must remain retryable and must not block the journal permanently.");
+    }
+
     private static LockScreenRestoreSnapshot CreateBlockedSnapshot(DateTimeOffset deadline) =>
         new(LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
             null, null, "temporary.png", new string('A', 64), deadline, true,
@@ -412,6 +470,7 @@ internal static class Program
     {
         internal LockScreenImageOwnership Ownership { get; set; } = LockScreenImageOwnership.TemporaryImage;
         internal int TransientRestoreFailures { get; set; }
+        internal Exception? TransientRestoreFailure { get; set; }
         internal int ApplyCalls { get; private set; }
         internal bool AlreadyRestored { get; set; }
         private bool _restored;
@@ -439,6 +498,7 @@ internal static class Program
         public Task RestoreJournaledAsync(LockScreenRestoreSnapshot snapshot,
             Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
         {
+            if (TransientRestoreFailure is not null) throw TransientRestoreFailure;
             if (TransientRestoreFailures > 0)
             {
                 TransientRestoreFailures--;

@@ -22,6 +22,27 @@ internal enum LockScreenRestoreSourceRole
 internal sealed record LockScreenRestoreSourceDecision(bool HasVerifiedSource, string? Path, string? Sha256,
     LockScreenRestoreSourceRole Role, bool Blocked);
 
+/// <summary>Verifies a restore candidate's current content against its journaled hash.</summary>
+internal static class LockScreenRestoreFileVerifier
+{
+    internal static bool MatchesForRestore(string? path, string? sha256, System.Func<string, string> computeSha256)
+    {
+        if (path is null || sha256 is null) return false;
+        try
+        {
+            return string.Equals(computeSha256(path), sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+}
+
 /// <summary>
 /// Single rule set for picking the image a lock-screen restore is allowed to install.
 /// Application artwork (the prayer render, a bundled mosque, a repair copy) is never a

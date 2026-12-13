@@ -861,12 +861,12 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         // written; otherwise the prayer image stays in the Windows Picture source and
         // surfaces again the next time the user opens Picture or Slideshow.
         if (snapshot.ReplacementImagePath is null ||
-            !FileMatches(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256))
+            !FileMatchesForRestore(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256))
         {
-            bool previousVerified = FileMatches(snapshot.PreviousImagePath, snapshot.PreviousImageSha256);
+            bool previousVerified = FileMatchesForRestore(snapshot.PreviousImagePath, snapshot.PreviousImageSha256);
             bool previousIsArtwork = previousVerified && snapshot.PreviousImageSha256 is { } previousHash &&
                 IsKnownApplicationArtwork(previousHash, snapshot.TemporaryImageSha256);
-            bool bridgeVerified = FileMatches(snapshot.BridgeImagePath, snapshot.BridgeImageSha256);
+            bool bridgeVerified = FileMatchesForRestore(snapshot.BridgeImagePath, snapshot.BridgeImageSha256);
             bool bridgeIsArtwork = bridgeVerified && snapshot.BridgeImageSha256 is { } bridgeHash &&
                 IsKnownApplicationArtwork(bridgeHash, snapshot.TemporaryImageSha256);
             LockScreenRestoreSourceDecision decision = LockScreenRestoreSourcePolicy.Choose(
@@ -941,7 +941,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         if (!IsReplacementActive(snapshot))
         {
             // Keep the proven Picture repaint sequence for saved originals.
-            if (FileMatches(snapshot.PreviousImagePath, snapshot.PreviousImageSha256) &&
+            if (FileMatchesForRestore(snapshot.PreviousImagePath, snapshot.PreviousImageSha256) &&
                 snapshot.PreviousImageSha256 == snapshot.ReplacementImageSha256 &&
                 CheckTemporaryImage(snapshot) == LockScreenImageOwnership.TemporaryImage)
             {
@@ -1040,6 +1040,9 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         try { return path is not null && sha256 is not null && ComputeSha256(path) == sha256; }
         catch (Exception ex) when (IsVerificationFailure(ex)) { return false; }
     }
+
+    private static bool FileMatchesForRestore(string? path, string? sha256) =>
+        LockScreenRestoreFileVerifier.MatchesForRestore(path, sha256, ComputeSha256);
 
     /// <summary>Restores a Picture-mode backup through a fresh managed copy.</summary>
     /// <param name="snapshot">The snapshot to restore.</param>

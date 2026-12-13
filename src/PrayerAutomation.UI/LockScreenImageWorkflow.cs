@@ -629,10 +629,11 @@ internal sealed class LockScreenImageTransaction
             LastRestoredMode = blocked.PreviousMode;
             return LockScreenTransactionResult.PreviousImageUnverified;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A file lock, antivirus scan, or temporary disk error does not invalidate
-            // provenance. Keep the journal retryable and do not mark it no-verified-source.
+            // A file lock, antivirus scan, ACL transition, or temporary disk error does
+            // not invalidate provenance. Keep the journal retryable and do not mark it
+            // no-verified-source.
             return LockScreenTransactionResult.PendingVerification;
         }
         // Restore may repaint a fresh bridge/restore copy and persist its new identity.
