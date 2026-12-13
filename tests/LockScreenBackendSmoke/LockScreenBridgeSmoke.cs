@@ -19,6 +19,7 @@ internal static class LockScreenBridgeSmoke
         await VerifyRotationStopsWithoutCacheProofAsync(root);
         await VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(root);
         VerifyStaleMosqueVariant(root);
+        VerifyMtimeAndJournalDoNotAuthorizeUserVariant(root);
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
             await VerifyMosqueCleanupOrderingAsync(root, mode);
         await VerifyStreamCaptureAndJournalAsync(root);
@@ -314,6 +315,43 @@ internal static class LockScreenBridgeSmoke
                 Hash(staleUser) == Hash(expectedSmall) && Hash(z) == zHash,
             "Refresh the cache grant, replace every derivative in the mosque's slot, and leave Slot Z untouched.");
         Console.WriteLine("PASS: stale user and prayer derivatives refreshed after access denial; Slot Z preserved.");
+    }
+
+    private static void VerifyMtimeAndJournalDoNotAuthorizeUserVariant(string root)
+    {
+        string directory = NewDirectory(root, "mosque-mtime-journal-user-content");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        string prayer = Path.Combine(directory, "prayer.png");
+        string mosque = Path.Combine(directory, "mosque.jpg");
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(prayer)) art.CopyTo(output);
+        using (Stream art = LockScreenBundledAssets.OpenFallbackMosque(null))
+        using (FileStream output = File.Create(mosque)) art.CopyTo(output);
+
+        var encoder = new WpfLockScreenCacheImageEncoder();
+        string master = Path.Combine(slot, "LockScreen.jpg");
+        string variant = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+        encoder.Encode(prayer, master, 800, 600);
+        encoder.Encode(prayer, variant, 640, 480);
+        DateTime now = DateTime.UtcNow;
+        File.SetCreationTimeUtc(mosque, now.AddMinutes(-10));
+        File.SetLastWriteTimeUtc(master, now);
+        File.SetLastWriteTimeUtc(variant, now.AddMinutes(-2));
+        string masterHash = Hash(master), variantHash = Hash(variant);
+        var permission = new SyntheticCachePermission();
+        var repair = new WindowsLockScreenCacheRepair(directory, cache, permission, encoder);
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, prayer, Hash(prayer), DateTimeOffset.UtcNow, true);
+        var mosqueImage = new LockScreenMosqueImage(mosque, Hash(mosque), null, Hash(prayer));
+
+        repair.RefreshMosqueVariants(snapshot, mosqueImage, () => true, CancellationToken.None,
+            new[] { "LockScreen_A" });
+
+        Require(Hash(master) == masterHash && Hash(variant) == variantHash && permission.Calls == 0,
+            "A journal entry and newer master timestamp must not overwrite a user-image variant without positive mosque content proof.");
+        Console.WriteLine("PASS: mtime and slot journal alone cannot authorize a mosque cache write.");
     }
 
     private sealed class CacheWriteAfterGrant(WpfLockScreenCacheImageEncoder encoder, SyntheticCachePermission permission)

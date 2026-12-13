@@ -825,7 +825,7 @@
                                                 </StackPanel>
                                             </Border>
                                              <TextBlock Style="{StaticResource FormHelpText}" Name="LockScreenSafetyText" Text="Memeriksa mode layar kunci Windows…" TextWrapping="Wrap" />
-                                            <Border MinHeight="96" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,8" Margin="0,8,0,0" VerticalAlignment="Top">
+                                            <Border Height="96" MaxHeight="96" ClipToBounds="True" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,8" Margin="0,8,0,0" VerticalAlignment="Top">
                                                 <StackPanel>
                                                     <TextBlock Text="Status uji dan pemulihan" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
                                                     <TextBlock Name="LockScreenStatus" Style="{StaticResource FormHelpText}" AutomationProperties.AutomationId="LockScreenStatus" AutomationProperties.LiveSetting="Polite" Text="Belum ada uji yang dijalankan." Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />

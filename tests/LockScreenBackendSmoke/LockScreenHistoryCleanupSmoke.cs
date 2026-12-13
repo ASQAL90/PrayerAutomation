@@ -367,6 +367,33 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: fixed quarantine prunes by 48-hour age and 200 MB-style size cap.");
     }
 
+    internal static void VerifyQuarantineRootJunctionRejected(string root)
+    {
+        string directory = Path.Combine(root, "quarantine-root-junction");
+        string cacheRoot = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cacheRoot, "LockScreen_B");
+        string quarantine = Path.Combine(directory, "HistoryQuarantine");
+        string outside = Path.Combine(directory, "outside");
+        Directory.CreateDirectory(slot);
+        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(outside);
+        string image = Path.Combine(slot, "LockScreen.jpg");
+        string sentinel = Path.Combine(outside, "keep.txt");
+        File.WriteAllText(image, "user-cache-image");
+        File.WriteAllText(sentinel, "must-survive");
+        NativeJunctionFixture.Create(quarantine, outside);
+        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, new SyntheticCachePermission());
+
+        IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSelectedSlots(slots, CancellationToken.None);
+
+        Require(result.RemovedSlots == 0 && result.SkippedSlots == 1 && File.Exists(image) &&
+                File.ReadAllText(sentinel) == "must-survive" &&
+                !Directory.Exists(Path.Combine(outside, "LockScreen_B")),
+            "A junction named HistoryQuarantine must not redirect cache MOVE outside the managed quarantine.");
+        Console.WriteLine("PASS: a quarantine-root junction is rejected before any cache file is moved.");
+    }
+
     internal static void VerifyPolicySlotIsRejected(string root)
     {
         string directory = Path.Combine(root, "policy-slot");

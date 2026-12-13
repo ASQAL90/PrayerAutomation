@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Xml.Linq;
 using PrayerAutomation.UI;
 
 namespace LockScreenRestorePolicySmoke;
@@ -12,17 +14,26 @@ internal static class Program
 {
     private static int _failures;
 
-    private static void Main()
+    private static async Task Main()
     {
         VerifyOriginalIsPreferred();
         VerifyBridgeIsUsedWhenOriginalIsMissing();
         VerifyApplicationArtworkIsNeverARestoreTarget();
         VerifyUnverifiedFilesAreNeverARestoreTarget();
-        VerifyWindowsFallbackRole();
+        VerifyUnprovenWindowsFallbacksAreBlocked();
         VerifyBlockedDecisionCarriesNoPath();
         VerifyDiagnosticTransactionFilterKeepsEvidence();
+        VerifyRepairRecoveryStatesAreDistinct();
+        VerifyRepairWindowUsesRecoveryPolicy();
+        VerifyGuidedRepairXamlConstraints();
+        VerifyCacheProofRequiresPositiveContent();
+        VerifyQuarantinePathRejectsReparsePoints();
+        await VerifyBlockedJournalIsInertAsync();
+        await VerifyBlockedJournalSurvivesUpdateAsync();
+        await VerifyTransientRestoreIoRemainsRetryableAsync();
+        await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
-            ? "PASS: restore source policy installs only proven user-owned images, blocks everything else, and keeps diagnostic transaction evidence."
+            ? "PASS: restore source policy installs only proven user-owned images, blocks everything else, keeps diagnostic transaction evidence, and separates active recovery from blocked recovery."
             : $"FAIL: {_failures} restore-source policy check(s) failed.");
         Environment.Exit(_failures == 0 ? 0 : 1);
     }
@@ -76,14 +87,21 @@ internal static class Program
             "A file that no longer matches its journaled hash must block the restore.");
     }
 
-    private static void VerifyWindowsFallbackRole()
+    private static void VerifyUnprovenWindowsFallbacksAreBlocked()
     {
-        LockScreenRestoreSourceDecision decision = LockScreenRestoreSourcePolicy.Choose(
-            null, null, false, false,
-            @"C:\data\PrayerAutomation-LockScreen-Bridge-1.jpg", "DDDD", true, false,
-            LockScreenBridgeSource.WindowsFallback);
-        Require(decision.HasVerifiedSource && decision.Role == LockScreenRestoreSourceRole.WindowsFallback,
-            "A Windows history fallback must be reported with its own role.");
+        foreach (LockScreenBridgeSource source in new[]
+        {
+            LockScreenBridgeSource.WindowsFallback,
+            LockScreenBridgeSource.WindowsHistory,
+            LockScreenBridgeSource.EmbeddedBundle
+        })
+        {
+            LockScreenRestoreSourceDecision decision = LockScreenRestoreSourcePolicy.Choose(
+                null, null, false, false,
+                @"C:\data\PrayerAutomation-LockScreen-Bridge-1.jpg", "DDDD", true, false, source);
+            Require(decision.Blocked && !decision.HasVerifiedSource && decision.Path is null && decision.Sha256 is null,
+                "A Windows cache fallback, history entry, or bundled application image must never become a restore target: " + source);
+        }
     }
 
     private static void VerifyBlockedDecisionCarriesNoPath()
@@ -115,6 +133,247 @@ internal static class Program
                 limited.Contains("lock-screen.bridge one", StringComparison.Ordinal) &&
                 !limited.Contains("lock-screen.snapshot one", StringComparison.Ordinal),
             "The diagnostic excerpt must keep the newest matching lines when its limit is reached.");
+    }
+
+    private static void VerifyRepairRecoveryStatesAreDistinct()
+    {
+        LockScreenRepairRecoveryState none = LockScreenRepairRecoveryPolicy.Resolve(false, false);
+        LockScreenRepairRecoveryState active = LockScreenRepairRecoveryPolicy.Resolve(true, false);
+        LockScreenRepairRecoveryState blocked = LockScreenRepairRecoveryPolicy.Resolve(true, true);
+
+        Require(none == LockScreenRepairRecoveryState.None &&
+                LockScreenRepairRecoveryPolicy.AllowsRepairActions(none),
+            "Without a journal, repair actions must remain available.");
+        Require(active == LockScreenRepairRecoveryState.Active &&
+                !LockScreenRepairRecoveryPolicy.AllowsRepairActions(active),
+            "An active transaction must block repair actions until recovery is completed.");
+        Require(blocked == LockScreenRepairRecoveryState.Blocked &&
+                !LockScreenRepairRecoveryPolicy.AllowsRepairActions(blocked) &&
+                LockScreenRepairRecoveryPolicy.AllowsRepairAction(
+                    blocked, isPictureRecoveryPath: true, managedByPolicy: false),
+            "A blocked recovery must allow only the guided Picture repair that resolves it.");
+        Require(LockScreenRepairRecoveryPolicy.Resolve(false, true) == LockScreenRepairRecoveryState.None,
+            "A blocked flag without a pending journal must not invent a recovery state.");
+    }
+
+    private static void VerifyRepairWindowUsesRecoveryPolicy()
+    {
+        string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
+        string serviceSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepair.cs"));
+
+        Require(windowSource.Contains(
+                "LockScreenRepairRecoveryPolicy.Resolve(pending, status.RestoreBlocked)", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "LockScreenRepairRecoveryPolicy.AllowsRepairAction(", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "LockScreenRepairActionRunner.RunAsync(action)", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "IsEnabled = !_busy && actionsAllowed && step.CanAct", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "bool actionsAllowed = mutatesWindows\n" +
+                    "                ? LockScreenRepairRecoveryPolicy.AllowsRepairAction(\n" +
+                    "                    _recoveryState, isPictureRecoveryPath, managedByPolicy)\n" +
+                    "                : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);",
+                    StringComparison.Ordinal) &&
+                !windowSource.Contains("Album slide dapat dibaca", StringComparison.Ordinal),
+            "The repair window must distinguish active from blocked recovery, scope mutations per action, run slow work off the dispatcher, and avoid unverified album claims.");
+        Require(serviceSource.Contains(
+                "CanRunRepairAction(out string recoveryMessage", StringComparison.Ordinal) &&
+                serviceSource.Contains(
+                    "snapshot?.RestoreBlockedReason is { Length: > 0 }", StringComparison.Ordinal) &&
+                serviceSource.Contains(
+                    "internal LockScreenRepairOutcome ReloadLockApp()\n    {\n        if (_safetyProbe().ManagedByPolicy)",
+                    StringComparison.Ordinal),
+            "Every state-changing repair service entry point must re-check the journal and managed-policy state before modifying Windows.");
+    }
+
+    private static void VerifyGuidedRepairXamlConstraints()
+    {
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XDocument repair = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml"));
+        XElement settingsButton = repair.Descendants(presentation + "Button")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "OpenSettingsButton");
+        Require((string?)settingsButton.Attribute("Visibility") == "Collapsed",
+            "The Windows Settings fallback must stay hidden until an in-app mode switch is rejected.");
+
+        XDocument main = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml"));
+        XElement status = main.Descendants(presentation + "TextBlock")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "LockScreenStatus" ||
+                (string?)element.Attribute("Name") == "LockScreenStatus");
+        XElement statusArea = status.Ancestors(presentation + "Border").First();
+        Require((string?)statusArea.Attribute("Height") == "96" &&
+                (string?)statusArea.Attribute("MaxHeight") == "96" &&
+                statusArea.Attribute("MinHeight") is null,
+            "The settings recovery-status area must have a fixed height so longer messages cannot shift the repair block.");
+    }
+
+    private static void VerifyCacheProofRequiresPositiveContent()
+    {
+        Require(LockScreenCacheProofPolicy.IsMosqueContent("AAAA", "AAAA", null, false) &&
+                LockScreenCacheProofPolicy.IsMosqueContent("BBBB", "AAAA", "BBBB", false) &&
+                LockScreenCacheProofPolicy.IsMosqueContent("CCCC", "AAAA", "BBBB", true) &&
+                !LockScreenCacheProofPolicy.IsMosqueContent("DDDD", "AAAA", "BBBB", false),
+            "A mosque cache master must match the source bytes, rendered bytes, or positive re-encoding proof.");
+        Require(!LockScreenCacheProofPolicy.CanRefreshVariant(
+                    contentMatches: false, journalAvailable: true, journalContainsSlot: true),
+            "A newer timestamp and journal entry must not authorize a cache write without content proof.");
+        Require(!LockScreenCacheProofPolicy.CanRefreshVariant(
+                    contentMatches: true, journalAvailable: true, journalContainsSlot: false),
+            "A journal, when present, may narrow the candidate slots but must not widen them.");
+        Require(LockScreenCacheProofPolicy.CanRefreshVariant(
+                    contentMatches: true, journalAvailable: false, journalContainsSlot: false),
+            "Positive content proof must remain sufficient when no slot journal is available.");
+    }
+
+    private static void VerifyQuarantinePathRejectsReparsePoints()
+    {
+        Require(!LockScreenPathSafetyPolicy.IsReparseFree(FileAttributes.ReparsePoint) &&
+                LockScreenPathSafetyPolicy.IsReparseFree(FileAttributes.Directory),
+            "A quarantine root or target with the reparse-point attribute must be rejected before a file move.");
+    }
+
+    private static async Task VerifyBlockedJournalIsInertAsync()
+    {
+        DateTimeOffset originalDeadline = new(2026, 12, 13, 8, 0, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot blocked = CreateBlockedSnapshot(originalDeadline);
+        var store = new MemoryRestoreStore(blocked);
+        var backend = new WorkflowBackend { Ownership = LockScreenImageOwnership.TemporaryImage };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
+            "new-prayer.png", originalDeadline.AddHours(1), CancellationToken.None, TimeSpan.FromMinutes(10));
+
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                store.Snapshot?.RestoreAtUtc == originalDeadline &&
+                store.Snapshot?.RestoreBlockedReason == LockScreenRestoreStatus.BlockedNoVerifiedSource &&
+                backend.ApplyCalls == 0 && !store.Deleted,
+            "A blocked recovery journal must remain inert when the next prayer trigger arrives.");
+    }
+
+    private static async Task VerifyBlockedJournalSurvivesUpdateAsync()
+    {
+        DateTimeOffset originalDeadline = new(2026, 12, 13, 8, 0, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot blocked = CreateBlockedSnapshot(originalDeadline);
+        var store = new MemoryRestoreStore(blocked);
+        var backend = new WorkflowBackend
+        {
+            Ownership = LockScreenImageOwnership.TemporaryImage,
+            AlreadyRestored = true
+        };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.ForceRestoreForUpdateAsync(CancellationToken.None);
+
+        Require(result == LockScreenTransactionResult.ForcedRestored && store.QuarantinedForUpdate &&
+                !store.Cleared && !store.Deleted &&
+                store.Snapshot?.RestoreBlockedReason == LockScreenRestoreStatus.BlockedNoVerifiedSource,
+            "An update must quarantine, not delete, a journal blocked by no-verified-source.");
+    }
+
+    private static async Task VerifyTransientRestoreIoRemainsRetryableAsync()
+    {
+        DateTimeOffset deadline = new(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot pending = new(
+            LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, "temporary.png", new string('A', 64), deadline, true);
+        var store = new MemoryRestoreStore(pending);
+        var backend = new WorkflowBackend
+        {
+            Ownership = LockScreenImageOwnership.TemporaryImage,
+            TransientRestoreFailures = 1
+        };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult? first = null;
+        Exception? failure = null;
+        try { first = await transaction.RestoreAsync(CancellationToken.None); }
+        catch (IOException ex) { failure = ex; }
+
+        Require(failure is null && first == LockScreenTransactionResult.PendingVerification &&
+                store.Snapshot is not null && store.Snapshot.RestoreBlockedReason is null && !store.Deleted,
+            "A transient I/O failure must remain retryable and must not become a permanent no-verified-source block.");
+
+        if (first == LockScreenTransactionResult.PendingVerification)
+        {
+            LockScreenTransactionResult retry = await transaction.RestoreAsync(CancellationToken.None);
+            Require(retry == LockScreenTransactionResult.Restored && store.Snapshot is null && store.Deleted,
+                "A retry after transient restore I/O must complete normally and close the recovered journal.");
+        }
+    }
+
+    private static LockScreenRestoreSnapshot CreateBlockedSnapshot(DateTimeOffset deadline) =>
+        new(LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, "temporary.png", new string('A', 64), deadline, true,
+            RestoreRequested: true)
+        {
+            RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource
+        };
+
+    private sealed class MemoryRestoreStore(LockScreenRestoreSnapshot? initial) : ILockScreenRestoreStore
+    {
+        internal LockScreenRestoreSnapshot? Snapshot { get; private set; } = initial;
+        internal bool QuarantinedForUpdate { get; private set; }
+        internal bool Cleared { get; private set; }
+        internal bool Deleted { get; private set; }
+
+        public LockScreenRestoreSnapshot? Load() => Snapshot;
+        public void Save(LockScreenRestoreSnapshot snapshot) => Snapshot = snapshot;
+        public void Delete()
+        {
+            Deleted = true;
+            Snapshot = null;
+        }
+        public void QuarantineForUpdate() => QuarantinedForUpdate = true;
+        public void ClearAll()
+        {
+            Cleared = true;
+            Snapshot = null;
+        }
+    }
+
+    private sealed class WorkflowBackend : ILockScreenImageBackend
+    {
+        internal LockScreenImageOwnership Ownership { get; set; } = LockScreenImageOwnership.TemporaryImage;
+        internal int TransientRestoreFailures { get; set; }
+        internal int ApplyCalls { get; private set; }
+        internal bool AlreadyRestored { get; set; }
+        private bool _restored;
+
+        public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
+            throw new InvalidOperationException("The test must not capture a new transaction.");
+
+        public Task ApplyTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
+        {
+            ApplyCalls++;
+            return Task.CompletedTask;
+        }
+
+        public Task MaintainTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public LockScreenImageOwnership CheckTemporaryImage(LockScreenRestoreSnapshot snapshot) => Ownership;
+
+        public Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
+        {
+            _restored = true;
+            return Task.CompletedTask;
+        }
+
+        public Task RestoreJournaledAsync(LockScreenRestoreSnapshot snapshot,
+            Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
+        {
+            if (TransientRestoreFailures > 0)
+            {
+                TransientRestoreFailures--;
+                throw new IOException("Injected transient restore I/O failure.");
+            }
+            _restored = true;
+            return Task.CompletedTask;
+        }
+
+        public bool IsRestored(LockScreenRestoreSnapshot snapshot) => AlreadyRestored || _restored;
+        public void Cleanup(LockScreenRestoreSnapshot snapshot) { }
     }
 
     private static void Require(bool condition, string message)

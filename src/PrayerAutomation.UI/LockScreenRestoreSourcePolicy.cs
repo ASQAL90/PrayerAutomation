@@ -50,12 +50,13 @@ internal static class LockScreenRestoreSourcePolicy
             !string.IsNullOrWhiteSpace(previousPath) && !string.IsNullOrWhiteSpace(previousSha256))
             return new(true, previousPath, previousSha256, LockScreenRestoreSourceRole.Original, false);
 
-        if (bridgeVerified && !bridgeIsApplicationArtwork &&
-            !string.IsNullOrWhiteSpace(bridgePath) && !string.IsNullOrWhiteSpace(bridgeSha256))
-            return new(true, bridgePath, bridgeSha256,
-                bridgeSource == LockScreenBridgeSource.WindowsFallback
-                    ? LockScreenRestoreSourceRole.WindowsFallback
-                    : LockScreenRestoreSourceRole.Bridge, false);
+        // Only a native-stream bridge has independent provenance that ties it to the
+        // Windows source captured before apply. Cache fallbacks, random history slots,
+        // and bundled application art have no such ownership proof.
+        if (bridgeSource == LockScreenBridgeSource.NativeStream && bridgeVerified &&
+            !bridgeIsApplicationArtwork && !string.IsNullOrWhiteSpace(bridgePath) &&
+            !string.IsNullOrWhiteSpace(bridgeSha256))
+            return new(true, bridgePath, bridgeSha256, LockScreenRestoreSourceRole.Bridge, false);
 
         return new(false, null, null, LockScreenRestoreSourceRole.None, true);
     }

@@ -140,8 +140,6 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                     Trace("bridge-unavailable", $"category={ex.GetType().Name} visual=unverified");
                 }
             }
-            if (previousImagePath is null && bridgeImagePath is null)
-                (bridgeImagePath, bridgeImageHash, bridgeSource) = CaptureWindowsFallback(imagePath, prayerHash, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (_native.ReadModeFlags() != (slideshowEnabled, spotlightEnabled))
                 throw PreviousImageUnverified("mode-changed-during-capture");
@@ -195,74 +193,6 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         catch (Exception ex) when (IsVerificationFailure(ex)) { return (path, null); }
     }
 
-    private (string? Path, string? Sha256, LockScreenBridgeSource Source) CaptureWindowsFallback(string prayerPath,
-        string prayerHash, CancellationToken cancellationToken, LockScreenRestoreSnapshot? snapshot = null)
-    {
-        try
-        {
-            string root = _readCacheRoot();
-            string fallbackSlot = Path.Combine(root, LockScreenCacheAccess.FallbackSlotName);
-            if (TryCaptureSlot(fallbackSlot) is { } fallback)
-                return (fallback.Path, fallback.Hash, LockScreenBridgeSource.WindowsFallback);
-            if (snapshot is not null && Directory.Exists(root))
-            {
-                string[] slots = Directory.GetDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly);
-                Random.Shared.Shuffle(slots);
-                foreach (string slot in slots.Where(slot => !PathsEqual(slot, fallbackSlot)))
-                {
-                    if (TryCaptureSlot(slot) is { } history)
-                        return (history.Path, history.Hash, LockScreenBridgeSource.WindowsHistory);
-                }
-            }
-
-            (string Path, string Hash)? TryCaptureSlot(string slot)
-            {
-                string? copy = null;
-                try
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!Directory.Exists(slot)) return null;
-                    string? source = LockScreenCacheAccess.EnumerateSupportedImages(root, slot).FirstOrDefault();
-                    if (source is null || new FileInfo(source).Length > 64L * 1024 * 1024) return null;
-                    LockScreenCacheAccess.ValidateCacheTarget(root, source);
-                    string? extension = TryDetectImageExtension(source);
-                    if (extension is null) return null;
-                    copy = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(extension));
-                    CopyAndVerify(source, copy);
-                    string hash = ComputeSha256(copy);
-                    if (IsKnownApplicationArtwork(hash, prayerHash) || hash == snapshot?.MosqueImage?.Sha256 ||
-                        hash == snapshot?.MosqueImage?.RenderedSha256 || hash == snapshot?.PendingMosqueImage?.Sha256 ||
-                        snapshot?.CacheBackups.Any(backup => hash == backup.AppliedSha256 || hash == backup.PendingSha256) == true)
-                        throw new InvalidDataException("The Windows fallback contains known application artwork.");
-                    using FileStream image = File.OpenRead(copy);
-                    var frame = BitmapFrame.Create(image, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-                    if (frame.PixelWidth == 0 || frame.PixelHeight == 0 || (long)frame.PixelWidth * frame.PixelHeight > 16_000_000)
-                        throw new InvalidDataException("The Windows fallback is not a valid image.");
-                    if (IsPrayerDisplayCopy(prayerPath, copy, frame.PixelWidth, frame.PixelHeight, cancellationToken))
-                        throw new InvalidDataException("The Windows fallback is a rendered prayer image.");
-                    Trace("windows-fallback-captured", $"slot={Path.GetFileName(slot)} visual=unverified");
-                    return (copy, hash);
-                }
-                catch (OperationCanceledException)
-                {
-                    DeleteCaptureFile(copy, LockScreenStatePaths.BridgeImagePrefix);
-                    throw;
-                }
-                catch (Exception ex) when (IsBridgeCaptureFailure(ex) || ex is ArgumentException or FormatException)
-                {
-                    DeleteCaptureFile(copy, LockScreenStatePaths.BridgeImagePrefix);
-                    Trace("windows-fallback-unavailable", $"slot={Path.GetFileName(slot)} category={ex.GetType().Name} visual=unverified");
-                    return null;
-                }
-            }
-        }
-        catch (Exception ex) when (IsBridgeCaptureFailure(ex) || ex is ArgumentException or FormatException)
-        {
-            Trace("windows-fallback-unavailable", $"category={ex.GetType().Name} visual=unverified");
-        }
-        return (null, null, LockScreenBridgeSource.None);
-    }
-
     private bool IsKnownApplicationArtwork(string hash, string prayerHash) =>
         hash == prayerHash || LockScreenBundledAssets.ReadKnownArtworkHashes().Contains(hash) ||
         _ownedHistory?.IsKnownApplicationImage(hash) == true || IsLegacyTemporaryHash(hash) ||
@@ -270,18 +200,6 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             .Any(file => FileMatches(file, hash)) ||
         Directory.EnumerateFiles(_directory, LockScreenStatePaths.RepairImagePrefix + "*")
             .Any(file => FileMatches(file, hash));
-
-    private bool IsPrayerDisplayCopy(string prayerPath, string candidate, int width, int height, CancellationToken cancellationToken)
-    {
-        if (TryDetectImageExtension(prayerPath) is null) return false;
-        string proof = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(".jpg"));
-        try
-        {
-            new WpfLockScreenCacheImageEncoder().Encode(prayerPath, proof, width, height);
-            return MatchesReencodedImage(proof, candidate, cancellationToken);
-        }
-        finally { TryDeleteFile(proof); }
-    }
 
     private bool IsLegacyTemporaryHash(string hash)
     {
@@ -722,7 +640,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             // tree). An empty list means it was inspected and no slot was repainted:
             // the stream confirms the URI but the screen may still render a stale slot,
             // so the lease stops rotating and holds this mosque.
-            bool cacheProven = cacheSlots is not { Length: 0 };
+            bool cacheProven = cacheSlots is { Length: > 0 };
             snapshot = snapshot with
             {
                 MosqueImage = candidate,
@@ -810,17 +728,14 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                     DateTime write = File.GetLastWriteTimeUtc(master);
                     bool changed = write > created &&
                         (before is null || !before.TryGetValue(name, out DateTime previous) || write > previous);
-                    if (changed)
-                    {
-                        slots.Add(name);
-                        continue;
-                    }
                     string masterHash = ComputeSha256(master);
-                    bool content = (mosque.RenderedSha256 is not null &&
-                        string.Equals(masterHash, mosque.RenderedSha256, StringComparison.OrdinalIgnoreCase)) ||
-                        string.Equals(masterHash, mosque.Sha256, StringComparison.OrdinalIgnoreCase) ||
-                        MatchesReencodedImage(mosque.Path, master, cancellationToken);
-                    if (content) slots.Add(name);
+                    bool content = LockScreenCacheProofPolicy.IsMosqueContent(
+                        masterHash, mosque.Sha256, mosque.RenderedSha256,
+                        MatchesReencodedImage(mosque.Path, master, cancellationToken));
+                    // When a before-snapshot is available, the timestamp change narrows
+                    // the candidate to the slot Windows repainted. It never replaces the
+                    // mandatory positive content proof.
+                    if (content && (before is null || changed)) slots.Add(name);
                 }
                 catch (Exception ex) when (IsVerificationFailure(ex) || ex is InvalidDataException or FormatException) { }
             }
@@ -940,24 +855,6 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             await Task.Run(() => _ownedHistory.Remember(snapshot.TemporaryImagePath, snapshot.TemporaryImageSha256,
                 snapshot, cancellationToken), cancellationToken).ConfigureAwait(false);
 
-        if ((picture || mosquePhase) && !FileMatches(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256) &&
-            !FileMatches(snapshot.PreviousImagePath, snapshot.PreviousImageSha256) &&
-            !FileMatches(snapshot.BridgeImagePath, snapshot.BridgeImageSha256))
-        {
-            var fallback = CaptureWindowsFallback(snapshot.TemporaryImagePath, snapshot.TemporaryImageSha256, cancellationToken, snapshot);
-            if (fallback.Path is not null)
-            {
-                snapshot = snapshot with
-                {
-                    BridgeImagePath = fallback.Path,
-                    BridgeImageSha256 = fallback.Sha256,
-                    BridgeImageSource = fallback.Source,
-                    PreviousImageUnavailable = picture && snapshot.PreviousImagePath is null
-                };
-                persist(snapshot);
-            }
-        }
-
         // If expiry already entered the mosque phase, hand the verified dynamic
         // original back to Windows. Unlocked expiry still restores the mode directly.
         // Every restore selects a proven user-owned image before any mode flag is
@@ -1013,6 +910,18 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 LockScreenRestoreSnapshot updated = snapshot with { ReplacementImagePath = path, ReplacementImageSha256 = hash };
                 persist(updated);
                 snapshot = updated;
+            }
+            catch (LockScreenImageIntegrityException ex)
+            {
+                TryDeleteFile(path);
+                Trace("restore-skip", $"reason=copy-integrity owned=yes visual=unverified");
+                throw new LockScreenPreviousImageUnverifiedException(ex);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TryDeleteFile(path);
+                Trace("restore-retry", $"reason=copy-{ex.GetType().Name} owned=yes visual=unverified");
+                throw;
             }
             catch (Exception ex) when (IsBridgeCaptureFailure(ex))
             {
@@ -1476,7 +1385,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         {
             try { File.Delete(destinationPath); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            throw new IOException("A lock-screen image snapshot did not match its source file.");
+            throw new LockScreenImageIntegrityException("A lock-screen image snapshot did not match its source file.");
         }
     }
 
