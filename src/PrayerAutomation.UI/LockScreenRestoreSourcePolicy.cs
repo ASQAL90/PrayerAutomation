@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace PrayerAutomation.UI;
 
 /// <summary>Which verified image a restore may install as the Windows Picture source.</summary>
