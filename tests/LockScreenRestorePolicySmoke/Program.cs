@@ -22,6 +22,7 @@ internal static class Program
         VerifyUnverifiedFilesAreNeverARestoreTarget();
         VerifyRestoreHashVerificationPreservesTransientFailure();
         VerifyUnprovenWindowsFallbacksAreBlocked();
+        VerifyLegacyDynamicBridgeRequiresNativeStreamProvenance();
         VerifyBlockedDecisionCarriesNoPath();
         VerifyDiagnosticTransactionFilterKeepsEvidence();
         VerifyRepairRecoveryStatesAreDistinct();
@@ -138,6 +139,35 @@ internal static class Program
                 @"C:\data\PrayerAutomation-LockScreen-Bridge-1.jpg", "DDDD", true, false, source);
             Require(decision.Blocked && !decision.HasVerifiedSource && decision.Path is null && decision.Sha256 is null,
                 "A Windows cache fallback, history entry, or bundled application image must never become a restore target: " + source);
+        }
+    }
+
+    private static void VerifyLegacyDynamicBridgeRequiresNativeStreamProvenance()
+    {
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
+                    1, hasBridgePath: false, LockScreenBridgeSource.None) ==
+                LockScreenLegacyDynamicRestoreDecision.ModeOnly &&
+                LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
+                    2, hasBridgePath: false, LockScreenBridgeSource.None) ==
+                LockScreenLegacyDynamicRestoreDecision.ModeOnly,
+            "A dynamic journal without a bridge must remain mode-only.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
+                    2, hasBridgePath: true, LockScreenBridgeSource.NativeStream) ==
+                LockScreenLegacyDynamicRestoreDecision.ProvenBridge,
+            "A legacy dynamic journal may install only a native-stream bridge.");
+
+        foreach (LockScreenBridgeSource source in new[]
+        {
+            LockScreenBridgeSource.None,
+            LockScreenBridgeSource.WindowsFallback,
+            LockScreenBridgeSource.WindowsHistory,
+            LockScreenBridgeSource.EmbeddedBundle
+        })
+        {
+            Require(LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
+                        2, hasBridgePath: true, source) ==
+                    LockScreenLegacyDynamicRestoreDecision.Blocked,
+                "A legacy dynamic bridge without native-stream provenance must stay blocked: " + source);
         }
     }
 
