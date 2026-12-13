@@ -457,10 +457,15 @@ internal sealed class LockScreenImageTransaction
         try
         {
             LockScreenRestoreSnapshot? pending;
-            try { pending = _store.Load(); }
-            catch (Exception) { pending = null; }
-
             bool preserveForNextStartup = false;
+            try { pending = _store.Load(); }
+            catch (Exception)
+            {
+                // An unreadable journal is still recovery evidence. Never turn a read
+                // failure into permission to delete it.
+                pending = null;
+                preserveForNextStartup = true;
+            }
             if (pending is { Version: LockScreenRestoreSnapshot.CurrentVersion })
             {
                 try

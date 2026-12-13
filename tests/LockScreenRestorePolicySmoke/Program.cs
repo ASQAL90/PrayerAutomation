@@ -32,6 +32,7 @@ internal static class Program
         VerifyBlockedJournalResolutionUsesConditionalDelete();
         await VerifyBlockedJournalIsInertAsync();
         await VerifyBlockedJournalSurvivesUpdateAsync();
+        await VerifyUnreadableJournalSurvivesUpdateAsync();
         await VerifyTransientRestoreIoRemainsRetryableAsync();
         await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
@@ -321,6 +322,22 @@ internal static class Program
             "An update must quarantine, not delete, a journal blocked by no-verified-source.");
     }
 
+    private static async Task VerifyUnreadableJournalSurvivesUpdateAsync()
+    {
+        var store = new MemoryRestoreStore(null)
+        {
+            LoadFailure = new IOException("Injected unreadable lock-screen journal.")
+        };
+        var backend = new WorkflowBackend { Ownership = LockScreenImageOwnership.TemporaryImage };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.ForceRestoreForUpdateAsync(CancellationToken.None);
+
+        Require(result == LockScreenTransactionResult.ForcedRestored && store.QuarantinedForUpdate &&
+                !store.Cleared && !store.Deleted,
+            "An unreadable journal must be quarantined for the next startup, never cleared during update.");
+    }
+
     private static async Task VerifyTransientRestoreIoRemainsRetryableAsync()
     {
         DateTimeOffset deadline = new(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
@@ -366,8 +383,10 @@ internal static class Program
         internal bool QuarantinedForUpdate { get; private set; }
         internal bool Cleared { get; private set; }
         internal bool Deleted { get; private set; }
+        internal Exception? LoadFailure { get; init; }
 
-        public LockScreenRestoreSnapshot? Load() => Snapshot;
+        public LockScreenRestoreSnapshot? Load() =>
+            LoadFailure is null ? Snapshot : throw LoadFailure;
         public void Save(LockScreenRestoreSnapshot snapshot) => Snapshot = snapshot;
         public void Delete()
         {
