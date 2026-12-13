@@ -203,6 +203,13 @@ internal interface ILockScreenRestoreStore
     void Save(LockScreenRestoreSnapshot snapshot);
     /// <summary>Deletes the journaled snapshot.</summary>
     void Delete();
+    /// <summary>
+    /// Deletes the journal only when the current on-disk generation is still blocked.
+    /// Implementations must compare and delete as one guarded operation so a newer
+    /// active transaction can never be removed by blocked-journal resolution.
+    /// </summary>
+    /// <returns><c>true</c> when the blocked journal was deleted.</returns>
+    bool TryDeleteBlocked() => false;
     /// <summary>Moves an unfinished recovery aside for an update; the next app startup restores it.</summary>
     void QuarantineForUpdate() { }
     /// <summary>Deletes the journal and every quarantined variant; used for explicit user cancellation.</summary>

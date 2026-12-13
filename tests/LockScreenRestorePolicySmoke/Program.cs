@@ -28,6 +28,8 @@ internal static class Program
         VerifyGuidedRepairXamlConstraints();
         VerifyCacheProofRequiresPositiveContent();
         VerifyQuarantinePathRejectsReparsePoints();
+        VerifyBlockedJournalDeleteIsConditional();
+        VerifyBlockedJournalResolutionUsesConditionalDelete();
         await VerifyBlockedJournalIsInertAsync();
         await VerifyBlockedJournalSurvivesUpdateAsync();
         await VerifyTransientRestoreIoRemainsRetryableAsync();
@@ -233,6 +235,54 @@ internal static class Program
             "A quarantine root or target with the reparse-point attribute must be rejected before a file move.");
     }
 
+    private static void VerifyBlockedJournalDeleteIsConditional()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-journal-cas-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var store = new FileLockScreenRestoreStore(root);
+            DateTimeOffset deadline = new(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
+            string temporaryPath = Path.Combine(root,
+                LockScreenStatePaths.TemporaryImagePrefix + "conditional-delete.jpg");
+            LockScreenRestoreSnapshot blocked = new(
+                LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+                null, null, temporaryPath, new string('A', 64), deadline, true,
+                RestoreRequested: true, PreviousImageUnavailable: true)
+            {
+                RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource
+            };
+            store.Save(blocked);
+
+            Require(store.TryDeleteBlocked(),
+                "A blocked journal must be deleted when the user has installed a verified Picture source.");
+            Require(store.Load() is null,
+                "Deleting the verified blocked journal must leave no journal behind.");
+
+            LockScreenRestoreSnapshot active = blocked with { RestoreBlockedReason = null };
+            store.Save(active);
+            Require(!store.TryDeleteBlocked() && store.Load() is not null,
+                "A replacement active journal must never be deleted by blocked-journal resolution.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifyBlockedJournalResolutionUsesConditionalDelete()
+    {
+        string sourcePath = Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepair.cs");
+        string source = File.ReadAllText(sourcePath);
+        int start = source.IndexOf("private bool ResolveBlockedJournal()", StringComparison.Ordinal);
+        int end = source.IndexOf("private void DeleteOtherRepairCopies", start, StringComparison.Ordinal);
+        Require(start >= 0 && end > start, "The guided repair source must contain the blocked-journal resolver.");
+        string resolver = source[start..end];
+        Require(resolver.Contains("store.TryDeleteBlocked()", StringComparison.Ordinal) &&
+                !resolver.Contains("store.Delete()", StringComparison.Ordinal),
+            "Guided repair must resolve a blocked journal through the guarded compare-and-delete operation.");
+    }
+
     private static async Task VerifyBlockedJournalIsInertAsync()
     {
         DateTimeOffset originalDeadline = new(2026, 12, 13, 8, 0, 0, TimeSpan.Zero);
@@ -323,6 +373,13 @@ internal static class Program
         {
             Deleted = true;
             Snapshot = null;
+        }
+        public bool TryDeleteBlocked()
+        {
+            if (Snapshot?.RestoreBlockedReason is not { Length: > 0 }) return false;
+            Deleted = true;
+            Snapshot = null;
+            return true;
         }
         public void QuarantineForUpdate() => QuarantinedForUpdate = true;
         public void ClearAll()

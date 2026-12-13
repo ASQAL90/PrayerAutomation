@@ -544,10 +544,7 @@ internal sealed class LockScreenModeRepair
         try
         {
             var store = new FileLockScreenRestoreStore(_directory);
-            LockScreenRestoreSnapshot? snapshot = store.Load();
-            if (snapshot?.RestoreBlockedReason is not { Length: > 0 }) return false;
-            store.Delete();
-            if (store.Load() is not null) return false;
+            if (!store.TryDeleteBlocked()) return false;
             _trace?.Invoke("mode-repair-journal-resolved", "reason=user-picture-installed visual=unverified");
             return true;
         }

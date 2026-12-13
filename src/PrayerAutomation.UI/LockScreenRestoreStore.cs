@@ -1,5 +1,6 @@
 // File-backed journal store for restoring the original lock-screen state after a temporary change.
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 
@@ -60,10 +61,12 @@ internal static class LockScreenStatePaths
 internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false };
+    private static readonly ConcurrentDictionary<string, object> DirectoryLocks =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly string _directory;
     private readonly string _journalPath;
     private readonly string _updateRecoveryPath;
-    private readonly object _sync = new();
+    private readonly object _sync;
 
     /// <summary>Initializes the store rooted at the given directory, or the default per-user directory.</summary>
     /// <param name="directory">Override directory; defaults to <see cref="LockScreenStatePaths.DefaultDirectory"/>.</param>
@@ -72,6 +75,11 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _journalPath = Path.Combine(_directory, LockScreenStatePaths.JournalFileName);
         _updateRecoveryPath = Path.Combine(_directory, LockScreenStatePaths.UpdateRecoveryFileName);
+        // The scheduler and guided-repair service create separate store instances for
+        // the same directory. A process-wide per-directory lock makes compare-and-delete
+        // atomic across those instances, so resolving a blocked journal cannot remove a
+        // newer active transaction saved by the scheduler.
+        _sync = DirectoryLocks.GetOrAdd(_directory, static _ => new object());
     }
 
     /// <summary>Loads and validates the restore snapshot, or null when no journal exists.</summary>
@@ -137,6 +145,18 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         lock (_sync)
         {
             if (File.Exists(_journalPath)) File.Delete(_journalPath);
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool TryDeleteBlocked()
+    {
+        lock (_sync)
+        {
+            LockScreenRestoreSnapshot? snapshot = Load();
+            if (snapshot?.RestoreBlockedReason is not { Length: > 0 }) return false;
+            File.Delete(_journalPath);
+            return !File.Exists(_journalPath);
         }
     }
 
