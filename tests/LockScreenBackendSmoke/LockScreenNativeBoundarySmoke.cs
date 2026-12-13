@@ -229,15 +229,17 @@ internal static class LockScreenNativeBoundarySmoke
         Console.WriteLine("PASS: locked Picture shows the mosque; an unproven cache fallback leaves the restore blocked and the Z slot untouched.");
     }
 
-    internal static async Task VerifyUnlockHistoryFallbackAsync(string root)
+    internal static async Task VerifyHistoryFallbackIsNeverRestoreSourceAsync(string root)
     {
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
         {
-            string directory = Path.Combine(root, "unlock-history-" + mode);
+            string directory = Path.Combine(root, "history-not-restore-source-" + mode);
             string cache = Path.Combine(directory, "ReadOnly");
-            string eligible = WriteSlot("LockScreen_B", RedPixelBitmap());
+            byte[] eligibleBytes = RedPixelBitmap();
+            byte[] fallbackBytes = [0xFF, 0xD8, 0xFF, 0xE0];
+            string eligible = WriteSlot("LockScreen_B", eligibleBytes);
             string prayer = WriteSlot("LockScreen_A", [8, 4, 2, 1]);
-            WriteSlot("LockScreen_Z", [0xFF, 0xD8, 0xFF, 0xE0]);
+            string fallback = WriteSlot("LockScreen_Z", fallbackBytes);
             var native = new IsolatedLockScreenPlatform { ModeFlags = mode, FailCaptureStream = true };
             var store = new FileLockScreenRestoreStore(directory);
             bool locked = true;
@@ -246,16 +248,22 @@ internal static class LockScreenNativeBoundarySmoke
             DateTimeOffset start = DateTimeOffset.UtcNow;
             Require(await transaction.BeginOrExtendAsync(prayer, start, CancellationToken.None) == LockScreenTransactionResult.Applied,
                 "No original or Z must still allow apply.");
-            DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
-            await transaction.RecoverAsync(true, expiry, CancellationToken.None);
-            string mosque = native.CurrentImagePath!;
+            int imageWriteCalls = native.ImageWriteCalls;
+            int modeWriteCalls = native.ModeWriteCalls;
+
             locked = false;
-            LockScreenTransactionResult restored = await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None);
-            bool usesEligible = File.ReadAllBytes(native.CurrentImagePath!).SequenceEqual(File.ReadAllBytes(eligible));
-            Require(restored == LockScreenTransactionResult.Restored &&
-                native.ModeFlags == mode && store.Load() is null && !File.Exists(mosque) &&
-                usesEligible && File.Exists(prayer),
-                $"Unlock must restore {mode}; result={restored}, flags={native.ModeFlags}, history={usesEligible}, mosque-retained={File.Exists(mosque)}.");
+            LockScreenTransactionResult restored = await transaction.RestoreAsync(CancellationToken.None);
+
+            Require(restored == LockScreenTransactionResult.PreviousImageUnverified &&
+                store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                native.ImageWriteCalls == imageWriteCalls && native.ModeWriteCalls == modeWriteCalls &&
+                File.ReadAllBytes(eligible).SequenceEqual(eligibleBytes) &&
+                File.ReadAllBytes(fallback).SequenceEqual(fallbackBytes) &&
+                native.CurrentImagePath is not null &&
+                !File.ReadAllBytes(native.CurrentImagePath).SequenceEqual(eligibleBytes) &&
+                File.Exists(prayer),
+                $"A Windows history slot must never become a restore source for {mode}; result={restored}, " +
+                $"image-writes={native.ImageWriteCalls}, mode-writes={native.ModeWriteCalls}.");
 
             string WriteSlot(string name, byte[] bytes)
             {
@@ -266,7 +274,7 @@ internal static class LockScreenNativeBoundarySmoke
                 return image;
             }
         }
-        Console.WriteLine("PASS: Picture, Slideshow and Spotlight use eligible history after unlock when original and Z are unavailable.");
+        Console.WriteLine("PASS: Windows history and fallback slots remain untouched and blocked when no user-owned restore source is proven.");
     }
 
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>

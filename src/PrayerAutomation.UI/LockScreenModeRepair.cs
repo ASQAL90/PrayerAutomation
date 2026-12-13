@@ -35,7 +35,8 @@ internal sealed record LockScreenRepairStatus(
     LockAppProcessStatus LockApp,
     string Summary,
     LockScreenRepairSource PreviousSource = LockScreenRepairSource.Unknown,
-    bool RestoreBlocked = false);
+    bool RestoreBlocked = false,
+    bool SpotlightImageVerified = false);
 
 /// <summary>
 /// Guided repair for the three Windows lock-screen modes. Every step is mapped to the
@@ -112,6 +113,8 @@ internal sealed class LockScreenModeRepair
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
         LockScreenRepairSource source = ClassifySource(currentPath, currentHash, snapshot);
+        bool spotlightImageVerified = mode == LockScreenBackgroundMode.Spotlight &&
+            MatchesSpotlightCreative(currentHash);
 
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string settings = Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
@@ -138,7 +141,7 @@ internal sealed class LockScreenModeRepair
 
         return new LockScreenRepairStatus(mode, flagsReadable, safety.ManagedByPolicy, safety.PolicySource,
             currentPath, currentHash, currentError, userSlots, machineSlots, settingsPresent, assets, staged,
-            lockApp, summary, source, restoreBlocked);
+            lockApp, summary, source, restoreBlocked, spotlightImageVerified);
     }
 
     /// <summary>
@@ -157,6 +160,17 @@ internal sealed class LockScreenModeRepair
         LockScreenRestoreSnapshot? snapshot) =>
         LockScreenRepairSourcePolicy.Classify(currentPath, currentHash, _directory, snapshot,
             LoadRepairProvenance());
+
+    private bool MatchesSpotlightCreative(string? currentHash)
+    {
+        if (string.IsNullOrWhiteSpace(currentHash)) return false;
+        try { return _native.MatchesSpotlightCreative(currentHash); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+            COMException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
 
     private LockScreenRepairImageProvenance? LoadRepairProvenance()
     {
@@ -278,6 +292,11 @@ internal sealed class LockScreenModeRepair
 
         string source = ValidatePictureSource(sourcePath);
         string sourceHash = ComputeSha256(source);
+        if (!LockScreenRepairSourcePolicy.IsEligibleUserSource(source, sourceHash, _directory,
+                LockScreenBundledAssets.ReadKnownArtworkHashes()))
+            return new(false,
+                "Gambar ini adalah aset aplikasi atau file yang dikelola aplikasi, jadi aplikasi tidak memakainya sebagai foto pengguna. Pilih foto lain dari luar folder aplikasi.",
+                LockScreenRepairFailureReason.VerificationFailed);
         Directory.CreateDirectory(_directory);
         RejectReparsePoint(_directory);
         string target = Path.Combine(_directory,
@@ -380,6 +399,7 @@ internal sealed class LockScreenModeRepair
                 LockScreenRepairFailureReason.VerificationFailed);
         }
 
+        bool spotlightImageVerified = MatchesSpotlightCreative(currentHash);
         LockScreenRestoreSnapshot? snapshot;
         try { snapshot = new FileLockScreenRestoreStore(_directory).Load(); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -394,7 +414,7 @@ internal sealed class LockScreenModeRepair
         LockScreenRepairSource source = ClassifySource(currentPath, currentHash, snapshot: null);
         bool managedByPolicy = _safetyProbe().ManagedByPolicy;
         if (!LockScreenRepairCompletionPolicy.IsSpotlightComplete(mode, source, assets, staged,
-                LockScreenRepairRecoveryState.None, managedByPolicy))
+                LockScreenRepairRecoveryState.None, managedByPolicy, spotlightImageVerified))
             return new(false, "Spotlight aktif, tetapi aset atau sumber gambarnya belum memenuhi syarat verifikasi.",
                 LockScreenRepairFailureReason.VerificationFailed);
         _trace?.Invoke("mode-repair-spotlight-verify", "result=ok visual=unverified");

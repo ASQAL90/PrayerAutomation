@@ -131,10 +131,19 @@
 - Modify: `docs/LOCKSCREEN_LIMITATIONS_ID.md`
 - Modify: `.superpowers/sdd/plan/progress.md`
 
-- [ ] Run the full UI build and all affected smoke builds.
-- [ ] Run every smoke executable that can run in the Debian proot host.
-- [ ] Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --release --locked`.
-- [ ] Run `git diff --check` and secret/artifact exclusion checks.
+**Review-fix follow-up:**
+- [x] Require native creative-match evidence before declaring Spotlight repair complete.
+- [x] Serialize apply, recovery, cache maintenance, and guided repair with one process-wide operation gate.
+- [x] Reject managed derivatives and known application artwork before Picture repair copies or installs a source.
+- [x] Keep Windows history/cache fallback out of restore selection and prove the blocked-journal oracle.
+- [x] Reject reparse points throughout the quarantine target ancestor chain.
+- [x] Require content, master timestamp, and target-byte proof at the cache replacement boundary.
+- [x] Drain an in-flight scheduler tick before explicit cancellation or forced update restore closes the journal.
+
+- [x] Run the full UI build and all affected smoke builds.
+- [x] Run every smoke executable that can run in the Debian proot host.
+- [x] Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --release --locked`.
+- [x] Run `git diff --check` and secret/artifact exclusion checks.
 - [ ] Dispatch a fresh reviewer over the final range; fix every remaining Critical/Important finding and re-review.
 - [ ] Republish self-contained portable x64 into an output outside the repository, prune it, and verify the receipt.
 - [ ] Replace the test ZIP and notes in `/sdcard/Download`; record size, file count, SHA-256, and version evidence.

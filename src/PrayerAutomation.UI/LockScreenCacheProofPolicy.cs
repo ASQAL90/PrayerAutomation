@@ -25,4 +25,13 @@ internal static class LockScreenCacheProofPolicy
     /// </summary>
     internal static bool CanRefreshVariant(bool contentMatches, bool journalAvailable, bool journalContainsSlot) =>
         contentMatches && (!journalAvailable || journalContainsSlot);
+
+    /// <summary>
+    /// Requires positive content proof and unchanged master/target state at the exact
+    /// replacement boundary. Timestamp checks narrow the race window but never replace
+    /// the content proof.
+    /// </summary>
+    internal static bool CanCommitVariantReplacement(bool contentStillMatches,
+        bool masterTimestampUnchanged, bool targetUnchanged) =>
+        contentStillMatches && masterTimestampUnchanged && targetUnchanged;
 }

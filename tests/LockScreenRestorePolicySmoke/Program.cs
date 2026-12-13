@@ -252,6 +252,15 @@ internal static class Program
                     "internal LockScreenRepairOutcome ReloadLockApp()\n    {\n        if (_safetyProbe().ManagedByPolicy)",
                     StringComparison.Ordinal),
             "Every state-changing repair service entry point must re-check the journal and managed-policy state before modifying Windows.");
+
+        int eligibilityIndex = serviceSource.IndexOf(
+            "LockScreenRepairSourcePolicy.IsEligibleUserSource(", StringComparison.Ordinal);
+        int copyIndex = serviceSource.IndexOf("CopyVerify(source, target", StringComparison.Ordinal);
+        Require(eligibilityIndex >= 0 && copyIndex > eligibilityIndex,
+            "Picture repair must reject managed and known application artwork before copying or installing it.");
+        Require(serviceSource.Contains("MatchesSpotlightCreative(currentHash)", StringComparison.Ordinal) &&
+                windowSource.Contains("status.SpotlightImageVerified", StringComparison.Ordinal),
+            "Spotlight completion must consume fresh native creative-match evidence and keep that evidence in the repair status.");
     }
 
     private static void VerifyGuidedRepairXamlConstraints()
@@ -291,6 +300,12 @@ internal static class Program
         Require(LockScreenCacheProofPolicy.CanRefreshVariant(
                     contentMatches: true, journalAvailable: false, journalContainsSlot: false),
             "Positive content proof must remain sufficient when no slot journal is available.");
+
+        Require(!LockScreenCacheProofPolicy.CanCommitVariantReplacement(false, true, true) &&
+                !LockScreenCacheProofPolicy.CanCommitVariantReplacement(true, false, true) &&
+                !LockScreenCacheProofPolicy.CanCommitVariantReplacement(true, true, false) &&
+                LockScreenCacheProofPolicy.CanCommitVariantReplacement(true, true, true),
+            "A cache replacement must require unchanged content, master timestamp, and target bytes at commit time.");
     }
 
     private static void VerifyQuarantinePathRejectsReparsePoints()
@@ -298,6 +313,15 @@ internal static class Program
         Require(!LockScreenPathSafetyPolicy.IsReparseFree(FileAttributes.ReparsePoint) &&
                 LockScreenPathSafetyPolicy.IsReparseFree(FileAttributes.Directory),
             "A quarantine root or target with the reparse-point attribute must be rejected before a file move.");
+
+        FileAttributes[] chain =
+        [
+            FileAttributes.Directory,
+            FileAttributes.ReparsePoint,
+            FileAttributes.Directory
+        ];
+        Require(!LockScreenPathSafetyPolicy.IsReparseFreeChain(chain),
+            "A reparse point anywhere in the quarantine ancestor chain must be rejected.");
     }
 
     private static void VerifyBlockedJournalDeleteIsConditional()

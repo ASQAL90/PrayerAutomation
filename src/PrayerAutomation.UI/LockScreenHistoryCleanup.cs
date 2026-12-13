@@ -342,7 +342,9 @@ internal sealed class WindowsLockScreenHistoryCleanup
         var handles = new List<SafeFileHandle>();
         try
         {
+            LockScreenPathSafetyPolicy.RejectReparseChain(_quarantineRoot);
             Directory.CreateDirectory(_quarantineRoot);
+            LockScreenPathSafetyPolicy.RejectReparseChain(_quarantineRoot);
             // Pin the fixed root before creating any child. OpenPinned rejects a junction
             // or symlink and prevents the validated directory from being replaced while
             // files are moved into it.
@@ -363,7 +365,9 @@ internal sealed class WindowsLockScreenHistoryCleanup
                     break;
                 }
             }
+            LockScreenPathSafetyPolicy.RejectReparseChain(target);
             Directory.CreateDirectory(target);
+            LockScreenPathSafetyPolicy.RejectReparseChain(target);
             if (!LockScreenPathSafetyPolicy.IsReparseFree(File.GetAttributes(target)))
                 throw new UnauthorizedAccessException("A quarantine slot target changed into a reparse point.");
             LockScreenCachePermissionHelper.OpenPinned(target, isDirectory: true, handles);
@@ -535,7 +539,9 @@ internal sealed class WindowsLockScreenHistoryCleanup
         {
             var folder = new DirectoryInfo(lockScreenDirectory);
             if (!folder.Exists) return 0;
+            LockScreenPathSafetyPolicy.RejectReparseChain(folder.FullName);
             LockScreenCachePermissionHelper.OpenPinned(folder.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(folder.FullName);
             DateTime? cutoff = utcNow - minAge;
             var fixedRoots = new List<DirectoryInfo>();
             foreach (DirectoryInfo quarantine in folder.EnumerateDirectories(
@@ -584,8 +590,10 @@ internal sealed class WindowsLockScreenHistoryCleanup
         var handles = new List<SafeFileHandle>();
         try
         {
+            LockScreenPathSafetyPolicy.RejectReparseChain(root.FullName);
             SafeFileHandle rootHandle = LockScreenCachePermissionHelper.OpenPinned(
                 root.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(root.FullName);
             // Only slot folders created by this writer are pruned. Anything else is left
             // alone but does not block pruning of the rest of the folder.
             var entries = new List<(DirectoryInfo Directory, long Bytes, DateTime Write)>();
@@ -665,8 +673,10 @@ internal sealed class WindowsLockScreenHistoryCleanup
         var handles = new List<SafeFileHandle>();
         try
         {
+            LockScreenPathSafetyPolicy.RejectReparseChain(quarantine.FullName);
             SafeFileHandle quarantineHandle = LockScreenCachePermissionHelper.OpenPinned(
                 quarantine.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(quarantine.FullName);
             quarantine.Refresh();
             if (quarantine.LastWriteTimeUtc >= cutoff) return 0;
             var files = quarantine.EnumerateFiles("*", SearchOption.TopDirectoryOnly).ToList();

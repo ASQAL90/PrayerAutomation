@@ -1863,7 +1863,7 @@ public partial class MainWindow : Window
     /// <summary>Clears a stuck lock-screen restore journal after an explicit, informed confirmation.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
-    private void LockScreenCancelRecovery_Click(object sender, RoutedEventArgs e)
+    private async void LockScreenCancelRecovery_Click(object sender, RoutedEventArgs e)
     {
         if (Application.Current is not App app) return;
         if (!ConfirmDialog.Ask(this, "Batalkan pemulihan lock screen",
@@ -1873,7 +1873,7 @@ public partial class MainWindow : Window
             "tidak bisa dipastikan kembali.",
             "Batalkan pemulihan"))
             return;
-        app.CancelLockScreenRecovery();
+        await app.CancelLockScreenRecoveryAsync();
         LockScreenCheckBox.IsChecked = false;
         RefreshLockScreenSafety("Pemulihan lock screen dibatalkan; catatan pemulihan dihapus dan fitur gambar dimatikan.");
     }

@@ -791,9 +791,11 @@ public partial class App : Application
     }
 
     /// <summary>Cancels a pending lock-screen recovery after explicit user confirmation.</summary>
-    internal void CancelLockScreenRecovery()
+    /// <returns>A task that completes after the recovery journal is cleared.</returns>
+    internal async Task CancelLockScreenRecoveryAsync()
     {
-        _lockScreenScheduler?.CancelPendingRecovery();
+        if (_lockScreenScheduler is not null)
+            await _lockScreenScheduler.CancelPendingRecoveryAsync();
         Settings.LockScreenEnabled = false;
         Settings.LockScreenOptIn = false;
         SettingsStore.Save(Settings);

@@ -216,6 +216,24 @@ internal interface ILockScreenRestoreStore
     void ClearAll();
 }
 
+/// <summary>Serializes all lock-screen mutations performed by this application process.</summary>
+internal static class LockScreenOperationGate
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    /// <summary>Waits for exclusive access to lock-screen state and the restore journal.</summary>
+    /// <returns>A task that completes when the gate is held.</returns>
+    internal static Task WaitAsync() => Gate.WaitAsync();
+
+    /// <summary>Waits for exclusive access to lock-screen state and the restore journal.</summary>
+    /// <param name="cancellationToken">Token to cancel the wait.</param>
+    /// <returns>A task that completes when the gate is held.</returns>
+    internal static Task WaitAsync(CancellationToken cancellationToken) => Gate.WaitAsync(cancellationToken);
+
+    /// <summary>Releases exclusive access to lock-screen state and the restore journal.</summary>
+    internal static void Release() => Gate.Release();
+}
+
 /// <summary>Coordinates capture, apply, extend, recovery and restore of the temporary lock-screen image under a gate.</summary>
 internal sealed class LockScreenImageTransaction
 {
@@ -225,7 +243,6 @@ internal sealed class LockScreenImageTransaction
     private readonly ILockScreenImageBackend _backend;
     private readonly ILockScreenRestoreStore _store;
     private readonly Func<bool>? _isManagedByPolicy;
-    private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Initializes the transaction coordinator.</summary>
     /// <param name="backend">The lock-screen image backend.</param>
@@ -254,9 +271,9 @@ internal sealed class LockScreenImageTransaction
 
     internal async Task<T> RunCacheMaintenanceAsync<T>(Func<T> maintain)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync().ConfigureAwait(false);
         try { return await Task.Run(maintain).ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        finally { LockScreenOperationGate.Release(); }
     }
 
     /// <summary>True while an applied, not-yet-restored image is recorded in the journal.</summary>
@@ -294,7 +311,7 @@ internal sealed class LockScreenImageTransaction
         TimeSpan duration = temporaryDuration ?? TemporaryDuration;
         if (duration < TimeSpan.FromMinutes(1) || duration > TimeSpan.FromMinutes(120))
             throw new ArgumentOutOfRangeException(nameof(temporaryDuration), "The lock-screen image duration must be between 1 and 120 minutes.");
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
@@ -394,7 +411,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -421,15 +438,25 @@ internal sealed class LockScreenImageTransaction
     }
 
     /// <summary>Clears the pending journal without restoring; only for explicit user cancellation.</summary>
-    internal void ClearPending()
+    /// <param name="cancellationToken">Token to cancel the gate wait.</param>
+    /// <returns>A task that completes after the journal is cleared.</returns>
+    internal async Task ClearPendingAsync(CancellationToken cancellationToken)
     {
-        LockScreenRestoreSnapshot? pending = null;
-        try { pending = _store.Load(); }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
-        // Explicit cancellation deliberately leaves both the selected image and any
-        // derived Windows cache state as-is. Normal recovery uses ClearPending below.
-        if (pending is not null) _backend.Cleanup(pending);
-        _store.ClearAll();
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            LockScreenRestoreSnapshot? pending = null;
+            try { pending = _store.Load(); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
+            // Explicit cancellation deliberately leaves both the selected image and any
+            // derived Windows cache state as-is. Normal recovery uses ClearPending below.
+            if (pending is not null) _backend.Cleanup(pending);
+            _store.ClearAll();
+        }
+        finally
+        {
+            LockScreenOperationGate.Release();
+        }
     }
 
     /// <summary>Restores the previous lock-screen state, verifying the result.</summary>
@@ -437,14 +464,14 @@ internal sealed class LockScreenImageTransaction
     /// <returns>The transaction outcome.</returns>
     internal async Task<LockScreenTransactionResult> RestoreAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -453,7 +480,7 @@ internal sealed class LockScreenImageTransaction
     /// <returns><see cref="LockScreenTransactionResult.ForcedRestored"/> after best-effort cleanup.</returns>
     internal async Task<LockScreenTransactionResult> ForceRestoreForUpdateAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending;
@@ -499,7 +526,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -515,7 +542,7 @@ internal sealed class LockScreenImageTransaction
         CancellationToken cancellationToken,
         bool refreshActiveAfterResume = false)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
@@ -556,7 +583,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 

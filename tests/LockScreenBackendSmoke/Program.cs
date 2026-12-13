@@ -63,7 +63,7 @@ try
     await LockScreenNativeBoundarySmoke.VerifySpotlightRecoveryWithoutOriginalImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageBlocksRestoreAsync(root);
-    await LockScreenNativeBoundarySmoke.VerifyUnlockHistoryFallbackAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyHistoryFallbackIsNeverRestoreSourceAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureRestoreFallsBackWhenRejectedAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
@@ -100,6 +100,7 @@ try
     LockScreenHistoryCleanupSmoke.VerifyQuarantineMoveKeepsOneCopy(root);
     LockScreenHistoryCleanupSmoke.VerifyFixedQuarantinePrune(root);
     LockScreenHistoryCleanupSmoke.VerifyQuarantineRootJunctionRejected(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantineAncestorJunctionRejected(root);
     LockScreenHistoryCleanupSmoke.VerifyPolicySlotIsRejected(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root, fallback: true);
