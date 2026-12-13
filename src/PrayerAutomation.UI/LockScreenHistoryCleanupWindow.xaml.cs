@@ -1,63 +1,162 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace PrayerAutomation.UI;
 
-/// <summary>Dialog for selecting which lock-screen history slots to delete.</summary>
+/// <summary>Fixed ten-cell dialog for inspecting and clearing Windows lock-screen cache slots.</summary>
 internal partial class LockScreenHistoryCleanupWindow : Window
 {
-    private readonly List<LockScreenHistorySlotViewModel> _items;
+    private readonly List<LockScreenHistoryCellViewModel> _cells = [];
+    private readonly Brush? _bannerBackground;
+    private readonly Brush? _bannerBorderBrush;
+    private readonly Thickness _bannerBorderThickness;
+    private bool _reloading;
 
-    /// <summary>Initializes the dialog with the current user's history slots.</summary>
-    internal LockScreenHistoryCleanupWindow(IEnumerable<LockScreenHistorySlot> slots)
+    /// <summary>Initializes the dialog from the fixed A-G, O, P, Z view.</summary>
+    internal LockScreenHistoryCleanupWindow(LockScreenHistoryView view)
     {
+        ArgumentNullException.ThrowIfNull(view);
         InitializeComponent();
-        List<LockScreenHistorySlotViewModel> realItems = slots
-            .Select(slot => new LockScreenHistorySlotViewModel(slot))
-            .ToList();
-        _items = LockScreenHistoryGrid.PadToGrid(realItems, LockScreenHistoryGrid.Columns,
-            LockScreenHistorySlotViewModel.Placeholder).ToList();
-        SlotsList.ItemsSource = _items;
-        int rows = Math.Max(1, LockScreenHistoryGrid.Rows(_items.Count, LockScreenHistoryGrid.Columns));
-        Width = Math.Min(1140, Math.Max(640, SystemParameters.WorkArea.Width - 80));
-        Height = Math.Min(430 + (rows - 1) * 124,
-            Math.Max(360, SystemParameters.WorkArea.Height - 80));
-        UpdateSelectionState();
+        _bannerBackground = StatusBanner.Background;
+        _bannerBorderBrush = StatusBanner.BorderBrush;
+        _bannerBorderThickness = StatusBanner.BorderThickness;
+        ApplyView(view);
+
+        Rect area = SystemParameters.WorkArea;
+        Width = Math.Min(1140, Math.Max(640, area.Width - 40));
+        Height = Math.Min(720, Math.Max(520, area.Height - 40));
     }
+
+    /// <summary>Reloads slot data from Windows without closing the dialog.</summary>
+    internal Func<CancellationToken, Task<LockScreenHistoryView>>? ReloadAsync { get; set; }
 
     /// <summary>Slot names selected by the user for deletion.</summary>
     internal IReadOnlyList<string> SelectedSlots { get; private set; } = [];
 
-    /// <summary>Returns the selected real slots, excluding padding cells.</summary>
-    internal IReadOnlyList<string> CollectSelectedSlotNames() => SlotsList.SelectedItems
-        .OfType<LockScreenHistorySlotViewModel>()
-        .Where(item => !item.IsPlaceholder)
-        .Select(item => item.SlotName)
+    /// <summary>Fresh slot records selected in the dialog, including any reloaded generation.</summary>
+    internal IReadOnlyList<LockScreenHistorySlot> SelectedSlotObjects => _cells
+        .Where(cell => cell.IsSelected && cell.CanDelete && cell.Cell.Slot is not null)
+        .Select(cell => cell.Cell.Slot!)
+        .Distinct()
+        .ToArray();
+
+    /// <summary>Returns the selected real slots, excluding empty and policy cells.</summary>
+    internal IReadOnlyList<string> CollectSelectedSlotNames() => _cells
+        .Where(cell => cell.IsSelected && cell.CanDelete)
+        .Select(cell => cell.SlotName)
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
-    private void SlotsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        UpdateSelectionState();
+    private void ApplyView(LockScreenHistoryView view)
+    {
+        HashSet<string> selected = _cells
+            .Where(cell => cell.IsSelected)
+            .Select(cell => cell.SlotName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _cells.Clear();
+        _cells.AddRange(view.All.Select(cell => new LockScreenHistoryCellViewModel(cell)));
+        foreach (LockScreenHistoryCellViewModel cell in _cells)
+        {
+            if (cell.CanDelete && selected.Contains(cell.SlotName)) cell.IsSelected = true;
+        }
 
-    private void UpdateSelectionState()
+        HistoryList.ItemsSource = _cells
+            .Where(cell => cell.Cell.Group == LockScreenHistoryGroup.History).ToArray();
+        ActiveList.ItemsSource = new[] { CellFor(LockScreenHistoryGroup.Active) };
+        PolicyList.ItemsSource = new[] { CellFor(LockScreenHistoryGroup.Policy) };
+        SecureList.ItemsSource = new[] { CellFor(LockScreenHistoryGroup.Secure) };
+
+        int filled = _cells.Count(cell => cell.Cell.Group == LockScreenHistoryGroup.History && !cell.IsEmpty);
+        HistoryCountText.Text = filled + " dari 7 terisi";
+        ApplyStatus(view);
+        ApplyUnknownSlots(view);
+        UpdateSelection();
+    }
+
+    private void ApplyStatus(LockScreenHistoryView view)
+    {
+        bool policyPresent = view.ManagedByPolicy || !view.Policy.IsEmpty || view.Policy.UnavailableReason is not null;
+        if (policyPresent)
+        {
+            StatusText.Text = "Komputer ini dikelola kebijakan organisasi (misalnya \"Force a specific default lock screen and logon image\" atau MDM DeviceLock). " +
+                "Pembersihan di sini tidak mengubah kebijakan, dan slot kebijakan tidak disentuh." +
+                (string.IsNullOrEmpty(view.StatusMessage) ? string.Empty : " " + view.StatusMessage);
+            StatusBanner.Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF3, 0xFB));
+            StatusBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0xC0, 0xE4));
+            StatusBanner.BorderThickness = new Thickness(1);
+        }
+        else
+        {
+            StatusText.Text = view.StatusMessage;
+            StatusBanner.Background = _bannerBackground;
+            StatusBanner.BorderBrush = _bannerBorderBrush;
+            StatusBanner.BorderThickness = _bannerBorderThickness;
+        }
+
+        LockScreenHistoryCell? active = view.History.FirstOrDefault(cell => cell.IsActive);
+        if (active is not null)
+            StatusText.Text = Append(StatusText.Text, "Slot " + active.Letter + " berisi gambar yang sedang tampil.");
+        else if (view.ActiveImageKnown)
+            StatusText.Text = Append(StatusText.Text, "Gambar yang sedang tampil tidak cocok dengan slot A–G mana pun.");
+        else
+            StatusText.Text = Append(StatusText.Text, "Gambar yang sedang tampil belum bisa dipastikan dari sini.");
+    }
+
+    private void ApplyUnknownSlots(LockScreenHistoryView view)
+    {
+        if (view.UnknownSlots.Count == 0)
+        {
+            UnknownSlotsText.Text = string.Empty;
+            UnknownSlotsText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        UnknownSlotsText.Text = "Slot lain yang terdeteksi tetapi belum dikenal (" +
+            string.Join(", ", view.UnknownSlots) + ") hanya ditampilkan, tidak bisa dihapus dari sini.";
+        UnknownSlotsText.Visibility = Visibility.Visible;
+    }
+
+    private static string Append(string text, string sentence) =>
+        string.IsNullOrWhiteSpace(text) ? sentence : text.TrimEnd() + " " + sentence;
+
+    private LockScreenHistoryCellViewModel CellFor(LockScreenHistoryGroup group) =>
+        _cells.First(cell => cell.Cell.Group == group);
+
+    private void SlotCard_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateSelection();
+        if (sender is ToggleButton { DataContext: LockScreenHistoryCellViewModel cell } && cell.IsSelected)
+        {
+            DetailTitle.Text = "Slot " + cell.Letter + " · " + cell.StatusText;
+            DetailFiles.Text = cell.DetailText;
+        }
+    }
+
+    private void UpdateSelection()
     {
         int selected = CollectSelectedSlotNames().Count;
         DeleteButton.IsEnabled = selected > 0;
         DeleteButton.Content = selected > 0 ? "Hapus (" + selected + ")" : "Hapus";
-        if (selected == 0)
+        LockScreenHistoryCellViewModel? last = _cells.LastOrDefault(cell => cell.IsSelected);
+        if (last is null)
         {
-            StatusText.Text = _items.Count(item => !item.IsPlaceholder) +
-                " slot ditemukan. Pilih gambar yang ingin dihapus.";
+            DetailTitle.Text = "Belum ada slot yang dipilih.";
+            DetailFiles.Text = string.Empty;
         }
         else
         {
-            StatusText.Text = selected + " slot dipilih.";
+            DetailTitle.Text = "Slot " + last.Letter + " · " + last.StatusText;
+            DetailFiles.Text = last.DetailText;
         }
     }
 
@@ -66,28 +165,72 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         IReadOnlyList<string> selected = CollectSelectedSlotNames();
         if (selected.Count == 0)
         {
-            StatusText.Text = "Pilih minimal satu slot terlebih dahulu.";
+            DetailTitle.Text = "Pilih minimal satu slot terlebih dahulu.";
             return;
         }
-        if (selected.Contains(LockScreenCacheAccess.FallbackSlotName, StringComparer.OrdinalIgnoreCase) &&
+        if (selected.Contains("LockScreen_Z", StringComparer.OrdinalIgnoreCase) &&
             !ConfirmDialog.Ask(this, "Hapus gambar di Slot Z?",
                 "Windows menyimpan gambar cadangan di Slot Z. Gambar ini bisa muncul saat Anda memasukkan PIN atau kata sandi. " +
                 "Jika dihapus, gambar di layar masuk mungkin berubah.", "Tetap hapus"))
+            return;
+        if (selected.Contains("LockScreen_O", StringComparer.OrdinalIgnoreCase) &&
+            !ConfirmDialog.Ask(this, "Hapus gambar aktif (O)?",
+                "Slot O berisi salinan gambar yang sedang dipakai Windows. Sumber asli Anda tidak dihapus, " +
+                "tetapi gambar layar kunci bisa berubah sampai Windows memperbaruinya.", "Tetap hapus"))
             return;
 
         SelectedSlots = selected;
         DialogResult = true;
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+    private async void Reload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reloading || ReloadAsync is null) return;
+        _reloading = true;
+        ReloadButton.IsEnabled = false;
+        ReloadButton.Content = "Memuat…";
+        try
+        {
+            StatusText.Text = "Memuat ulang daftar slot…";
+            LockScreenHistoryView view = await ReloadAsync(CancellationToken.None);
+            ApplyView(view);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            StatusText.Text = "Daftar slot belum bisa dimuat ulang: " + ex.Message;
+        }
+        finally
+        {
+            ReloadButton.Content = "Muat ulang";
+            ReloadButton.IsEnabled = true;
+            _reloading = false;
+        }
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => CloseDialog();
+
+    private void Close_Click(object sender, RoutedEventArgs e) => CloseDialog();
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
-            DialogResult = false;
+            CloseDialog();
             e.Handled = true;
         }
+        else if (e.Key == Key.System && e.SystemKey == Key.F4 &&
+                 (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt)
+        {
+            // WindowStyle=None hides the title bar, so make the standard close gesture explicit.
+            CloseDialog();
+            e.Handled = true;
+        }
+    }
+
+    private void CloseDialog()
+    {
+        try { DialogResult = false; }
+        catch (InvalidOperationException) { Close(); }
     }
 
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -96,43 +239,59 @@ internal partial class LockScreenHistoryCleanupWindow : Window
     }
 }
 
-/// <summary>One card in the lock-screen history grid, or a non-selectable padding cell.</summary>
-internal sealed class LockScreenHistorySlotViewModel
+/// <summary>One card in the fixed ten-cell history dialog.</summary>
+internal sealed class LockScreenHistoryCellViewModel : INotifyPropertyChanged
 {
-    private LockScreenHistorySlotViewModel()
+    private bool _isSelected;
+
+    /// <summary>Creates a card for one cell and loads its preview.</summary>
+    internal LockScreenHistoryCellViewModel(LockScreenHistoryCell cell)
     {
-        SlotName = string.Empty;
-        SlotLabel = string.Empty;
-        IsPlaceholder = true;
+        Cell = cell;
+        Preview = cell.Slot is null ? null : LoadPreview(cell.Slot.MainPath);
     }
 
-    /// <summary>Creates a card for one real history slot and loads its preview.</summary>
-    /// <param name="slot">Slot to display.</param>
-    internal LockScreenHistorySlotViewModel(LockScreenHistorySlot slot)
-    {
-        SlotName = slot.SlotName;
-        SlotLabel = slot.SlotName.Equals(LockScreenCacheAccess.FallbackSlotName, StringComparison.OrdinalIgnoreCase)
-            ? "Slot Z (cadangan Windows)"
-            : slot.SlotName.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)
-                ? "Slot " + slot.SlotName["LockScreen_".Length..]
-                : slot.SlotName;
-        Preview = LoadPreview(slot.MainPath);
-    }
+    /// <summary>Underlying cell model.</summary>
+    internal LockScreenHistoryCell Cell { get; }
 
-    /// <summary>Shared padding cell used to keep the last row at eight cells.</summary>
-    internal static LockScreenHistorySlotViewModel Placeholder { get; } = new();
+    /// <summary>Real slot name.</summary>
+    public string SlotName => Cell.SlotName;
 
-    /// <summary>Real slot name; empty for a padding cell.</summary>
-    internal string SlotName { get; }
+    /// <summary>Short letter shown below the preview.</summary>
+    public string Letter => Cell.Letter;
 
-    /// <summary>Short label shown below the preview.</summary>
-    public string SlotLabel { get; }
+    /// <summary>File summary shown below the letter.</summary>
+    public string StatusText => Cell.StatusText;
+
+    /// <summary>Badge for an active image, the PIN page, or a policy image.</summary>
+    public string BadgeText => Cell.BadgeText;
+
+    /// <summary>True when the user may remove this cell.</summary>
+    public bool CanDelete => Cell.CanDelete;
+
+    /// <summary>True when Windows has no supported image in this cell.</summary>
+    public bool IsEmpty => Cell.IsEmpty;
+
+    /// <summary>Per-file summary shown in the detail panel.</summary>
+    public string DetailText => Cell.DetailText;
 
     /// <summary>Decoded preview, or null when the file cannot be read.</summary>
     public BitmapImage? Preview { get; }
 
-    /// <summary>True for a non-selectable padding cell.</summary>
-    public bool IsPlaceholder { get; }
+    /// <summary>Whether the user checked this card.</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    /// <inheritdoc/>
+    public event PropertyChangedEventHandler? PropertyChanged;
 
     private static BitmapImage? LoadPreview(string path)
     {

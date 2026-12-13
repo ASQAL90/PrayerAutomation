@@ -106,12 +106,19 @@ internal sealed record LockScreenRestoreSnapshot(
     LockScreenMosqueImage? MosqueImage = null,
     LockScreenMosqueImage? PendingMosqueImage = null,
     DateTimeOffset? NextMosqueAtUtc = null,
-    string[]? RemainingMosqueResources = null)
+    string[]? RemainingMosqueResources = null,
+    string[]? MosqueCacheSlots = null)
 {
     internal const int CurrentVersion = 3;
 
     /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
     public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];
+
+    /// <summary>
+    /// Machine-readable reason a restore was refused because no user-owned image could be proven.
+    /// A blocked journal is never closed silently: the repair window has to resolve it.
+    /// </summary>
+    public string? RestoreBlockedReason { get; init; }
 }
 
 /// <summary>Backend abstraction for capturing, applying, and restoring the lock-screen image.</summary>
@@ -554,6 +561,12 @@ internal sealed class LockScreenImageTransaction
             return LockScreenTransactionResult.Restored;
         }
 
+        // A blocked journal means the last restore could not prove a user-owned image.
+        // Auto-retrying would only repeat the same no-op, so the repair window or the
+        // explicit cancel button has to resolve it.
+        if (pending.RestoreBlockedReason is { Length: > 0 })
+            return LockScreenTransactionResult.PreviousImageUnverified;
+
         LockScreenImageOwnership ownership = _backend.CheckTemporaryImage(pending);
         if (ownership == LockScreenImageOwnership.Unknown)
             return LockScreenTransactionResult.PendingVerification;
@@ -581,7 +594,19 @@ internal sealed class LockScreenImageTransaction
         // leaving LockApp on the temporary cached image. The journal stays in place
         // until native verification completes, so a failure is retryable.
         await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
-        await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LockScreenPreviousImageUnverifiedException)
+        {
+            // No user-owned image can be proven. Keep the journal instead of closing it,
+            // and record a machine-readable reason for the settings window and repair flow.
+            LockScreenRestoreSnapshot blocked = _store.Load() ?? pending;
+            _store.Save(blocked with { RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource });
+            LastRestoredMode = blocked.PreviousMode;
+            return LockScreenTransactionResult.PreviousImageUnverified;
+        }
         // Restore may repaint a fresh bridge/restore copy and persist its new identity.
         // Always verify and clear against the journal that is actually on disk.
         LockScreenRestoreSnapshot restored = _store.Load() ??

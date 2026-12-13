@@ -14,12 +14,18 @@ internal static class LockScreenBridgeSmoke
     internal static async Task RunAsync(string root)
     {
         VerifySpotlightAssetProof(root);
+        VerifySpotlightSettingsReset(root);
+        VerifyRestoreVariantReconciliation(root);
+        await VerifyRotationStopsWithoutCacheProofAsync(root);
         await VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(root);
         VerifyStaleMosqueVariant(root);
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
             await VerifyMosqueCleanupOrderingAsync(root, mode);
         await VerifyStreamCaptureAndJournalAsync(root);
-        await VerifyUncorroboratedStreamRestoresModeDirectlyAsync(root);
+        await VerifyMissingBridgeBlocksDynamicRestoreAsync(root);
+        await VerifyDynamicManualRestoreInstallsBridgeFirstAsync(root);
+        await VerifyPictureRestoreRefusesApplicationArtworkAsync(root);
+        await VerifyRepairImageIsNotAPictureOriginalAsync(root);
         await VerifyCreativeChangeAtApplySkipsAsync(root);
         await VerifyVersionOneRestoresModeOnlyAsync(root);
         await VerifyBridgeRestoreSelectsBeforeFlagsAsync(root);
@@ -49,6 +55,141 @@ internal static class LockScreenBridgeSmoke
                 !WindowsLockScreenNativePlatform.MatchesSpotlightAsset(assets, fallback, hash) &&
                 !WindowsLockScreenNativePlatform.MatchesSpotlightAsset(assets, providerPhoto, new string('0', 64)),
             "Spotlight verification requires the exact bytes in a file belonging to the provider's asset directory.");
+    }
+
+    private static void VerifySpotlightSettingsReset(string root)
+    {
+        string scenario = NewDirectory(root, "spotlight-reset");
+        string settings = Path.Combine(scenario, "Settings");
+        string assets = Path.Combine(scenario, "LocalState", "Assets");
+        Directory.CreateDirectory(settings);
+        Directory.CreateDirectory(assets);
+        foreach (string name in SpotlightSettingsReset.AllowedFiles)
+            File.WriteAllText(Path.Combine(settings, name), "state-" + name);
+        File.WriteAllText(Path.Combine(assets, "keep"), "image-cache");
+        var original = Directory.EnumerateFiles(settings)
+            .ToDictionary(path => Path.GetFileName(path) ?? path, Hash);
+
+        string backup = SpotlightSettingsReset.Reset(settings, Path.Combine(scenario, "Backup"), () => true);
+        Require(Directory.GetFiles(settings).Length == 0 &&
+                Directory.GetFiles(backup).Length == SpotlightSettingsReset.AllowedFiles.Length + 1 &&
+                !Directory.GetFiles(backup).Any(path => Path.GetFileName(path) == "manifest.json" &&
+                    !File.ReadAllText(path).Contains("\"sha256\"", StringComparison.Ordinal)) &&
+                File.ReadAllText(Path.Combine(assets, "keep")) == "image-cache",
+            "Spotlight reset moves only the known settings generation and leaves Spotlight assets untouched.");
+        foreach ((string name, string hash) in original)
+            Require(Hash(Path.Combine(backup, name)) == hash, "Every moved Spotlight settings file must keep its hash.");
+        Require(Path.GetFileName(backup).StartsWith("Spotlight-local-reset-", StringComparison.Ordinal),
+            "The Spotlight backup uses a local timestamped folder.");
+
+        string rollbackScenario = NewDirectory(root, "spotlight-reset-rollback");
+        string rollbackSettings = Path.Combine(rollbackScenario, "Settings");
+        Directory.CreateDirectory(rollbackSettings);
+        foreach (string name in SpotlightSettingsReset.AllowedFiles)
+            File.WriteAllText(Path.Combine(rollbackSettings, name), "state-" + name);
+        int calls = 0;
+        bool threw = false;
+        try
+        {
+            SpotlightSettingsReset.Reset(rollbackSettings, Path.Combine(rollbackScenario, "Backup"), () => ++calls < 3);
+        }
+        catch (InvalidOperationException) { threw = true; }
+        Require(threw && Directory.GetFiles(rollbackSettings).Length == SpotlightSettingsReset.AllowedFiles.Length &&
+                SpotlightSettingsReset.AllowedFiles.All(name => Hash(Path.Combine(rollbackSettings, name)) ==
+                    original[name]),
+            "A guard change midway must restore every moved Spotlight settings file.");
+
+        string unknownScenario = NewDirectory(root, "spotlight-reset-unknown");
+        string unknownSettings = Path.Combine(unknownScenario, "Settings");
+        Directory.CreateDirectory(unknownSettings);
+        foreach (string name in SpotlightSettingsReset.AllowedFiles)
+            File.WriteAllText(Path.Combine(unknownSettings, name), "state-" + name);
+        File.WriteAllText(Path.Combine(unknownSettings, "foreign.dat"), "unknown");
+        threw = false;
+        try { SpotlightSettingsReset.Reset(unknownSettings, Path.Combine(unknownScenario, "Backup"), () => true); }
+        catch (InvalidOperationException) { threw = true; }
+        Require(threw && File.Exists(Path.Combine(unknownSettings, "settings.dat")) &&
+                File.ReadAllText(Path.Combine(unknownSettings, "foreign.dat")) == "unknown",
+            "An unknown settings file stops Spotlight reset before any file is moved.");
+        Console.WriteLine("PASS: Spotlight settings reset is hash-verified, rollback-capable, and scoped.");
+    }
+
+    private static void VerifyRestoreVariantReconciliation(string root)
+    {
+        string directory = NewDirectory(root, "restore-reconcile");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        string other = Path.Combine(cache, "LockScreen_B");
+        Directory.CreateDirectory(slot);
+        Directory.CreateDirectory(other);
+        string prayer = Path.Combine(directory, "prayer.png");
+        string mosque = Path.Combine(directory, "mosque.jpg");
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(prayer)) art.CopyTo(output);
+        using (Stream art = LockScreenBundledAssets.OpenFallbackMosque(null))
+        using (FileStream output = File.Create(mosque)) art.CopyTo(output);
+
+        var encoder = new WpfLockScreenCacheImageEncoder();
+        string master = Path.Combine(slot, "LockScreen.jpg");
+        string stale = Path.Combine(slot, "LockScreen___400_300_notdimmed.jpg");
+        encoder.Encode(prayer, master, 800, 600);
+        encoder.Encode(mosque, stale, 400, 300);
+        string otherMaster = Path.Combine(other, "LockScreen.jpg");
+        string otherVariant = Path.Combine(other, "LockScreen___400_300_notdimmed.jpg");
+        encoder.Encode(mosque, otherMaster, 800, 600);
+        encoder.Encode(prayer, otherVariant, 400, 300);
+        DateTime now = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(master, now);
+        File.SetLastWriteTimeUtc(stale, now.AddMinutes(-2));
+        File.SetLastWriteTimeUtc(otherMaster, now);
+        File.SetLastWriteTimeUtc(otherVariant, now.AddMinutes(-2));
+        string masterHash = Hash(master), otherVariantHash = Hash(otherVariant);
+        var repair = new WindowsLockScreenCacheRepair(directory, cache, new SyntheticCachePermission(),
+            encoder, deleteVariant: path => File.Delete(path));
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Picture, 0, 0,
+            prayer, Hash(prayer), prayer, Hash(prayer), DateTimeOffset.UtcNow, true);
+        repair.ReconcileVariantsForMaster(snapshot, masterHash, () => true, CancellationToken.None);
+        string expected = Path.Combine(directory, "expected-restore.jpg");
+        encoder.Encode(master, expected, 400, 300);
+        Require(Hash(stale) == Hash(expected) && Hash(otherVariant) == otherVariantHash,
+            "Only slots whose master is the restored image get reconciled derivatives.");
+        Console.WriteLine("PASS: restored slots reconcile stale resolution variants from their own master.");
+    }
+
+    private static async Task VerifyRotationStopsWithoutCacheProofAsync(string root)
+    {
+        string directory = NewDirectory(root, "rotation-stops");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        File.WriteAllBytes(Path.Combine(slot, "LockScreen.jpg"), SyntheticJpeg);
+        File.SetLastWriteTimeUtc(Path.Combine(slot, "LockScreen.jpg"), DateTime.UtcNow.AddMinutes(-5));
+        string prayer = Path.Combine(root, "rotation-stop-prayer.png");
+        File.WriteAllText(prayer, "synthetic prayer image");
+        string original = Path.Combine(root, "rotation-stop-original.jpg");
+        File.WriteAllBytes(original, SyntheticJpeg);
+        var native = new IsolatedLockScreenPlatform { CurrentImagePath = original, ModeFlags = (0, 0) };
+        var store = new FileLockScreenRestoreStore(directory);
+        bool locked = true;
+        var traces = new List<string>();
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            readSessionLocked: () => locked, readCacheRoot: () => cache,
+            trace: (action, detail) => traces.Add(action + " " + detail));
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Require(await transaction.BeginOrExtendAsync(prayer, now, CancellationToken.None, TimeSpan.FromMinutes(1))
+                == LockScreenTransactionResult.Applied,
+            "The synthetic transaction must apply before the cache gate is tested.");
+        Require(await transaction.RecoverAsync(true, now.AddMinutes(1), CancellationToken.None)
+                == LockScreenTransactionResult.PendingVerification && store.Load() is { MosqueImage: not null } stopped &&
+                stopped.NextMosqueAtUtc is null && traces.Any(line => line.StartsWith("mosque-rotation-stopped", StringComparison.Ordinal)),
+            "A readable cache with no slot repainted for the mosque must stop rotation and hold the photo.");
+        string image = native.CurrentImagePath!;
+        int writes = native.ImageWriteCalls;
+        await transaction.RecoverAsync(true, now.AddMinutes(2), CancellationToken.None);
+        Require(native.CurrentImagePath == image && native.ImageWriteCalls == writes,
+            "A stopped rotation must not select another photo later.");
+        Console.WriteLine("PASS: rotation stops when the cache cannot prove the mosque slot.");
     }
 
     private static async Task VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(string root)
@@ -117,9 +258,12 @@ internal static class LockScreenBridgeSmoke
             "A rejected rotation keeps the last confirmed mosque until unlock.");
         native.BeforeImageWrite = null;
         locked = false;
-        Require(await midSlideshow.RecoverAsync(true, now.AddSeconds(391), CancellationToken.None) == LockScreenTransactionResult.Restored &&
-                 native.ModeFlags == (0, 1) && native.ImageWriteCalls == imageWrites && store.Load() is null,
-            "Unlock after restart finishes the mode restore without reselecting an image.");
+        Require(await midSlideshow.RecoverAsync(true, now.AddSeconds(391), CancellationToken.None) ==
+                 LockScreenTransactionResult.PreviousImageUnverified &&
+                 native.ModeFlags == (0, 0) && native.ImageWriteCalls == imageWrites &&
+                 store.Load() is { RestoreBlockedReason: not null },
+            "Unlock without a captured bridge blocks the restore instead of leaving the mosque in the Picture source.");
+        store.ClearAll();
         var nextBackend = new WindowsLockScreenImageBackend(directory: directory, native: native);
         string lastSelection = File.ReadAllText(Path.Combine(directory, "last-fallback-mosque.txt"));
         Require(nextBackend.PickFallbackMosque() is { } next && next != lastSelection,
@@ -145,13 +289,13 @@ internal static class LockScreenBridgeSmoke
         const string displayVariant = "LockScreen___1920_1200_notdimmed.jpg";
         string oldPrayer = Path.Combine(slot, displayVariant);
         string z = Path.Combine(fallback, displayVariant);
-        string unrelated = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+        string staleUser = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
         string master = Path.Combine(slot, "LockScreen.jpg");
         var encoder = new WpfLockScreenCacheImageEncoder();
         encoder.Encode(prayer, oldPrayer, 1920, 1200);
         File.Copy(oldPrayer, z);
-        encoder.Encode(photo, unrelated, 640, 480);
-        string prayerVariantHash = Hash(oldPrayer), unrelatedHash = Hash(unrelated);
+        encoder.Encode(prayer, staleUser, 640, 480);
+        string prayerVariantHash = Hash(oldPrayer), zHash = Hash(z);
         File.Copy(photo, master);
         File.SetLastWriteTimeUtc(master, DateTime.UtcNow.AddSeconds(2));
         var permission = new SyntheticCachePermission();
@@ -163,10 +307,13 @@ internal static class LockScreenBridgeSmoke
         Require(Hash(oldPrayer) == prayerVariantHash, "Changing the source must block the cache write.");
         repair.RefreshMosqueVariants(snapshot, mosque, () => true, CancellationToken.None);
         string expected = Path.Combine(directory, "expected.jpg");
+        string expectedSmall = Path.Combine(directory, "expected-small.jpg");
         encoder.Encode(photo, expected, 1920, 1200);
-        Require(permission.Calls == 1 && Hash(oldPrayer) == Hash(expected) && Hash(z) == prayerVariantHash && Hash(unrelated) == unrelatedHash,
-            "Refresh the cache grant and replace the stale prayer derivative; preserve the other variant and Slot Z.");
-        Console.WriteLine("PASS: stale prayer derivative refreshed after access denial; unrelated derivative and Slot Z preserved.");
+        encoder.Encode(photo, expectedSmall, 640, 480);
+        Require(permission.Calls == 1 && Hash(oldPrayer) == Hash(expected) &&
+                Hash(staleUser) == Hash(expectedSmall) && Hash(z) == zHash,
+            "Refresh the cache grant, replace every derivative in the mosque's slot, and leave Slot Z untouched.");
+        Console.WriteLine("PASS: stale user and prayer derivatives refreshed after access denial; Slot Z preserved.");
     }
 
     private sealed class CacheWriteAfterGrant(WpfLockScreenCacheImageEncoder encoder, SyntheticCachePermission permission)
@@ -326,7 +473,7 @@ internal static class LockScreenBridgeSmoke
             "Capture must journal only the original bridge and it must differ from the prayer image.");
     }
 
-    private static async Task VerifyUncorroboratedStreamRestoresModeDirectlyAsync(string root)
+    private static async Task VerifyMissingBridgeBlocksDynamicRestoreAsync(string root)
     {
         foreach (bool isSpotlight in new[] { true, false })
         {
@@ -341,16 +488,122 @@ internal static class LockScreenBridgeSmoke
                 SpotlightCreativeAvailable = false
             };
             var store = new FileLockScreenRestoreStore(directory);
-            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
+            var traces = new List<string>();
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+                trace: (action, detail) => traces.Add(action + " " + detail));
             var transaction = new LockScreenImageTransaction(backend, store);
             Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
                      LockScreenTransactionResult.Applied && native.CaptureStreamCalls == 1 &&
                      store.Load() is { PreviousImageUnavailable: true, BridgeImagePath: null } && File.Exists(managed),
                 "An uncorroborated stream must not be treated as the original, but apply still proceeds.");
-            Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
-                    native.ModeFlags == (isSpotlight ? (0, 1) : (1, 0)) && native.ImageWriteCalls == 1,
-                "An unlocked dynamic restore must return the original mode without selecting a bridge image.");
+            int writes = native.ImageWriteCalls;
+            (int, int) modeBefore = native.ModeFlags;
+            Require(await transaction.RestoreAsync(CancellationToken.None) ==
+                     LockScreenTransactionResult.PreviousImageUnverified,
+                "Without a verified bridge a dynamic restore must report the original as unverified instead of claiming success.");
+            Require(native.ModeFlags == modeBefore && native.ImageWriteCalls == writes &&
+                    store.Load() is { RestoreBlockedReason: not null },
+                "A blocked dynamic restore must leave the mode and image untouched and keep the blocked journal.");
+            Require(traces.Any(line => line.StartsWith("restore-picture-source ", StringComparison.Ordinal) &&
+                                       line.Contains("owned=no", StringComparison.Ordinal)) &&
+                    traces.Any(line => line.StartsWith("restore-skip ", StringComparison.Ordinal)),
+                "A blocked restore must record why the Picture source was not replaced.");
         }
+    }
+
+    private static async Task VerifyDynamicManualRestoreInstallsBridgeFirstAsync(string root)
+    {
+        foreach (bool isSpotlight in new[] { true, false })
+        {
+            string directory = NewDirectory(root, "bridge-manual-" + isSpotlight);
+            string prayer = Path.Combine(directory, "prayer.png");
+            File.WriteAllBytes(prayer, [9, 8, 7, 6, 5]);
+            // A user-owned source whose bytes match the rendered stream lets the dynamic
+            // bridge be corroborated, which is what the manual restore has to install.
+            string userImage = Path.Combine(directory, "user-slide.jpg");
+            File.WriteAllBytes(userImage, SyntheticJpeg);
+            var native = new IsolatedLockScreenPlatform
+            {
+                ModeFlags = isSpotlight ? (0, 1) : (1, 0),
+                CurrentImagePath = userImage
+            };
+            var store = new FileLockScreenRestoreStore(directory);
+            var traces = new List<string>();
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+                trace: (action, detail) => traces.Add(action + " " + detail));
+            var transaction = new LockScreenImageTransaction(backend, store);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+
+            Require(await transaction.BeginOrExtendAsync(prayer, now, CancellationToken.None) ==
+                    LockScreenTransactionResult.Applied,
+                "The manual-restore fixture must first apply the prayer image.");
+            LockScreenRestoreSnapshot applied = store.Load()!;
+            Require(applied.BridgeImagePath is not null && applied.BridgeImageSha256 is not null,
+                "The dynamic fixture must journal a verified bridge image.");
+            string temporary = applied.TemporaryImagePath;
+            string bridgeHash = applied.BridgeImageSha256!;
+            int writes = native.ImageWriteCalls;
+
+            // Manual restore runs while the desktop is unlocked and the lease has not expired.
+            Require(await transaction.RestoreAsync(CancellationToken.None) == LockScreenTransactionResult.Restored &&
+                    store.Load() is null,
+                "An unlocked manual dynamic restore must finish and close the journal.");
+            Require(native.ModeFlags == (isSpotlight ? (0, 1) : (1, 0)) && native.ImageWriteCalls == writes + 1 &&
+                    native.CurrentImagePath is not null &&
+                    Path.GetFileName(native.CurrentImagePath) != Path.GetFileName(temporary) &&
+                    Hash(native.CurrentImagePath) == bridgeHash,
+                "Manual dynamic restore must select the verified bridge image before restoring the mode flags.");
+            Require(traces.Any(line => line.StartsWith("restore-picture-source ", StringComparison.Ordinal) &&
+                                       line.Contains("owned=yes", StringComparison.Ordinal)),
+                "The restore must trace that the Picture source was replaced with a verified image.");
+        }
+    }
+
+    private static async Task VerifyPictureRestoreRefusesApplicationArtworkAsync(string root)
+    {
+        string directory = NewDirectory(root, "restore-picture-no-source");
+        string prayer = Path.Combine(directory, "prayer.png");
+        File.WriteAllBytes(prayer, [7, 7, 7, 1]);
+        string missing = Path.Combine(directory, "user-picture.jpg");
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), MissingImagePath = missing };
+        var store = new FileLockScreenRestoreStore(directory);
+        var traces = new List<string>();
+        var transaction = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: directory, native: native,
+                trace: (action, detail) => traces.Add(action + " " + detail)), store);
+
+        Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
+                LockScreenTransactionResult.Applied &&
+                store.Load() is { PreviousImageUnavailable: true, PreviousImagePath: null },
+            "Picture mode with an unreadable original still applies the prayer image and records the missing original.");
+        int writes = native.ImageWriteCalls;
+        Require(await transaction.RestoreAsync(CancellationToken.None) ==
+                LockScreenTransactionResult.PreviousImageUnverified,
+            "A Picture restore without a verified original must report it as unverified, never install app artwork.");
+        Require(native.ImageWriteCalls == writes && native.ModeFlags == (0, 0) &&
+                store.Load() is { RestoreBlockedReason: not null, PreviousImagePath: null },
+            "The prayer image must stay selected and the blocked journal must be retained for the repair window.");
+        Require(traces.Any(line => line.StartsWith("restore-picture-source ", StringComparison.Ordinal) &&
+                                   line.Contains("owned=no", StringComparison.Ordinal)) &&
+                traces.Any(line => line.StartsWith("restore-skip ", StringComparison.Ordinal)),
+            "The blocked Picture restore must record why it refused to replace the source.");
+    }
+
+    private static async Task VerifyRepairImageIsNotAPictureOriginalAsync(string root)
+    {
+        string directory = NewDirectory(root, "restore-repair-source");
+        string prayer = Path.Combine(directory, "prayer.png");
+        File.WriteAllBytes(prayer, [3, 3, 3, 9]);
+        string repair = Path.Combine(directory, LockScreenStatePaths.RepairImagePrefix + "leftover.jpg");
+        File.WriteAllBytes(repair, [0xFF, 0xD8, 0xFF, 0xE0, 0x09, 0x09]);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = repair };
+        var store = new FileLockScreenRestoreStore(directory);
+        var transaction = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: directory, native: native), store);
+
+        Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
+                LockScreenTransactionResult.Applied && store.Load() is { PreviousImagePath: null },
+            "An application repair image must never be captured as the user's previous Picture image.");
     }
 
     private static async Task VerifyCreativeChangeAtApplySkipsAsync(string root)

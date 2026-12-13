@@ -32,6 +32,7 @@
 - [Penandatanganan pembaruan](UPDATE_SIGNING_ID.md): kunci manifest delta, secret CI, dan aset pembaruan rilis 2.4.2.
 - [Audit repository lokal](REPOSITORY_AUDIT_ID.md): source/history, output build, catatan internal, dan batas pemeriksaan.
 - [Batas pemulihan lock screen](LOCKSCREEN_LIMITATIONS_ID.md): keterbatasan yang belum diselesaikan; bukan panduan bypass keamanan Windows.
+- [Desain perbaikan rotasi foto masjid](LOCKSCREEN_ROTATION_FIX_DESIGN_ID.md): model slot Windows dari binary resmi, keputusan Fase 1/2 di 2.9.8, dan sisa yang menunggu verifikasi visual.
 
 ## Panduan rinci — sebagian masih perlu sinkronisasi
 

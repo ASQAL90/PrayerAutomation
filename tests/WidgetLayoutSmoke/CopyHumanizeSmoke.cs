@@ -80,16 +80,23 @@ internal static class CopyHumanizeSmoke
         MethodInfo inspect = Product.GetType("PrayerAutomation.UI.LockScreenSafetyProbe", true)!.GetMethod("Inspect", S)!;
         // Compiled ldstr order is inspected, not a source parse or a reconstructed expected template.
         string[] messages = Decode(inspect).Where(x => x.OpCode == OpCodes.Ldstr)
-            .Select(x => (string)x.Operand!).Where(x => x.EndsWith(".", StringComparison.Ordinal)).ToArray();
-        Assert(messages.Length == 8 && messages[1].StartsWith("Mode Spotlight", StringComparison.Ordinal) &&
-            messages[2].StartsWith("Mode slideshow", StringComparison.Ordinal),
+            .Select(x => (string)x.Operand!).Where(x => x.EndsWith(".", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        Assert(messages.Any(x => x.StartsWith("Mode Windows saat ini: Spotlight", StringComparison.Ordinal)) &&
+            messages.Any(x => x.StartsWith("Mode Windows saat ini: Slideshow", StringComparison.Ordinal)) &&
+            messages.Any(x => x.StartsWith("Mode Windows saat ini: Picture", StringComparison.Ordinal)) &&
+            messages.Any(x => x.StartsWith("Windows tidak menyediakan akses", StringComparison.Ordinal)),
             "Fail closed: compiled Inspect status-literal shape has changed; do not invoke native detection to find it.");
         var cases = new[]
         {
-            new SafetyCase("unsupported", 0, "Windows belum mengonfirmasi dukungan perubahan gambar lock screen. Fitur tetap nonaktif."),
-            new SafetyCase("spotlight", 1, "Mode Spotlight: gambar saja bisa diganti sementara. Setelah durasi pilihan habis, aplikasi mencoba kembali ke Spotlight. Fitur gambar tidak mengunci komputer."),
-            new SafetyCase("slideshow", 2, "Mode slideshow: gambar saja bisa diganti sementara. Setelah durasi pilihan habis, aplikasi mencoba kembali ke slideshow. Fitur gambar tidak mengunci komputer."),
-            new SafetyCase("missing-local-image", 5, "File gambar lock screen lokal untuk pemulihan tidak tersedia. Fitur tetap nonaktif.")
+            new SafetyCase("spotlight", "Mode Windows saat ini: Spotlight",
+                "Mode Windows saat ini: Spotlight."),
+            new SafetyCase("slideshow", "Mode Windows saat ini: Slideshow",
+                "Mode Windows saat ini: Slideshow (tayangan slide)."),
+            new SafetyCase("picture-app-image", "Mode Windows saat ini: Picture (gambar). Windows melaporkan",
+                "Mode Windows saat ini: Picture (gambar). Windows melaporkan gambar sementara aplikasi."),
+            new SafetyCase("unsupported", "Windows tidak menyediakan akses",
+                "Windows tidak menyediakan akses untuk mengganti gambar layar kunci.")
         };
         using (var fixture = new CopyFixture(application, directory))
         {
@@ -104,7 +111,7 @@ internal static class CopyHumanizeSmoke
                 string before = NonTextState(fixture);
                 foreach (SafetyCase item in cases)
                 {
-                    text.Text = messages[item.LiteralIndex]; // Actual SUT text, never item.Expected.
+                    text.Text = messages.Single(x => x.StartsWith(item.Prefix, StringComparison.Ordinal)); // Actual SUT text, never item.Expected.
                     var measured = RealizeParagraph(application, fixture, text,
                         Path.Combine(directory, theme + "-" + width + "-" + item.Key + ".png"));
                     Assert(NonTextState(fixture) == before,
@@ -538,7 +545,7 @@ internal static class CopyHumanizeSmoke
     }
 
     /// <summary>Safety status copy case with its compiled literal index and expected text.</summary>
-    private sealed record SafetyCase(string Key, int LiteralIndex, string Expected);
+    private sealed record SafetyCase(string Key, string Prefix, string Expected);
 
     /// <summary>Realizes a paragraph in the actual window, checks typography and contrast, and captures a PNG.</summary>
     /// <param name="application">Application used to pump the dispatcher.</param>

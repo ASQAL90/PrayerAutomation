@@ -33,7 +33,14 @@ internal interface ILockScreenCacheRepair
     void Restore(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
     void RefreshMosqueVariants(LockScreenRestoreSnapshot snapshot, LockScreenMosqueImage mosque,
         Func<bool> stillSelected, CancellationToken cancellationToken,
-        Func<string, string, bool>? isOwnedDerivative = null) { }
+        IReadOnlyCollection<string>? writtenSlots = null) { }
+    /// <summary>
+    /// Rewrites stale resolution variants in every slot whose master is the image that
+    /// was just restored. The master stays the source of truth, so no user picture is
+    /// deleted and no slot without that master is touched.
+    /// </summary>
+    void ReconcileVariantsForMaster(LockScreenRestoreSnapshot snapshot, string masterSha256,
+        Func<bool> stillCurrent, CancellationToken cancellationToken) { }
     /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
 }
@@ -125,52 +132,70 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
 
     public void RefreshMosqueVariants(LockScreenRestoreSnapshot snapshot, LockScreenMosqueImage mosque,
         Func<bool> stillSelected, CancellationToken cancellationToken,
-        Func<string, string, bool>? isOwnedDerivative = null)
+        IReadOnlyCollection<string>? writtenSlots = null)
     {
-        if (mosque.RenderedSha256 is null || !stillSelected() || !Directory.Exists(_cacheRoot) ||
+        if (mosque.RenderedSha256 is null || !stillSelected() ||
             ComputeSha256(snapshot.TemporaryImagePath) != snapshot.TemporaryImageSha256) return;
 
-        foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*", SearchOption.TopDirectoryOnly))
+        HashSet<string>? journaled = writtenSlots is { Count: > 0 }
+            ? writtenSlots.Select(NormalizeSlotName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+        DateTime mosqueCreated = File.GetCreationTimeUtc(mosque.Path);
+        // Only the per-user tree is written. The machine tree is counted for diagnostics
+        // elsewhere in the app; this repair never asks for permission to change it.
+        RefreshMosqueVariantsInRoot(_cacheRoot, snapshot, mosque, stillSelected, cancellationToken, journaled,
+            mosqueCreated);
+    }
+
+    private void RefreshMosqueVariantsInRoot(string root, LockScreenRestoreSnapshot snapshot,
+        LockScreenMosqueImage mosque, Func<bool> stillSelected,
+        CancellationToken cancellationToken, HashSet<string>? journaled, DateTime mosqueCreated)
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (string directory in Directory.EnumerateDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (IsFallbackSlot(directory)) continue;
+            string slotName = Path.GetFileName(directory);
             string master = Path.Combine(directory, MainImageName);
-            LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, master);
-            if (!File.Exists(master) || ComputeSha256(master) != mosque.RenderedSha256) continue;
+            LockScreenCacheAccess.ValidateCacheTarget(root, master);
+            if (!File.Exists(master)) continue;
             DateTime masterWrite = File.GetLastWriteTimeUtc(master);
-            if (masterWrite <= File.GetCreationTimeUtc(mosque.Path)) continue;
+            // Two independent proofs identify a slot Windows repainted for this mosque:
+            // the lease journal (slot written after the mosque file was created) and the
+            // master content (either byte-identical or the same picture re-encoded).
+            bool proven = (journaled is not null && journaled.Contains(slotName) && masterWrite > mosqueCreated) ||
+                ComputeSha256(master) == mosque.RenderedSha256 ||
+                WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken);
+            if (!proven) continue;
 
-            foreach (string target in LockScreenCacheAccess.EnumerateSupportedImages(_cacheRoot, directory))
+            foreach (string target in LockScreenCacheAccess.EnumerateSupportedImages(root, directory))
             {
                 (int width, int height) = CacheDimensions(target);
                 if (width == 0 || (long)width * height > 16_000_000 || File.GetLastWriteTimeUtc(target) >= masterWrite) continue;
-                WithAccess(() =>
+                WithSlotAccess(() =>
                 {
-                    RefreshVariant(target, master, masterWrite, width, height);
+                    RefreshVariant(root, target, master, masterWrite, width, height);
                     return true;
-                }, refreshOnly: true);
+                }, mayElevate: true);
             }
         }
 
-        void RefreshVariant(string target, string master, DateTime masterWrite, int width, int height)
+        void RefreshVariant(string slotRoot, string target, string master, DateTime masterWrite, int width, int height)
         {
             string existing = ComputeSha256(target);
             LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
                 string.Equals(item.TargetPath, target, StringComparison.OrdinalIgnoreCase));
-            string proof = Path.Combine(_managedDirectory, Guid.NewGuid().ToString("N") + ".ayojamaah-variant.tmp");
             string staged = Path.Combine(Path.GetDirectoryName(target)!, "." + Guid.NewGuid().ToString("N") + ".ayojamaah.tmp");
             try
             {
-                if (existing != snapshot.TemporaryImageSha256 && isOwnedDerivative?.Invoke(target, existing) != true &&
-                    (backup is null || !MatchesGeneration(existing, backup.AppliedSha256, backup.PendingSha256)))
-                {
-                    _encoder.Encode(snapshot.TemporaryImagePath, proof, width, height);
-                    if (existing != ComputeSha256(proof) && !WindowsLockScreenImageBackend.MatchesReencodedImage(proof, target, cancellationToken)) return;
-                }
-
+                // The slot already holds this mosque as its master. Any older derivative in
+                // the same slot is leftover from the previous occupant (the user's picture or
+                // an earlier prayer image) and would be the picture Windows renders at that
+                // resolution. Re-encode it from the mosque; the user's source file is untouched.
                 _encoder.Encode(mosque.Path, staged, width, height);
-                LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, target);
-                if (!stillSelected() || ComputeSha256(master) != mosque.RenderedSha256 || File.GetLastWriteTimeUtc(master) != masterWrite ||
+                LockScreenCacheAccess.ValidateCacheTarget(slotRoot, target);
+                if (!stillSelected() || File.GetLastWriteTimeUtc(master) != masterWrite ||
                     File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
 
                 ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
@@ -179,11 +204,79 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             }
             finally
             {
-                TryDelete(proof);
                 TryDelete(staged);
             }
         }
     }
+
+    /// <inheritdoc/>
+    public void ReconcileVariantsForMaster(LockScreenRestoreSnapshot snapshot, string masterSha256,
+        Func<bool> stillCurrent, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(masterSha256) || !stillCurrent()) return;
+        // Only the per-user tree is written; the machine tree is never modified here.
+        ReconcileRoot(_cacheRoot, snapshot, masterSha256, stillCurrent, cancellationToken);
+    }
+
+    private void ReconcileRoot(string root, LockScreenRestoreSnapshot snapshot, string masterSha256,
+        Func<bool> stillCurrent, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (string directory in Directory.EnumerateDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsFallbackSlot(directory)) continue;
+            string master = Path.Combine(directory, MainImageName);
+            LockScreenCacheAccess.ValidateCacheTarget(root, master);
+            if (!File.Exists(master) ||
+                !string.Equals(ComputeSha256(master), masterSha256, StringComparison.OrdinalIgnoreCase)) continue;
+            DateTime masterWrite = File.GetLastWriteTimeUtc(master);
+            foreach (string target in LockScreenCacheAccess.EnumerateSupportedImages(root, directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.Equals(target, master, StringComparison.OrdinalIgnoreCase) ||
+                    File.GetLastWriteTimeUtc(target) >= masterWrite) continue;
+                (int width, int height) = CacheDimensions(target);
+                if (width == 0 || (long)width * height > 16_000_000) continue;
+                WithSlotAccess(() =>
+                {
+                    ReconcileVariant(root, master, masterWrite, target, width, height, masterSha256, snapshot,
+                        stillCurrent, cancellationToken);
+                    return true;
+                }, mayElevate: true);
+            }
+        }
+    }
+
+    private void ReconcileVariant(string root, string master, DateTime masterWrite, string target, int width, int height,
+        string masterSha256, LockScreenRestoreSnapshot snapshot, Func<bool> stillCurrent, CancellationToken cancellationToken)
+    {
+        string existing = ComputeSha256(target);
+        string staged = Path.Combine(Path.GetDirectoryName(target)!, "." + Guid.NewGuid().ToString("N") + ".ayojamaah.tmp");
+        try
+        {
+            // Encode from the slot master, not from a managed copy that cleanup may delete.
+            // The master is the image Windows restored and remains the source of truth.
+            _encoder.Encode(master, staged, width, height);
+            LockScreenCacheAccess.ValidateCacheTarget(root, target);
+            if (!stillCurrent() || File.GetLastWriteTimeUtc(master) != masterWrite ||
+                !string.Equals(ComputeSha256(master), masterSha256, StringComparison.OrdinalIgnoreCase) ||
+                File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
+            LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
+                string.Equals(item.TargetPath, target, StringComparison.OrdinalIgnoreCase));
+            ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
+                ComputeSha256(staged), existing, cancellationToken);
+            Trace("restore-variant-reconciled",
+                $"slot={Path.GetFileName(Path.GetDirectoryName(target))} visual=unverified");
+        }
+        finally
+        {
+            TryDelete(staged);
+        }
+    }
+
+    private static string NormalizeSlotName(string name) =>
+        name.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase) ? name : "LockScreen_" + name;
 
     /// <inheritdoc/>
     public void Cleanup(LockScreenRestoreSnapshot snapshot)
@@ -622,6 +715,14 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             return action();
         }
     }
+
+    /// <summary>
+    /// Runs a write for a root the helper manages, or without any elevation for a root
+    /// it does not own (the machine tree). Access denied then reaches the caller, which
+    /// skips that root instead of prompting for a wider permission scope.
+    /// </summary>
+    private T WithSlotAccess<T>(Func<T> action, bool mayElevate) =>
+        mayElevate ? WithAccess(action, refreshOnly: true) : action();
 
     /// <summary>Reads dimensions encoded in a derivative name; zero means the source dimensions.</summary>
     private static (int Width, int Height) CacheDimensions(string path)

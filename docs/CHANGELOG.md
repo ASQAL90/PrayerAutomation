@@ -1,5 +1,66 @@
 # Riwayat perubahan
 
+## v2.9.8
+
+### Riwayat gambar layar kunci
+
+- Dialog **Bersihkan riwayat gambar layar kunci** memakai sepuluh sel tetap: A sampai G pada satu baris, lalu O, P, dan Z pada satu baris kartu sendiri. Sel yang belum berisi gambar tetap tampil dengan tulisan “Kosong”, jadi terlihat slot mana yang belum terpakai.
+- Jendela dialog tidak bisa diubah ukurannya dan tidak memakai scrollbar. Bila layar lebih kecil, seluruh isi jendela diperkecil agar tetap terlihat.
+- Slot P berisi gambar dari kebijakan organisasi. Slot itu hanya ditampilkan, tanpa tombol hapus, dan aplikasi tidak membuat atau membersihkannya. Bila komputer memakai kebijakan, dialog menjelaskan bahwa pembersihan tidak mengubah kebijakan.
+- Slot lain yang terdeteksi tetapi belum dikenal, misalnya `LockScreen_Q`, hanya disebut namanya.
+- Slot A sampai G yang gambarnya sedang tampil ditandai **Aktif**. Bila Windows tidak memberi gambar yang sedang dipakai, dialog menyebutkan bahwa gambar itu belum bisa dipastikan. Bila dua slot berisi berkas yang sama, yang bertanda adalah slot dengan berkas terbaru.
+- Tombol **Muat ulang** membaca ulang isi slot tanpa menutup dialog. Tombol **Batal** menutup dialog, sama seperti Esc dan Alt+F4. Penanda pada kartu berbentuk kotak bersudut lengkung, bukan pil.
+
+### Rotasi foto masjid
+
+- Rotasi mencatat slot cache yang diisi Windows untuk foto masjid. Sebelum foto berikutnya dipilih, varian ukuran layar di slot itu ditulis ulang dari foto masjid, sehingga sisa gambar pengguna di slot lama tidak ikut tampil.
+- Bila slot tidak bisa dibuktikan berisi foto masjid, rotasi berhenti dan foto terakhir dipertahankan. Tidak ada perpindahan otomatis ke mode lain atau gambar lain.
+- Setelah pemulihan gambar asli dikonfirmasi, varian ukuran layar yang lebih tua di slot yang master-nya sama dengan gambar yang dipulihkan di-encode ulang dari master slot itu. Slot tanpa master tersebut tidak disentuh, dan tidak ada berkas yang dihapus.
+- Pohon cache mesin `%ProgramData%\Microsoft\Windows\LockScreen_*` ikut dibaca bila sudah ada untuk hitungan diagnostik. Aplikasi tidak menulis ke pohon mesin dan tidak meminta izin tambahan untuk mengubahnya.
+- Ukuran penyimpanan dan ringkasan diagnostik diukur ulang setiap jendela dibuka dari systray, dan selama tab Pengaturan terbuka paling sering tiap lima detik bersama teks mode layar kunci.
+
+### Perbaikan mode layar kunci
+
+- Tombol **Perbaiki mode layar kunci…** di Pengaturan menyediakan satu jendela untuk memeriksa status Windows dan menjalankan langkah perbaikan menurut mode yang sedang aktif. Langkah yang tidak sesuai mode tidak bisa ditekan.
+- **Picture:** foto asli disalin ke berkas baru, hash-nya diperiksa, lalu dipasang lewat penyetel gambar yang sama dengan transaksi biasa. Berkas asli tidak diubah.
+- **Slideshow:** hanya satu `LockApp.exe` di sesi konsol ini yang dihentikan, setelah path executable, sesi, dan identitas prosesnya diperiksa. Layar yang sedang terkunci menolak tindakan ini.
+- **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture, lalu pengguna memilih Windows spotlight lagi dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
+- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Selama masih ada jurnal pemulihan yang belum selesai, langkah yang mengubah gambar atau mode diblokir.
+
+### Pemulihan gambar yang benar
+
+- Tombol **Kembalikan gambar semula** sekarang memasang gambar milik pengguna ke sumber Picture **sebelum** flag mode ditulis. Sebelumnya jalur mode dinamis hanya menulis flag tanpa memasang gambar, sehingga gambar sholat tetap menetap di sumber Picture dan muncul lagi saat Picture atau Slideshow dibuka.
+- Pemulihan tidak pernah memasang artwork aplikasi. Gambar sholat, foto masjid bawaan, dan salinan perbaikan tidak boleh menjadi sumber pemulihan. Aturan ini ditegakkan satu tempat (`LockScreenRestoreSourcePolicy`) dan diuji otomatis.
+- Bila tidak ada gambar milik pengguna yang bisa dibuktikan, pemulihan berhenti fail-closed: hasilnya **Gambar sebelumnya berubah atau tidak bisa diperiksa**, jurnal tidak ditutup diam-diam, dan alasan tersimpan sebagai `no-verified-source`. Percobaan otomatis berhenti mengulang sampai pengguna menyelesaikan lewat jendela Perbaiki mode.
+- Penangkapan gambar asal mengabaikan render sholat lama dan salinan perbaikan yang tertinggal, sehingga berkas yang bukan milik pengguna tidak pernah dipakai sebagai “gambar semula”.
+- Jejak baru untuk bukti: `restore-picture-source owned=yes|no path=…` dan `restore-skip reason=…`. Keduanya masuk ke ekspor diagnostik.
+
+### Jendela Perbaiki mode layar kunci yang ditulis ulang
+
+- Tata letak mengikuti mock yang disetujui: pratinjau gambar aktif dan daftar kategori di kolom kiri, panduan langkah di tengah, status dan catatan langkah di kanan. Jendela memakai header khusus dengan tombol **Tutup** di kanan atas dan bisa digeser, tanpa scrollbar.
+- Status dibaca otomatis tiap tiga detik. Menit peng refreshed, jam, slot cache, state Spotlight, status LockApp, dan sumber gambar Picture ikut segarkan tanpa perlu menekan tombol.
+- Pratinjau gambar layar kunci aktif memakai berkas gambar yang sama dengan pemeriksaan status, dengan penanda **Gambar aplikasi**, **Gambar pengguna**, atau **Gambar kebijakan**.
+- Mode bisa dipindah dari dalam jendela lewat flag mode Windows, dengan dialog konfirmasi dan pemeriksaan ulang flag. Bila Windows menolak, jalan lewat Pengaturan Windows ditampilkan sebagai cadangan. Mode tidak pernah diam-diam diganti.
+- Kemajuan disimpan per kategori. Menyelesaikan Picture tidak menandai Slideshow atau Spotlight selesai. Panel hijau **✓ Perbaikan selesai** muncul hanya setelah pemeriksaan benar-benar lolos, semua langkah berubah menjadi ✓, dan tombol Tutup disorot. Tombol **Mulai lagi dari awal** mengulang kategori itu saja.
+
+### Pengaturan tambahan
+
+- Area gambar layar kunci memakai dua kolom dan dua baris: pratinjau di kiri, pengaturan di kanan; tombol uji di kiri bawah, blok perbaikan di kanan bawah. Blok perbaikan tidak lagi bergeser ketika teks status berubah panjang.
+- Status mode Windows dibuat menonjol sebagai pil: **Mode Windows saat ini: Picture (gambar)**. Saat gambar sholat sedang aktif, pil itu memakai penanda **gambar sholat aktif**. Ringkasan mode memakai satu nama yang sama di Pengaturan, jendela perbaikan, dan ekspor diagnostik.
+
+### Log dan diagnostik
+
+- Enumerasi slot riwayat tidak lagi menulis satu baris per slot tiap beberapa detik. Sekarang satu baris ringkasan per enumerasi plus satu baris untuk slot yang dilewati, sehingga bukti transaksi gambar tidak tenggelam.
+- Ekspor diagnostik menambah bagian **Cuplikan transaksi layar kunci** berisi maksimal 80 baris peristiwa snapshot, apply, restore, bridge, rotasi masjid, dan perbaikan mode.
+
+
+### Karantina
+
+- Semua slot yang dibersihkan dipindah ke satu folder `HistoryQuarantine`. Sebelumnya tiap proses membuat folder `HistoryQuarantine-<GUID>` sendiri, sehingga salinan menumpuk lebih dari 1 GB dalam sepekan.
+- Nama entri karantina memakai jam komputer, bukan UTC. Folder induknya tetap satu, `HistoryQuarantine`; akhiran berstempel waktu hanya dipakai bila nama slot di dalamnya sudah ada.
+- Berkas dipindahkan, bukan disalin. Ruang langsung kembali dan tidak ada salinan gambar berukuran megabyte yang tersisa.
+- Isi karantina dipangkas 48 jam setelah dipindahkan dan dijaga di bawah 200 MB, dengan berkas terlama dihapus lebih dulu. Folder lama berpola `HistoryQuarantine-*` ikut dipangkas.
+
 ## v2.9.7
 
 ### Izin gambar layar kunci
@@ -47,7 +108,7 @@ Selisih neto dari rilis publik terakhir, v2.9.0. Build 2.9.1–2.9.5 adalah vers
 - **Pengaturan → Penyimpanan & diagnostik → Bersihkan riwayat gambar lock screen** menampilkan thumbnail dalam grid 8 kolom. Klik di mana saja pada kartu untuk memilih; tombol hapus menampilkan jumlah pilihan; sel kosong tidak ikut terhapus.
 - Slot yang hanya berisi `LockScreen___<lebar>_<tinggi>.jpg` (tanpa `LockScreen.jpg`) dikenali dan bisa dihapus. Satu slot diperlakukan sebagai kumpulan berkas: master, varian bernomor, dan `_notdimmed`.
 - Penghapusan manual hanya berjalan untuk slot terpilih yang tidak aktif, berada di mode Picture, dan identitasnya (hash + timestamp tiap berkas) tidak berubah antara inspeksi, karantina, dan hapus. Di Spotlight/Slideshow slot dilaporkan dilewati, bukan dihapus.
-- `LockScreen_Z` selalu dilindungi dan tidak pernah dihapus; dialog tetap menampilkannya dengan label “Slot Z (cadangan Windows)”.
+- `LockScreen_Z` tidak disentuh pembersihan otomatis; dialog menampilkannya dengan label “Layar PIN (Z)” dan keterangan bahwa Windows membuat ulang slot itu. Penghapusan manual tetap mengikuti pilihan pengguna.
 - Slot dicadangkan ke folder `HistoryQuarantine-*` sebelum dihapus. Folder itu dipangkas otomatis setelah 7 hari, memakai handle terpin, tidak rekursif; junction dihapus sebagai link tanpa menyentuh target.
 - Helper izin memberi akses ke semua berkas yang didukung di slot, termasuk varian bernomor. Sebelumnya master yang sudah hilang membuat varian bernomor gagal dihapus karena akses ditolak.
 

@@ -160,7 +160,8 @@ public partial class App : Application
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         await PrepareLockScreenPermissionAsync();
         _ = Task.Run(() => WindowsLockScreenHistoryCleanup.PruneQuarantine(
-            LockScreenStatePaths.DefaultDirectory, TimeSpan.FromDays(7), DateTime.UtcNow));
+            LockScreenStatePaths.DefaultDirectory, WindowsLockScreenHistoryCleanup.QuarantineMaxAge,
+            DateTime.UtcNow, WindowsLockScreenHistoryCleanup.QuarantineMaxBytes));
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);
@@ -270,6 +271,9 @@ public partial class App : Application
             window.Show();
         }
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        // Storage sizes and the lock-screen summary are snapshots of the disk. Reopening
+        // the window from the tray must show current values, not those measured at startup.
+        window.RefreshStorageAndSafety();
         window.Activate();
     }
 
@@ -716,11 +720,26 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Enumerates lock-screen history slots for selective cleanup.</summary>
-    internal async Task<IReadOnlyList<LockScreenHistorySlot>> GetLockScreenHistorySlotsAsync()
+    /// <summary>Builds the fixed ten-cell lock-screen history view for the cleanup dialog.</summary>
+    internal async Task<LockScreenHistoryView> GetLockScreenHistoryViewAsync()
     {
-        var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
-        return await Task.Run(() => cleanup.EnumerateSlots(CancellationToken.None));
+        return await Task.Run(() =>
+        {
+            var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+            IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+            LockScreenHistorySlot? policy = WindowsLockScreenHistoryCleanup.TryReadPolicySlot(out string? policyReason);
+            LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
+            LockScreenActiveImages? active = new WindowsLockScreenNativePlatform()
+                .ReadActiveImages(CancellationToken.None);
+            string[] activeHashes = active is null
+                ? []
+                : new[] { active.RenderedHash, active.SourceHash }
+                    .Where(hash => !string.IsNullOrEmpty(hash))
+                    .Select(hash => hash!)
+                    .ToArray();
+            return LockScreenHistoryView.BuildWithActive(slots, policy, policyReason, safety.ManagedByPolicy,
+                safety.PolicySource, safety.Message, activeHashes);
+        });
     }
 
     /// <summary>Serializes app-owned image cleanup with lock-screen recovery and history maintenance.</summary>

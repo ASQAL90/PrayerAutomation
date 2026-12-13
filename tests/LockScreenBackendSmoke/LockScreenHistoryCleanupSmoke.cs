@@ -301,6 +301,93 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: manual image cleanup ignores age while protecting active sources and pending recovery.");
     }
 
+    internal static void VerifyQuarantineMoveKeepsOneCopy(string root)
+    {
+        var fixture = CreateFixture(Path.Combine(root, "move"));
+        var cleanup = new WindowsLockScreenHistoryCleanup(fixture.CacheRoot, fixture.Quarantine, fixture.Permission);
+        var slots = cleanup.EnumerateSlots(CancellationToken.None);
+        long before = Directory.GetFiles(fixture.CacheRoot, "*", SearchOption.AllDirectories)
+            .Sum(path => new FileInfo(path).Length);
+
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSlots(
+            slots.Where(slot => slot.SlotName == "LockScreen_B").ToArray(),
+            () => Hash(fixture.CurrentMain), CancellationToken.None);
+
+        long after = Directory.GetFiles(fixture.CacheRoot, "*", SearchOption.AllDirectories)
+            .Sum(path => new FileInfo(path).Length);
+        long quarantined = Directory.Exists(fixture.Quarantine)
+            ? Directory.GetFiles(fixture.Quarantine, "*", SearchOption.AllDirectories)
+                .Sum(path => new FileInfo(path).Length)
+            : 0;
+        Require(result.RemovedSlots == 1 && quarantined > 0 && before - after == quarantined,
+            "Quarantine must move the cache files, so the cache shrinks by exactly the quarantined bytes.");
+        string movedHash = Hash(Path.Combine(fixture.Quarantine, "LockScreen_B", "LockScreen.jpg"));
+        Require(!Directory.GetFiles(fixture.CacheRoot, "*", SearchOption.AllDirectories)
+                .Any(path => Hash(path) == movedHash),
+            "A moved image must not also remain inside the Windows cache tree.");
+        Console.WriteLine("PASS: quarantine moves bytes instead of copying them.");
+    }
+
+    internal static void VerifyFixedQuarantinePrune(string root)
+    {
+        string lockScreen = Path.Combine(root, "fixed-prune");
+        string fixedRoot = Path.Combine(lockScreen, WindowsLockScreenHistoryCleanup.QuarantineFolderName);
+        string oldSlot = Path.Combine(fixedRoot, "LockScreen_A");
+        string newSlot = Path.Combine(fixedRoot, "LockScreen_B");
+        Directory.CreateDirectory(oldSlot);
+        Directory.CreateDirectory(newSlot);
+        File.WriteAllText(Path.Combine(oldSlot, "LockScreen.jpg"), new string('a', 600));
+        File.WriteAllText(Path.Combine(newSlot, "LockScreen.jpg"), new string('b', 600));
+        DateTime now = new(2026, 12, 13, 0, 0, 0, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(oldSlot, now.AddHours(-72));
+        Directory.SetLastWriteTimeUtc(newSlot, now.AddHours(-1));
+
+        long freed = WindowsLockScreenHistoryCleanup.PruneQuarantine(
+            lockScreen, WindowsLockScreenHistoryCleanup.QuarantineMaxAge, now);
+
+        Require(freed == 600 && !Directory.Exists(oldSlot) && File.Exists(Path.Combine(newSlot, "LockScreen.jpg")),
+            "The fixed quarantine must drop an entry older than 48 hours and keep the recent one.");
+
+        string capScreen = Path.Combine(root, "fixed-cap");
+        string capRoot = Path.Combine(capScreen, WindowsLockScreenHistoryCleanup.QuarantineFolderName);
+        for (int index = 0; index < 3; index++)
+        {
+            string slot = Path.Combine(capRoot, "LockScreen_" + (char)('C' + index));
+            Directory.CreateDirectory(slot);
+            File.WriteAllText(Path.Combine(slot, "LockScreen.jpg"), new string((char)('c' + index), 600));
+            Directory.SetLastWriteTimeUtc(slot, now.AddHours(-3 + index));
+        }
+
+        long capped = WindowsLockScreenHistoryCleanup.PruneQuarantine(capScreen,
+            WindowsLockScreenHistoryCleanup.QuarantineMaxAge, now, maxBytes: 1200);
+
+        Require(capped == 600 && Directory.Exists(Path.Combine(capRoot, "LockScreen_E")) &&
+                !Directory.Exists(Path.Combine(capRoot, "LockScreen_C")),
+            "The size cap must drop the oldest entry first and stop at the byte limit.");
+        Console.WriteLine("PASS: fixed quarantine prunes by 48-hour age and 200 MB-style size cap.");
+    }
+
+    internal static void VerifyPolicySlotIsRejected(string root)
+    {
+        string directory = Path.Combine(root, "policy-slot");
+        string cacheRoot = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cacheRoot, WindowsLockScreenHistoryCleanup.PolicySlotName);
+        Directory.CreateDirectory(slot);
+        string image = Path.Combine(slot, "LockScreen.jpg");
+        File.WriteAllText(image, "organization-policy-image");
+        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot,
+            Path.Combine(directory, "quarantine"), new SyntheticCachePermission());
+
+        var slots = cleanup.EnumerateSlots(CancellationToken.None);
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSelectedSlots(slots, CancellationToken.None);
+
+        Require(result.RemovedSlots == 0 && result.SkippedSlots == 1 &&
+                result.SkipReasons[0].Contains("kebijakan", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(image),
+            "The policy slot must never be deleted, even when a user selects it directly.");
+        Console.WriteLine("PASS: policy image slot is protected from deletion.");
+    }
+
     private static (string CacheRoot, string CurrentMain, string CurrentVariant, string PrayerMain,
         string OlderMain, string Quarantine, SyntheticCachePermission Permission) CreateFixture(string root)
     {
