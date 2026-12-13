@@ -517,12 +517,17 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             return;
         }
 
+        LockScreenLegacyDynamicRestoreDecision legacyDecision =
+            LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
+                snapshot.Version, snapshot.BridgeImagePath is not null, snapshot.BridgeImageSource);
         LockScreenRestoreSnapshot finalSnapshot = snapshot.PreviousMode switch
         {
             LockScreenBackgroundMode.Picture =>
                 await RestorePictureAsync(snapshot, cancellationToken).ConfigureAwait(false),
-            _ when snapshot.Version >= 2 && snapshot.BridgeImagePath is not null =>
+            _ when legacyDecision == LockScreenLegacyDynamicRestoreDecision.ProvenBridge =>
                 await RestoreDynamicBridgeAsync(snapshot, cancellationToken).ConfigureAwait(false),
+            _ when legacyDecision == LockScreenLegacyDynamicRestoreDecision.Blocked =>
+                throw new LockScreenPreviousImageUnverifiedException(),
             // Version 1 dynamic journals stay mode-only; they cannot invent a bridge.
             _ => RestoreLegacyDynamicMode(snapshot)
         };

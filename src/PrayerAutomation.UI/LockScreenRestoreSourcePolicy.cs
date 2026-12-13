@@ -24,6 +24,13 @@ internal enum LockScreenRestoreSourceRole
 internal sealed record LockScreenRestoreSourceDecision(bool HasVerifiedSource, string? Path, string? Sha256,
     LockScreenRestoreSourceRole Role, bool Blocked);
 
+internal enum LockScreenLegacyDynamicRestoreDecision
+{
+    ModeOnly,
+    ProvenBridge,
+    Blocked
+}
+
 /// <summary>Verifies a restore candidate's current content against its journaled hash.</summary>
 internal static class LockScreenRestoreFileVerifier
 {
@@ -53,6 +60,14 @@ internal static class LockScreenRestoreFileVerifier
 /// </summary>
 internal static class LockScreenRestoreSourcePolicy
 {
+    internal static LockScreenLegacyDynamicRestoreDecision DecideLegacyDynamicRestore(
+        int version, bool hasBridgePath, LockScreenBridgeSource bridgeSource) =>
+        version >= 2 && hasBridgePath
+            ? bridgeSource == LockScreenBridgeSource.NativeStream
+                ? LockScreenLegacyDynamicRestoreDecision.ProvenBridge
+                : LockScreenLegacyDynamicRestoreDecision.Blocked
+            : LockScreenLegacyDynamicRestoreDecision.ModeOnly;
+
     /// <summary>Chooses the restore source from the journaled candidates.</summary>
     /// <param name="previousPath">Journaled original image path.</param>
     /// <param name="previousSha256">Journaled original image hash.</param>
