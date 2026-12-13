@@ -140,16 +140,14 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         HashSet<string>? journaled = writtenSlots is { Count: > 0 }
             ? writtenSlots.Select(NormalizeSlotName).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : null;
-        DateTime mosqueCreated = File.GetCreationTimeUtc(mosque.Path);
         // Only the per-user tree is written. The machine tree is counted for diagnostics
         // elsewhere in the app; this repair never asks for permission to change it.
-        RefreshMosqueVariantsInRoot(_cacheRoot, snapshot, mosque, stillSelected, cancellationToken, journaled,
-            mosqueCreated);
+        RefreshMosqueVariantsInRoot(_cacheRoot, snapshot, mosque, stillSelected, cancellationToken, journaled);
     }
 
     private void RefreshMosqueVariantsInRoot(string root, LockScreenRestoreSnapshot snapshot,
         LockScreenMosqueImage mosque, Func<bool> stillSelected,
-        CancellationToken cancellationToken, HashSet<string>? journaled, DateTime mosqueCreated)
+        CancellationToken cancellationToken, HashSet<string>? journaled)
     {
         if (!Directory.Exists(root)) return;
         foreach (string directory in Directory.EnumerateDirectories(root, "LockScreen_*", SearchOption.TopDirectoryOnly))
@@ -161,13 +159,15 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             LockScreenCacheAccess.ValidateCacheTarget(root, master);
             if (!File.Exists(master)) continue;
             DateTime masterWrite = File.GetLastWriteTimeUtc(master);
-            // Two independent proofs identify a slot Windows repainted for this mosque:
-            // the lease journal (slot written after the mosque file was created) and the
-            // master content (either byte-identical or the same picture re-encoded).
-            bool proven = (journaled is not null && journaled.Contains(slotName) && masterWrite > mosqueCreated) ||
-                ComputeSha256(master) == mosque.RenderedSha256 ||
-                WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken);
-            if (!proven) continue;
+            // Positive content proof is mandatory. The lease journal may narrow the
+            // candidate slots, but a newer timestamp or journal entry by itself never
+            // authorizes application artwork to overwrite a user-image derivative.
+            bool contentMatches = LockScreenCacheProofPolicy.IsMosqueContent(
+                ComputeSha256(master), mosque.Sha256, mosque.RenderedSha256,
+                WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken));
+            bool journalContainsSlot = journaled?.Contains(slotName) == true;
+            if (!LockScreenCacheProofPolicy.CanRefreshVariant(
+                    contentMatches, journaled is not null, journalContainsSlot)) continue;
 
             foreach (string target in LockScreenCacheAccess.EnumerateSupportedImages(root, directory))
             {
@@ -175,13 +175,14 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 if (width == 0 || (long)width * height > 16_000_000 || File.GetLastWriteTimeUtc(target) >= masterWrite) continue;
                 WithSlotAccess(() =>
                 {
-                    RefreshVariant(root, target, master, masterWrite, width, height);
+                    RefreshVariant(root, target, master, masterWrite, width, height, mosque);
                     return true;
                 }, mayElevate: true);
             }
         }
 
-        void RefreshVariant(string slotRoot, string target, string master, DateTime masterWrite, int width, int height)
+        void RefreshVariant(string slotRoot, string target, string master, DateTime masterWrite, int width, int height,
+            LockScreenMosqueImage mosque)
         {
             string existing = ComputeSha256(target);
             LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
@@ -195,7 +196,10 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 // resolution. Re-encode it from the mosque; the user's source file is untouched.
                 _encoder.Encode(mosque.Path, staged, width, height);
                 LockScreenCacheAccess.ValidateCacheTarget(slotRoot, target);
-                if (!stillSelected() || File.GetLastWriteTimeUtc(master) != masterWrite ||
+                bool masterStillMatches = LockScreenCacheProofPolicy.IsMosqueContent(
+                    ComputeSha256(master), mosque.Sha256, mosque.RenderedSha256,
+                    WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken));
+                if (!stillSelected() || !masterStillMatches || File.GetLastWriteTimeUtc(master) != masterWrite ||
                     File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
 
                 ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),

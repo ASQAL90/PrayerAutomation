@@ -177,7 +177,7 @@ internal static class LockScreenNativeBoundarySmoke
     private static byte[] RedPixelBitmap() => Convert.FromHexString(
         "424D3A0000000000000036000000280000000100000001000000010018000000000004000000000000000000000000000000000000000000FF00");
 
-    internal static async Task VerifyMissingPictureImageUsesFallbackAsync(string root)
+    internal static async Task VerifyMissingPictureImageBlocksRestoreAsync(string root)
     {
         foreach (string fallback in new[] { "valid", "known-prayer", "invalid", "missing" })
         {
@@ -205,30 +205,28 @@ internal static class LockScreenNativeBoundarySmoke
             DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
             Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
-                == LockScreenTransactionResult.Applied && store.Load() is { PreviousImageUnavailable: true } snapshot &&
-                (snapshot.BridgeImageSource == LockScreenBridgeSource.WindowsFallback) == (fallback == "valid"),
-                "A missing Picture original still applies, accepting only a valid, independent Z copy: " + fallback);
+                == LockScreenTransactionResult.Applied && store.Load() is
+                { PreviousImageUnavailable: true, BridgeImageSource: LockScreenBridgeSource.None },
+                "A missing Picture original may apply, but an unproven Z copy must not become restore provenance: " + fallback);
             string? selectedMosque = store.Load()!.FallbackMosqueResource;
-            // Replace Windows' Z file after apply. Restore must use the already journaled copy.
-            if (fallback == "valid") File.WriteAllText(z, "windows-reused-z");
             DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
             Require(await transaction.RecoverAsync(true, expiry, CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
                     store.Load()?.MosqueImage?.Path == native.CurrentImagePath,
-                "While still locked, show the mosque even with a valid Z backup.");
+                "While still locked, show the mosque when no user-owned source is proven.");
             string? shownMosquePath = native.CurrentImagePath;
             locked = false;
-            Require(await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None) == LockScreenTransactionResult.Restored &&
-                transaction.LastRestoreUsedPictureFallback && native.ModeFlags == (0, 0) && store.Load() is null &&
-                File.Exists(native.CurrentImagePath), "Picture restoration must retain its active fallback.");
+            Require(await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None) ==
+                    LockScreenTransactionResult.PreviousImageUnverified &&
+                    store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                    native.ModeFlags == (0, 0) && native.CurrentImagePath == shownMosquePath,
+                "Unlock must keep the restore journal blocked instead of installing a cache fallback.");
             using Stream mosque = LockScreenBundledAssets.OpenFallbackMosque(selectedMosque);
-            string expectedHash = Convert.ToHexString(fallback == "valid" ? SHA256.HashData(originalFallback) : SHA256.HashData(mosque));
+            string expectedHash = Convert.ToHexString(SHA256.HashData(mosque));
             Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == expectedHash &&
-                (fallback == "valid" ? !File.Exists(shownMosquePath) : native.CurrentImagePath == shownMosquePath) &&
-                (fallback == "valid" ? File.ReadAllText(z) == "windows-reused-z" :
-                    fallback == "missing" ? !File.Exists(z) : File.ReadAllBytes(z).SequenceEqual(originalFallback)),
-                "Restore must choose the pre-apply Z copy or mosque without writing Windows' Z file.");
+                (fallback == "missing" ? !File.Exists(z) : File.ReadAllBytes(z).SequenceEqual(originalFallback)),
+                "A blocked restore must leave the Windows Z slot untouched and must not install its bytes.");
         }
-        Console.WriteLine("PASS: locked Picture shows the mosque; after unlock it restores the pre-apply Z copy or retains the active mosque.");
+        Console.WriteLine("PASS: locked Picture shows the mosque; an unproven cache fallback leaves the restore blocked and the Z slot untouched.");
     }
 
     internal static async Task VerifyUnlockHistoryFallbackAsync(string root)

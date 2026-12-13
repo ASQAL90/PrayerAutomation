@@ -8,9 +8,19 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="LockScreenCacheProofPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenDiagnosticFilter.cs" Link="LockScreenDiagnosticFilter.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="LockScreenPathSafetyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="LockScreenRestoreStatus.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreSourcePolicy.cs" Link="LockScreenRestoreSourcePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="LockScreenRestoreStore.cs" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml.cs" Link="LockScreenModeRepairWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml" Link="LockScreenModeRepairWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

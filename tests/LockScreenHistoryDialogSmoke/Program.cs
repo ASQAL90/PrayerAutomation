@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Xml.Linq;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -45,6 +46,7 @@ internal static class Program
             RunAllEmptyCase(ui, scratch);
             RunSlotZConfirmation(ui, scratch);
             RunActiveSlotConfirmation(ui, scratch);
+            RunGuidedRepairLayoutCase();
         }
         catch (Exception ex)
         {
@@ -159,6 +161,27 @@ internal static class Program
             Check(delete.IsEnabled, "Muat ulang harus mempertahankan pilihan yang masih ada di slot.");
         }
         finally { dialog.Close(); Pump(); }
+    }
+
+    private static void RunGuidedRepairLayoutCase()
+    {
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XDocument repair = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml"));
+        XElement settingsButton = repair.Descendants(presentation + "Button")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "OpenSettingsButton");
+        Check((string?)settingsButton.Attribute("Visibility") == "Collapsed",
+            "Tombol Pengaturan Windows harus tersembunyi secara default dan hanya muncul setelah perpindahan mode ditolak.");
+
+        XDocument main = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml"));
+        XElement status = main.Descendants(presentation + "TextBlock")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "LockScreenStatus" ||
+                (string?)element.Attribute("Name") == "LockScreenStatus");
+        XElement statusArea = status.Ancestors(presentation + "Border").First();
+        Check((string?)statusArea.Attribute("Height") == "96" &&
+                (string?)statusArea.Attribute("MaxHeight") == "96" &&
+                statusArea.Attribute("MinHeight") is null,
+            "Area status uji dan pemulihan harus tinggi tetap agar pesan panjang tidak menggeser blok perbaikan.");
     }
 
     private static void RunActiveBadgeCase(Assembly ui, string scratch)

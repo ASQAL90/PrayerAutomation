@@ -305,7 +305,8 @@
                                Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
                                Margin="14,0,0,0" Text="Diperbarui — · otomatis tiap 3 detik" />
                     <Button Grid.Column="2" x:Name="OpenSettingsButton" Content="Buka pengaturan layar kunci Windows"
-                            FontSize="11.5" Padding="9,4" MinHeight="28" Click="OpenSettings_Click" />
+                            FontSize="11.5" Padding="9,4" MinHeight="28" Click="OpenSettings_Click"
+                            Visibility="Collapsed" />
                 </Grid>
             </Grid>
         </Viewbox>

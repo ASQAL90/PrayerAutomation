@@ -67,6 +67,9 @@ internal enum LockScreenTransactionResult
 internal sealed class LockScreenPreviousImageUnverifiedException(Exception? inner = null)
     : InvalidOperationException("The previous lock-screen image could not be verified.", inner);
 
+/// <summary>The copied bytes did not match the already verified source image.</summary>
+internal sealed class LockScreenImageIntegrityException(string message) : IOException(message);
+
 /// <summary>One derived Windows cache file and its application-managed original backup.</summary>
 internal sealed record LockScreenCacheBackup(
     string TargetPath,
@@ -288,12 +291,17 @@ internal sealed class LockScreenImageTransaction
         try
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
+            // A blocked recovery is inert. A later prayer trigger must not extend its
+            // deadline, replace it, or let the ownership branch delete its journal.
+            if (pending?.RestoreBlockedReason is { Length: > 0 })
+                return LockScreenTransactionResult.PreviousImageUnverified;
             if (pending is not null)
             {
                 if (pending.RestoreRequested || !pending.IsApplied)
                 {
                     LockScreenTransactionResult recovery = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false);
-                    if (recovery == LockScreenTransactionResult.PendingVerification) return recovery;
+                    if (recovery is LockScreenTransactionResult.PendingVerification or
+                        LockScreenTransactionResult.PreviousImageUnverified) return recovery;
                     pending = _store.Load();
                 }
             }
@@ -450,8 +458,9 @@ internal sealed class LockScreenImageTransaction
             {
                 try
                 {
-                    preserveForNextStartup = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false) ==
-                        LockScreenTransactionResult.PendingVerification;
+                    preserveForNextStartup = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false) is
+                        LockScreenTransactionResult.PendingVerification or
+                        LockScreenTransactionResult.PreviousImageUnverified;
                 }
                 catch (Exception) { preserveForNextStartup = true; }
             }
@@ -551,6 +560,13 @@ internal sealed class LockScreenImageTransaction
         LastRestoredMode = pending.PreviousMode;
         LastRestoreUsedPictureFallback = false;
 
+        // A blocked journal means the last restore could not prove a user-owned image.
+        // It stays inert until the guided Picture repair resolves it. This guard must
+        // precede IsRestored: a coincidental native-state match is not permission to
+        // delete the unresolved provenance record.
+        if (pending.RestoreBlockedReason is { Length: > 0 })
+            return LockScreenTransactionResult.PreviousImageUnverified;
+
         // A dynamic mode may already be restored after a crash. IsRestored only accepts
         // a hidden dynamic URI once restore has been requested, so this shortcut cannot
         // close a journal while the prayer image may still hold the Picture slot.
@@ -560,12 +576,6 @@ internal sealed class LockScreenImageTransaction
             ClearPending(pending);
             return LockScreenTransactionResult.Restored;
         }
-
-        // A blocked journal means the last restore could not prove a user-owned image.
-        // Auto-retrying would only repeat the same no-op, so the repair window or the
-        // explicit cancel button has to resolve it.
-        if (pending.RestoreBlockedReason is { Length: > 0 })
-            return LockScreenTransactionResult.PreviousImageUnverified;
 
         LockScreenImageOwnership ownership = _backend.CheckTemporaryImage(pending);
         if (ownership == LockScreenImageOwnership.Unknown)
@@ -606,6 +616,12 @@ internal sealed class LockScreenImageTransaction
             _store.Save(blocked with { RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource });
             LastRestoredMode = blocked.PreviousMode;
             return LockScreenTransactionResult.PreviousImageUnverified;
+        }
+        catch (IOException)
+        {
+            // A file lock, antivirus scan, or temporary disk error does not invalidate
+            // provenance. Keep the journal retryable and do not mark it no-verified-source.
+            return LockScreenTransactionResult.PendingVerification;
         }
         // Restore may repaint a fresh bridge/restore copy and persist its new identity.
         // Always verify and clear against the journal that is actually on disk.

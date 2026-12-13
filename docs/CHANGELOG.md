@@ -24,8 +24,8 @@
 - Tombol **Perbaiki mode layar kunci…** di Pengaturan menyediakan satu jendela untuk memeriksa status Windows dan menjalankan langkah perbaikan menurut mode yang sedang aktif. Langkah yang tidak sesuai mode tidak bisa ditekan.
 - **Picture:** foto asli disalin ke berkas baru, hash-nya diperiksa, lalu dipasang lewat penyetel gambar yang sama dengan transaksi biasa. Berkas asli tidak diubah.
 - **Slideshow:** hanya satu `LockApp.exe` di sesi konsol ini yang dihentikan, setelah path executable, sesi, dan identitas prosesnya diperiksa. Layar yang sedang terkunci menolak tindakan ini.
-- **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture, lalu pengguna memilih Windows spotlight lagi dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
-- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Selama masih ada jurnal pemulihan yang belum selesai, langkah yang mengubah gambar atau mode diblokir.
+- **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture. Tombol di jendela lalu mengembalikan mode ke Spotlight dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
+- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir langkah yang mengubah gambar atau mode. Jurnal `no-verified-source` yang sudah terblokir tetap bisa diselesaikan lewat Picture; jurnal transaksi aktif tidak pernah ditutup diam-diam.
 
 ### Pemulihan gambar yang benar
 

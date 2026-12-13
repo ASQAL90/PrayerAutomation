@@ -22,7 +22,9 @@
     <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="ILockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs" Link="LockScreenNativePlatform.cs" Condition="Exists('../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs')" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="LockScreenCacheProofPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="LockScreenPathSafetyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/SpotlightSettingsReset.cs" Link="SpotlightSettingsReset.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanup.cs" Link="LockScreenHistoryCleanup.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="LockScreenCachePermissionClient.cs" />

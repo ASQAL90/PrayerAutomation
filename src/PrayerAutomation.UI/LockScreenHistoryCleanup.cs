@@ -276,7 +276,8 @@ internal sealed class WindowsLockScreenHistoryCleanup
             try
             {
                 LockScreenActiveImages? active = CheckGeneration(slot, readActive, isNeededForRecovery, cancellationToken);
-                string target = CreateQuarantineTarget(slot.SlotName);
+                using QuarantineTargetLease quarantine = CreateQuarantineTarget(slot.SlotName);
+                string target = quarantine.Target;
                 var moved = new List<(string Source, string Target)>(slot.Files.Count);
                 try
                 {
@@ -336,24 +337,59 @@ internal sealed class WindowsLockScreenHistoryCleanup
     }
 
     /// <summary>Builds a unique quarantine folder for one slot, keeping the slot name readable.</summary>
-    private string CreateQuarantineTarget(string slotName)
+    private QuarantineTargetLease CreateQuarantineTarget(string slotName)
     {
-        Directory.CreateDirectory(_quarantineRoot);
-        string target = Path.Combine(_quarantineRoot, slotName);
-        if (Directory.Exists(target))
+        var handles = new List<SafeFileHandle>();
+        try
         {
-            // Readers expect the computer's own clock, not UTC, in the folder name.
-            string stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
-            for (int attempt = 1; attempt < 1000; attempt++)
+            Directory.CreateDirectory(_quarantineRoot);
+            // Pin the fixed root before creating any child. OpenPinned rejects a junction
+            // or symlink and prevents the validated directory from being replaced while
+            // files are moved into it.
+            LockScreenCachePermissionHelper.OpenPinned(_quarantineRoot, isDirectory: true, handles);
+
+            string target = Path.Combine(_quarantineRoot, slotName);
+            if (Directory.Exists(target))
             {
-                target = Path.Combine(_quarantineRoot, slotName + "-" + stamp +
-                    (attempt == 1 ? string.Empty : "-" + attempt.ToString(CultureInfo.InvariantCulture)));
-                if (Directory.Exists(target)) continue;
-                break;
+                if (!LockScreenPathSafetyPolicy.IsReparseFree(File.GetAttributes(target)))
+                    throw new UnauthorizedAccessException("A quarantine slot target is a reparse point.");
+                // Readers expect the computer's own clock, not UTC, in the folder name.
+                string stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
+                for (int attempt = 1; attempt < 1000; attempt++)
+                {
+                    target = Path.Combine(_quarantineRoot, slotName + "-" + stamp +
+                        (attempt == 1 ? string.Empty : "-" + attempt.ToString(CultureInfo.InvariantCulture)));
+                    if (Directory.Exists(target)) continue;
+                    break;
+                }
             }
+            Directory.CreateDirectory(target);
+            if (!LockScreenPathSafetyPolicy.IsReparseFree(File.GetAttributes(target)))
+                throw new UnauthorizedAccessException("A quarantine slot target changed into a reparse point.");
+            LockScreenCachePermissionHelper.OpenPinned(target, isDirectory: true, handles);
+            return new QuarantineTargetLease(target, handles);
         }
-        Directory.CreateDirectory(target);
-        return target;
+        catch (Win32Exception ex)
+        {
+            throw new UnauthorizedAccessException("A quarantine path could not be pinned safely.", ex);
+        }
+        catch
+        {
+            foreach (SafeFileHandle handle in handles) handle.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Keeps the validated quarantine root and slot target pinned for the whole MOVE transaction.</summary>
+    private sealed class QuarantineTargetLease(string target, List<SafeFileHandle> handles) : IDisposable
+    {
+        internal string Target { get; } = target;
+
+        public void Dispose()
+        {
+            foreach (SafeFileHandle handle in handles) handle.Dispose();
+            handles.Clear();
+        }
     }
 
     /// <summary>Restores files moved during a failed deletion attempt.</summary>

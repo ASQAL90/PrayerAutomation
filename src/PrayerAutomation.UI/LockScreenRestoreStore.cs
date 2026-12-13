@@ -279,10 +279,10 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
 
         if (!HasValidPair(snapshot.BridgeImagePath, snapshot.BridgeImageSha256, LockScreenStatePaths.BridgeImagePrefix) ||
             snapshot.ActiveBridgeImagePath is not null ||
-            (snapshot.BridgeImagePath is null ? snapshot.BridgeImageSource != LockScreenBridgeSource.None :
-                snapshot.BridgeImageSource is not (LockScreenBridgeSource.WindowsFallback or LockScreenBridgeSource.WindowsHistory) &&
-                (picture || snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream)))
-            throw new InvalidDataException("The saved lock-screen fallback is invalid.");
+            (snapshot.BridgeImagePath is null
+                ? snapshot.BridgeImageSource != LockScreenBridgeSource.None
+                : picture || snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream))
+            throw new InvalidDataException("The saved lock-screen bridge is invalid.");
 
         if (!HasValidPair(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256,
                 picture ? LockScreenStatePaths.RestoreImagePrefix : LockScreenStatePaths.BridgeImagePrefix) ||
