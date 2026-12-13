@@ -97,6 +97,9 @@ try
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantinePrune(root);
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantineSafety(root);
     LockScreenHistoryCleanupSmoke.VerifyManualImageCopiesIgnoreAge(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantineMoveKeepsOneCopy(root);
+    LockScreenHistoryCleanupSmoke.VerifyFixedQuarantinePrune(root);
+    LockScreenHistoryCleanupSmoke.VerifyPolicySlotIsRejected(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root, fallback: true);
     LockScreenCachePermissionSmoke.VerifyRejectedTargets(root);

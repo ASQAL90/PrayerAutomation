@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace PrayerAutomation.UI;
 
@@ -226,6 +227,22 @@ internal static partial class StorageMaintenance
             builder.AppendLine("- Sumber kebijakan lock screen: " + (string.IsNullOrWhiteSpace(safety.PolicySource) ? "tidak ada" : safety.PolicySource));
             builder.AppendLine("- Mode lock screen: " + safety.BackgroundMode);
             builder.AppendLine("- Dukungan API profil: " + (safety.ProfileApiSupported ? "ya" : "tidak"));
+            try
+            {
+                var repair = new LockScreenModeRepair(trace: null);
+                LockScreenRepairStatus status = repair.Inspect(CancellationToken.None);
+                builder.AppendLine("- Slot cache pengguna: " + status.UserCacheSlots);
+                builder.AppendLine("- Slot cache mesin: " + status.MachineCacheSlots + " (pohon kedua hanya dipakai bila sudah ada)");
+                builder.AppendLine("- State Spotlight: " + (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
+                    ", Assets " + status.SpotlightAssetCount + ", StagedAssets " + status.SpotlightStagedCount);
+                builder.AppendLine("- LockApp: " + status.LockApp.Detail);
+                builder.AppendLine("- Gambar aktif terbaca: " + (status.CurrentImagePath is null ? "tidak" : "ya"));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or
+                System.Security.SecurityException or IOException or COMException)
+            {
+                builder.AppendLine("- Alat perbaikan mode: status tidak dapat dibaca");
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -237,8 +254,12 @@ internal static partial class StorageMaintenance
         builder.AppendLine("- Unduhan pembaruan: " + FormatBytes(GetFolderBytes(UpdateFolder)));
         builder.AppendLine("- Gambar lock screen: " + FormatBytes(GetFolderBytes(LockScreenFolder)));
         builder.AppendLine();
+        builder.AppendLine("Cuplikan transaksi layar kunci (disanitasi):");
+        string logTail = ReadLogTail(int.MaxValue);
+        builder.AppendLine(Sanitize(LockScreenDiagnosticFilter.Filter(logTail, 80)));
+        builder.AppendLine();
         builder.AppendLine("Cuplikan log terakhir (disanitasi):");
-        builder.AppendLine(Sanitize(ReadLogTail(240)));
+        builder.AppendLine(Sanitize(logTail));
         return builder.ToString();
     }
 

@@ -622,6 +622,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
         {
             SetStatus("Pembaruan dapat dilanjutkan. Pemulihan lock screen yang tertunda akan dilanjutkan setelah aplikasi dibuka kembali.");
         }
+        else if (result == LockScreenTransactionResult.PreviousImageUnverified)
+        {
+            SetStatus(LockScreenRestoreStatus.RestoreBlocked);
+        }
     }
 
     /// <summary>Clears the cached per-day trigger list and processed triggers.</summary>

@@ -239,10 +239,18 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    /// <summary>Re-measures storage and lock-screen state after the window is reopened from the tray.</summary>
+    internal void RefreshStorageAndSafety()
+    {
+        RefreshStorageSummary();
+        RefreshLockScreenSafety();
+    }
+
     /// <summary>Selects the settings tab, which is the last tab.</summary>
     internal void SelectSettingsTab()
     {
         MainTabs.SelectedIndex = 3;
+        RefreshStorageAndSafety();
         Activate();
     }
 
@@ -1792,7 +1800,14 @@ public partial class MainWindow : Window
         if (LockScreenDurationBox is not null) LockScreenDurationBox.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
         if (ClearLockScreenHistoryButton is not null)
             ClearLockScreenHistoryButton.IsEnabled = actionsEnabled && !_lockScreenHistoryInProgress;
-        LockScreenSafetyText.Text = safety.Message;
+        // The mode pill carries the headline; the old safety text keeps the detail so the
+        // history dialog and diagnostic export still read safety.Message untouched.
+        LockScreenSafetyModeText.Text = LockScreenModeNames.Describe(safety.BackgroundMode);
+        LockScreenModePill.BorderBrush = (Brush)FindResource(
+            safety.ManagedByPolicy ? "WarningTextBrush" : "AccentBrush");
+        LockScreenSafetyModeTag.Visibility =
+            safety.IsAppTemporaryImage && !safety.ManagedByPolicy ? Visibility.Visible : Visibility.Collapsed;
+        LockScreenSafetyText.Text = string.IsNullOrWhiteSpace(safety.ModeDetail) ? safety.Message : safety.ModeDetail;
         if (status is not null) LockScreenStatus.Text = status;
         if (LockScreenOptOutButton is not null)
         {
@@ -1818,6 +1833,9 @@ public partial class MainWindow : Window
         if (!immediate && now < _nextLockScreenModeCheck) return;
         _nextLockScreenModeCheck = now + 5000;
         RefreshLockScreenSafety();
+        // The size line sits next to the mode text, so both must age together. Scans
+        // run only while the settings tab is visible and at most once per five seconds.
+        RefreshStorageSummary();
     }
 
     /// <summary>Restores the lock-screen image immediately, without waiting for the scheduled restore.</summary>
@@ -1839,6 +1857,7 @@ public partial class MainWindow : Window
         if (result == LockScreenTransactionResult.NoActiveTransaction)
             LockScreenStatus.Text = "Tidak ada gambar sholat sementara yang perlu dikembalikan.";
         RefreshLockScreenSafety(LockScreenStatus.Text);
+        RefreshStorageSummary();
     }
 
     /// <summary>Clears a stuck lock-screen restore journal after an explicit, informed confirmation.</summary>
@@ -1958,7 +1977,7 @@ public partial class MainWindow : Window
     private async void ClearCache_Click(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDialog.Ask(this, "Bersihkan cache & log",
-            "Hapus log, unduhan pembaruan, dan salinan gambar milik aplikasi yang sudah tidak dipakai? Pembersihan ini tidak menunggu tujuh hari.\n\n" +
+            "Hapus log, unduhan pembaruan, dan salinan gambar milik aplikasi yang sudah tidak dipakai? Pembersihan ini tidak menunggu 48 jam.\n\n" +
             "Pengaturan, jadwal, gambar aktif, dan berkas pemulihan tetap disimpan. Untuk menghapus entri riwayat Windows, pilih Bersihkan riwayat gambar layar kunci.",
             "Bersihkan"))
             return;
@@ -1987,20 +2006,26 @@ public partial class MainWindow : Window
         LockScreenHistoryStatusText.Text = "Memeriksa riwayat…";
         try
         {
-            IReadOnlyList<LockScreenHistorySlot> slots = await app.GetLockScreenHistorySlotsAsync();
-            if (slots.Count == 0)
+            LockScreenHistoryView view = await app.GetLockScreenHistoryViewAsync();
+            if (view.IsEmpty && view.UnknownSlots.Count == 0)
             {
                 LockScreenHistoryStatusText.Text = "Tidak ada slot riwayat yang perlu dibersihkan.";
                 return;
             }
-            var dialog = new LockScreenHistoryCleanupWindow(slots) { Owner = this };
+            var dialog = new LockScreenHistoryCleanupWindow(view)
+            {
+                Owner = this,
+                ReloadAsync = _ => app.GetLockScreenHistoryViewAsync()
+            };
             if (dialog.ShowDialog() != true)
             {
                 LockScreenHistoryStatusText.Text = "Pembersihan dibatalkan.";
                 return;
             }
-            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(
-                slots.Where(slot => dialog.SelectedSlots.Contains(slot.SlotName, StringComparer.OrdinalIgnoreCase)).ToArray());
+            // Use the slot records the dialog last displayed: a reload may have
+            // replaced the generation read before the dialog opened.
+            LockScreenHistorySlot[] selected = dialog.SelectedSlotObjects.ToArray();
+            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(selected);
             LockScreenHistoryStatusText.Text = outcome.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -2014,7 +2039,24 @@ public partial class MainWindow : Window
         {
             _lockScreenHistoryInProgress = false;
             RefreshLockScreenSafety();
+            // Removing slots changes the lock-screen image folder size shown next to the mode.
+            RefreshStorageSummary();
         }
+    }
+
+    /// <summary>Opens the guided repair window for Picture, Slideshow, and Spotlight.</summary>
+    private void LockScreenModeRepair_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new LockScreenModeRepairWindow(() =>
+            Application.Current is App app && app.HasPendingLockScreenRecovery)
+        {
+            Owner = this
+        };
+        window.ShowDialog();
+        if (!string.IsNullOrWhiteSpace(window.ResultMessage))
+            LockScreenStatus.Text = window.ResultMessage;
+        RefreshLockScreenSafety();
+        RefreshStorageSummary();
     }
 
     /// <summary>Resets all settings to factory defaults after confirmation.</summary>

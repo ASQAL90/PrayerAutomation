@@ -596,6 +596,37 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 - Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu. Label lama yang hanya menyebut “paket akurasi global (tanggal)” dihapus.
 - Assertion statis ditambahkan di `AdditionalReminderSmoke` untuk folder netral, migrasi, dan gating versi. Assertion juga memeriksa bahwa `DownloadFullDataCheckBox_Changed` hanya memanggil `UpdateOfflineDataControls()` saat `_offlineDataDownloadCancellation` kosong, dan bahwa `DownloadFullData_Click` menonaktifkan `DownloadFullDataCheckBox` serta membiarkan tombol unduh aktif (`DownloadFullDataButton.IsEnabled = true`) sebagai tombol batal. Build UI proot dan smoke test Windows belum dijalankan; unduhan nyata, migrasi cache pada mesin pengguna, dan tampilan kontrol nonaktif masih harus diuji di Windows.
 
+## Build 2.9.8 — 13 Desember 2026 (proot Debian, build-only)
+
+- Cakupan kode: dialog riwayat sepuluh sel + karantina 48 jam/200 MB, penghentian rotasi `cache-unproven`, rekonsiliasi varian pasca-restore, pembacaan pohon cache mesin, dan jendela **Perbaiki mode layar kunci…**.
+- Build WPF: `dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64` → **0 error**, 2 warning `NU1900` (indeks NuGet tidak terjangkau, bukan kode).
+- Build smoke yang menyentuh perubahan: `LockScreenBackendSmoke` **0 error, 0 warning**; `LockScreenHistoryDialogSmoke` **0 error**, 2 warning `NU1900`; `LockScreenDeadlineSmoke` **0 error**. Seluruh smoke lain juga dikompilasi ulang pada 13 Desember (compile-only): `AdditionalReminderSmoke`, `LockScreenWorkflowSmoke`, `LockScreenPolicySmoke`, `UpdateLogicSmoke`, `FormTypographySmoke`, `WidgetLayoutSmoke`, `AboutWindowSmoke`, `LockScreenApiSmoke` — semuanya **0 error**; warning yang muncul hanya `NU1900` atau baseline tipografi.
+- Pemeriksaan ulang menutup dua sisa kode: `LockScreenHistoryGrid` (grid 8 kolom yang sudah digantikan sepuluh sel tetap) dihapus beserta assertion lamanya, dan pohon cache mesin kini benar-benar hanya dibaca — jalur tulis `RefreshMosqueVariants`/`ReconcileVariantsForMaster` hanya menyentuh pohon pengguna.
+- Publish portable x64 self-contained: pratinjau 239 berkas, `prune_publish.py --arch x64` PASS (16 berkas dihapus, 176,12 → 157,54 MiB). `AyoJamaah.exe` FileVersion **2.9.8.0**.
+- ZIP uji: `AyoJamaah-2.9.8-mode-repair-test-win-x64.zip`, **75.584.142 byte**, 239 berkas, `unzip -t` bersih, SHA-256 `88ac09d0299f2d4478de270997d800c016128cf3472c3f9543c6687243906c38`.
+- **Tidak dijalankan:** seluruh smoke test (butuh Windows/WPF), P/Invoke perbaikan LockApp, WinRT `LockScreen` setter, UAC/helper izin, installer, dan uji visual tiga mode. Status tetap `verification=build-only visual=unverified`.
+
+### Build 2.9.8 tahap 2 — 13 Desember 2026 (perbaikan pemulihan + jendela ditulis ulang)
+
+- Cakupan kode: A1–A12 dan B1–B3 dari rencana perbaikan 2.9.8 — pemulihan memasang gambar milik pengguna sebelum flag mode, artwork aplikasi tidak pernah jadi sumber pemulihan, jurnal terblokir tidak ditutup diam-diam, jendela Perbaiki mode ditulis ulang sesuai mock yang disetujui, blok perbaikan dipindah ke Pengaturan tambahan, dan log enumerasi diringkas.
+- Aturan pemilihan sumber pemulihan dipisah ke `LockScreenRestoreSourcePolicy.cs` dan dipakai backend. Smoke baru `tests/LockScreenRestorePolicySmoke` (target `net10.0`, tanpa WPF) **dijalankan di proot Debian** → `PASS: restore source policy installs only proven user-owned images and blocks everything else.` Smoke `LockScreenPolicySmoke` (juga `net10.0`) dijalankan ulang → **PASS**.
+- Build WPF: **0 error** (hanya 2 warning `NU1900`). Smoke Windows-target dikompilasi ulang: `LockScreenBackendSmoke`, `LockScreenHistoryDialogSmoke`, `LockScreenDeadlineSmoke`, `LockScreenPolicySmoke`, `LockScreenWorkflowSmoke`, `AdditionalReminderSmoke`, `UpdateLogicSmoke`, `FormTypographySmoke`, `WidgetLayoutSmoke`, `AboutWindowSmoke`, `LockScreenApiSmoke` — semuanya **0 error**.
+- Publish portable x64 self-contained → `prune_publish.py --arch x64` **PASS** (16 berkas dihapus, 176,17 → 157,58 MiB), 239 berkas setelah prune, `AyoJamaah.exe` FileVersion **2.9.8.0** (penanda UTF-16LE `2.9.8.0` ditemukan).
+- ZIP uji: `AyoJamaah-2.9.8-restore-fix-test-win-x64.zip`, **75.599.025 byte**, 239 berkas, `unzip -t` bersih, SHA-256 `065c56948d11b61e4d1c8744f8e5ba612a694d87e81409f65019e266f8181689` (sidecar `.sha256` disertakan).
+- **Tidak dijalankan:** smoke yang butuh Windows/WPF, P/Invoke perbaikan LockApp, WinRT `LockScreen` setter, UAC, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenPolicySmoke/LockScreenPolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogSmoke.csproj -c Release
+```
+
+`tests/SingleInstanceSmoke` menjalankan produk dengan profil nyata; tinjau dulu sebelum dijalankan.
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
@@ -604,5 +635,6 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 4. Kebijakan organisasi, PC bersih, monitor/font/per-monitor DPI pengguna. Deteksi 2.4.0 membaca cermin registry `PolicyManager\current\device`, GPO/CSP, dan kunci lock screen machine-wide, tetapi hanya menganggap terkelola bila **data value** benar-benar aktif (`NoChangingLockScreen=1`, path gambar non-kosong, dll.); flag `0` dan nilai default tidak memicu penolakan. Query WMI `root\cimv2\mdm\dmmap` belum ditambahkan karena memerlukan dependency baru, jangan menganggap semua sumber MDM/Intune tercakup.
 5. Kesesuaian jadwal resmi sepanjang tahun dan bahwa durasi 60 menit sama dengan selesai sholat — **tidak diklaim**.
 6. Acceptance pengguna dan build installer — **belum dilakukan**.
+7. Jendela **Perbaiki mode layar kunci**: P/Invoke sesi/desktop, penghentian satu LockApp yang terverifikasi, reset Spotlight bertahap dengan cadangan ber-hash, pemasangan ulang Picture, serta penolakan saat kebijakan organisasi aktif — **belum dijalankan di Windows**.
 
 Gunakan [checklist UI/UX dan tiga mode](UI_ACCEPTANCE_ID.md) setelah menerima risiko profil. Diagram aktif [alur aplikasi](program_full_flowchart.html) dan [alur lock screen](lockscreen_restore_flow.html) merupakan ilustrasi source, bukan screenshot atau hasil setter.

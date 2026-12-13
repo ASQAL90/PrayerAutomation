@@ -1,11 +1,11 @@
-PROBE GAMBAR LOCK SCREEN V4 (HANYA BACA)
+PROBE GAMBAR LOCK SCREEN V5 (HANYA BACA)
 
 Cara menjalankan:
 1. Ekstrak seluruh ZIP ke folder biasa, jangan jalankan dari dalam ZIP.
 2. Buka folder diagnostik.
-3. Klik kanan Cek-GambarLockScreen.cmd, pilih "Run as administrator".
-   Tanpa hak administrator, bagian slot cache akan dilaporkan access denied;
-   bagian lain tetap terbaca.
+3. Klik kanan Cek-GambarLockScreen-v5.cmd, pilih "Run as administrator".
+   Tanpa hak administrator, bagian slot cache dan registry akan dilaporkan
+   access denied; bagian lain tetap terbaca.
 4. Tunggu sampai muncul "Laporan disimpan".
 5. Kirim folder lockscreen-probe-... yang berisi hasil.txt dan gambar-lock-screen.*.
 
@@ -20,25 +20,28 @@ Probe ini:
 - memakai Windows PowerShell 5.1 bawaan Windows, bukan PowerShell 7;
 - berjalan sebagai aplikasi unpackaged, sama seperti Ayo Jama'ah.
 
-Yang dilaporkan:
+Yang dilaporkan (V5):
 - mode yang terbaca dari registry dan tebakannya;
 - folder Slideshow beserta jumlah gambar, bila ada;
 - path dan hash OriginalImageFile, bila tersedia;
 - objek GetImageStream terpisah dari hasil pembacaan byte;
-- tipe, ukuran, dan posisi stream;
-- apakah hash stream sama dengan hash OriginalImageFile;
-- percobaan cast IRandomAccessStream, AsStreamForRead, IInputStream,
-  dan DataReader, lengkap dengan tipe error dan HRESULT;
 - hash, dimensi, dan salinan gambar hanya bila byte benar-benar terbaca;
-- setiap slot LockScreen_A..G dan LockScreen_Z: daftar berkas, ukuran,
-  timestamp, SHA-256 penuh, dimensi JPEG, serta ada/tidaknya master,
-  varian bernomor, dan varian _notdimmed;
+- POHON 1: slot LockScreen_* di
+  %ProgramData%\Microsoft\Windows\SystemData\<SID>\ReadOnly\
+  (daftar berkas, ukuran, timestamp, SHA-256 penuh, dimensi JPEG,
+  ada/tidaknya master, varian bernomor, dan varian _notdimmed);
+- POHON 2 (baru di V5): slot LockScreen_* di
+  %ProgramData%\Microsoft\Windows\LockScreen_* - pohon cache tulis
+  yang ditemukan dari analisis binary Windows.UI.Immersive.dll dan
+  tidak pernah diperiksa probe sebelumnya;
+- REGISTRY (baru di V5): status per slot di
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\Creative\<SID>
+  beserta SessionData dan Lock Screen\Creative - termasuk nilai
+  OriginalFile, ImageId, SizeX, SizeY, CacheFormat, GPImagePath per slot;
 - apakah hash berkas slot cocok dengan salah satu dari delapan foto masjid
-  bawaan (kolom dikenal=), sehingga terlihat apakah Windows menyalin byte
-  apa adanya atau meng-encode ulang;
+  bawaan atau foto El Capitan Spotlight (kolom dikenal=);
 - antrean pembersihan aplikasi (history-cleanup-hashes.json), berkas
-  sementara/bridge yang tersisa, dan folder HistoryQuarantine-* beserta
-  ukuran dan umurnya.
+  sementara/bridge yang tersisa, dan folder HistoryQuarantine-*.
 
 Catatan privasi:
 gambar-lock-screen.* adalah gambar lock screen Anda sendiri. Kirimkan hanya

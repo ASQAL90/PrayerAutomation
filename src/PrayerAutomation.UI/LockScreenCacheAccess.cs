@@ -42,6 +42,22 @@ internal static class LockScreenCacheAccess
             "Microsoft", "Windows", "SystemData", validatedSid, "ReadOnly"));
     }
 
+    /// <summary>
+    /// Returns the policy cache root owned by Local System. Windows stores the image
+    /// installed by Group Policy or MDM in <c>LockScreen_P</c> under this SID.
+    /// </summary>
+    internal static string SystemCacheRoot() => CacheRootForSid("S-1-5-18");
+
+    /// <summary>
+    /// Returns the machine-wide slot root the binary may write
+    /// (<c>%ProgramData%\Microsoft\Windows\LockScreen_&lt;L&gt;</c>). Probe v5 found no
+    /// slots there, so callers must treat a missing or empty tree as a no-op and must
+    /// never create it.
+    /// </summary>
+    internal static string MachineCacheRoot() => NormalizeCacheRoot(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "Microsoft", "Windows"));
+
     /// <summary>Normalizes a cache root without accepting a path outside the caller's explicit root.</summary>
     internal static string NormalizeCacheRoot(string root) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));

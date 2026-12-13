@@ -12,6 +12,8 @@ internal static class LockScreenStatePaths
     internal const string RestoreImagePrefix = "PrayerAutomation-Restore-Original-";
     internal const string BridgeImagePrefix = "PrayerAutomation-LockScreen-Bridge-";
     internal const string CacheBackupPrefix = "PrayerAutomation-Cache-Original-";
+    /// <summary>Prefix of the fresh copy the guided mode-repair flow hands to Windows.</summary>
+    internal const string RepairImagePrefix = "PrayerAutomation-Repair-Picture-";
     // Windows keys its derived lock-screen image cache by the source path. A reused
     // path can keep a stale (or empty) cache slot and render black or an old picture,
     // so each transaction gets a fresh managed name. The prefix still keeps
@@ -242,6 +244,9 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
             (snapshot.PreviousMode != LockScreenBackgroundMode.Spotlight ||
              snapshot.PreviousSlideshowEnabled != 0 || snapshot.PreviousSpotlightEnabled != 1))
             throw new InvalidDataException("An unavailable Picture source must journal Spotlight as the safe restore target.");
+        if (snapshot.RestoreBlockedReason is { Length: > 0 } blockedReason &&
+            blockedReason.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-'))
+            throw new InvalidDataException("The blocked restore reason is not recognised.");
         if (snapshot.CacheBackups is null)
             throw new InvalidDataException("The derived-cache recovery list is missing.");
         foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
