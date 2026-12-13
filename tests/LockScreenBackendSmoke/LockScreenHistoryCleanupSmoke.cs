@@ -394,6 +394,35 @@ internal static class LockScreenHistoryCleanupSmoke
         Console.WriteLine("PASS: a quarantine-root junction is rejected before any cache file is moved.");
     }
 
+    internal static void VerifyQuarantineAncestorJunctionRejected(string root)
+    {
+        string directory = Path.Combine(root, "quarantine-ancestor-junction");
+        string cacheRoot = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cacheRoot, "LockScreen_B");
+        string managedParent = Path.Combine(directory, "managed-parent");
+        string quarantine = Path.Combine(managedParent, "HistoryQuarantine");
+        string outside = Path.Combine(directory, "outside");
+        Directory.CreateDirectory(slot);
+        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(outside);
+        string image = Path.Combine(slot, "LockScreen.jpg");
+        string sentinel = Path.Combine(outside, "keep.txt");
+        File.WriteAllText(image, "user-cache-image");
+        File.WriteAllText(sentinel, "must-survive");
+        NativeJunctionFixture.Create(managedParent, outside);
+        var cleanup = new WindowsLockScreenHistoryCleanup(cacheRoot, quarantine, new SyntheticCachePermission());
+
+        IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+        LockScreenHistoryCleanupResult result = cleanup.DeleteSelectedSlots(slots, CancellationToken.None);
+
+        Require(result.RemovedSlots == 0 && result.SkippedSlots == 1 && File.Exists(image) &&
+                File.ReadAllText(sentinel) == "must-survive" &&
+                !Directory.Exists(Path.Combine(outside, "HistoryQuarantine", "LockScreen_B")) &&
+                (File.GetAttributes(managedParent) & FileAttributes.ReparsePoint) != 0,
+            "A reparse ancestor must not redirect the quarantine MOVE outside the managed directory.");
+        Console.WriteLine("PASS: a quarantine ancestor junction is rejected before any cache file is moved.");
+    }
+
     internal static void VerifyPolicySlotIsRejected(string root)
     {
         string directory = Path.Combine(root, "policy-slot");

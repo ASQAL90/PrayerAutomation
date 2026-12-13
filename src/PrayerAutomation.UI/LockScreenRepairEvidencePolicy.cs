@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -32,6 +33,51 @@ internal enum LockScreenRepairFailureReason
 /// <summary>Provenance rules for the image Windows currently reports.</summary>
 internal static class LockScreenRepairSourcePolicy
 {
+    /// <summary>
+    /// Returns true only for an outside user-selected image that is not known
+    /// application artwork. Files in the managed transaction directory are always
+    /// derivatives owned by the application, regardless of their file name.
+    /// </summary>
+    internal static bool IsEligibleUserSource(string sourcePath, string sourceSha256,
+        string managedDirectory, IEnumerable<string> knownApplicationSha256)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || string.IsNullOrWhiteSpace(sourceSha256) ||
+            string.IsNullOrWhiteSpace(managedDirectory) || knownApplicationSha256 is null)
+            return false;
+
+        string fullSource;
+        string fullManaged;
+        try
+        {
+            fullSource = Path.GetFullPath(sourcePath);
+            fullManaged = Path.TrimEndingDirectorySeparator(Path.GetFullPath(managedDirectory));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or
+            System.Security.SecurityException)
+        {
+            return false;
+        }
+
+        string managedPrefix = fullManaged + Path.DirectorySeparatorChar;
+        if (string.Equals(fullSource, fullManaged, StringComparison.OrdinalIgnoreCase) ||
+            fullSource.StartsWith(managedPrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        try
+        {
+            foreach (string knownHash in knownApplicationSha256)
+            {
+                if (string.Equals(sourceSha256, knownHash, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>Classifies the current image without treating an arbitrary path as user-owned.</summary>
     internal static LockScreenRepairSource Classify(string? currentPath, string managedDirectory,
         LockScreenRestoreSnapshot? snapshot, LockScreenRepairImageProvenance? provenance = null) =>
@@ -153,20 +199,23 @@ internal static class LockScreenRepairCompletionPolicy
 
     internal static bool IsSpotlightComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
         int assetCount, int stagedCount, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy = false) =>
+        bool managedByPolicy = false, bool spotlightImageVerified = false) =>
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
         mode == LockScreenBackgroundMode.Spotlight &&
         source != LockScreenRepairSource.Application &&
-        assetCount + stagedCount > 0;
+        assetCount + stagedCount > 0 &&
+        spotlightImageVerified;
 }
 
 /// <summary>Executes potentially slow repair work away from the WPF dispatcher thread.</summary>
 internal static class LockScreenRepairActionRunner
 {
-    internal static Task<T> RunAsync<T>(Func<Task<T>> action)
+    internal static async Task<T> RunAsync<T>(Func<Task<T>> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        return Task.Run(action);
+        await LockScreenOperationGate.WaitAsync().ConfigureAwait(false);
+        try { return await Task.Run(action).ConfigureAwait(false); }
+        finally { LockScreenOperationGate.Release(); }
     }
 }

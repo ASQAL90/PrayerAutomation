@@ -199,8 +199,11 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 bool masterStillMatches = LockScreenCacheProofPolicy.IsMosqueContent(
                     ComputeSha256(master), mosque.Sha256, mosque.RenderedSha256,
                     WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken));
-                if (!stillSelected() || !masterStillMatches || File.GetLastWriteTimeUtc(master) != masterWrite ||
-                    File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
+                bool masterTimestampUnchanged = File.GetLastWriteTimeUtc(master) == masterWrite;
+                bool targetUnchanged = File.GetLastWriteTimeUtc(target) < masterWrite &&
+                    ComputeSha256(target) == existing;
+                if (!stillSelected() || !LockScreenCacheProofPolicy.CanCommitVariantReplacement(
+                        masterStillMatches, masterTimestampUnchanged, targetUnchanged)) return;
 
                 ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
                     ComputeSha256(staged), existing, cancellationToken);

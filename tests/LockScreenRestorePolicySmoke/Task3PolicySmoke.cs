@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using PrayerAutomation.UI;
 
@@ -13,8 +14,13 @@ internal static class Task3PolicySmoke
     {
         VerifySourceProvenance();
         VerifyCompletionEvidence();
+        VerifyRepairUserSourceEligibility();
         VerifyRecoveryActionScope();
         await VerifyRepairActionsLeaveCallerThreadAsync();
+        await VerifyRepairActionWaitsForTransactionAsync();
+        await VerifyExplicitCancellationWaitsForTransactionAsync();
+        await VerifyExplicitCancellationWaitsForSchedulerTickAsync();
+        await VerifyForcedRestoreWaitsForSchedulerTickAsync();
     }
 
     private static void VerifySourceProvenance()
@@ -88,6 +94,40 @@ internal static class Task3PolicySmoke
         try { Directory.Delete(root, recursive: true); } catch (IOException) { }
     }
 
+    private static void VerifyRepairUserSourceEligibility()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ayojamaah-user-source-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        string outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(managed);
+        Directory.CreateDirectory(outside);
+        try
+        {
+            string temporary = CreateFile(managed, LockScreenStatePaths.TemporaryImagePrefix + "prayer.jpg");
+            string repair = CreateFile(managed, LockScreenStatePaths.RepairImagePrefix + "copy.jpg");
+            string applicationArtwork = CreateFile(outside, "known-artwork.jpg");
+            string userPhoto = CreateFile(outside, "user-photo.jpg");
+            string artworkHash = Hash(applicationArtwork);
+
+            Require(!LockScreenRepairSourcePolicy.IsEligibleUserSource(
+                    temporary, Hash(temporary), managed, Array.Empty<string>()),
+                "A managed prayer derivative must not be accepted as a user-owned Picture source.");
+            Require(!LockScreenRepairSourcePolicy.IsEligibleUserSource(
+                    repair, Hash(repair), managed, Array.Empty<string>()),
+                "A managed repair copy must not be accepted as a user-owned Picture source.");
+            Require(!LockScreenRepairSourcePolicy.IsEligibleUserSource(
+                    applicationArtwork, artworkHash, managed, new[] { artworkHash }),
+                "Known bundled application artwork must not be accepted as a user-owned Picture source.");
+            Require(LockScreenRepairSourcePolicy.IsEligibleUserSource(
+                    userPhoto, Hash(userPhoto), managed, new[] { artworkHash }),
+                "An outside user-selected photo that is not application artwork must remain eligible.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static void VerifyCompletionEvidence()
     {
         LockAppProcessStatus noProcess = new(null, 0, "not running");
@@ -146,11 +186,16 @@ internal static class Task3PolicySmoke
                         LockScreenBackgroundMode.Spotlight, source, 0, 0,
                         LockScreenRepairRecoveryState.None),
                 "Spotlight completion requires usable assets: " + source);
+            Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
+                        LockScreenBackgroundMode.Spotlight, source, 1, 0,
+                        LockScreenRepairRecoveryState.None),
+                "Spotlight completion must require positive creative-image evidence, not merely usable assets: " + source);
             bool expected = source != LockScreenRepairSource.Application;
             Require(LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                         LockScreenBackgroundMode.Spotlight, source, 1, 0,
-                        LockScreenRepairRecoveryState.None) == expected,
-                "Spotlight completion must reject a proven application source and allow otherwise-unproven sources: " + source);
+                        LockScreenRepairRecoveryState.None,
+                        spotlightImageVerified: true) == expected,
+                "Spotlight completion may proceed only after the active image matches the selected Spotlight creative: " + source);
         }
 
         Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
@@ -217,6 +262,167 @@ internal static class Task3PolicySmoke
         });
         Require(actionThread != 0 && actionThread != callerThread,
             "A repair action must run outside the UI dispatcher thread.");
+    }
+
+    private static async Task VerifyRepairActionWaitsForTransactionAsync()
+    {
+        var applyEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseApply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var repairEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new BlockingApplyBackend(applyEntered, releaseApply);
+        var store = new TransactionMemoryStore();
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        Task<LockScreenTransactionResult> applyTask = transaction.BeginOrExtendAsync(
+            "temporary.png", DateTimeOffset.UtcNow, CancellationToken.None);
+        await applyEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Task<bool> repairTask = LockScreenRepairActionRunner.RunAsync(() =>
+        {
+            repairEntered.TrySetResult(true);
+            return Task.FromResult(true);
+        });
+
+        await Task.Delay(200);
+        Require(!repairEntered.Task.IsCompleted,
+            "A guided repair action must wait while a lock-screen transaction is applying an image.");
+        releaseApply.TrySetResult(true);
+        await Task.WhenAll(applyTask, repairTask).WaitAsync(TimeSpan.FromSeconds(5));
+        Require(repairEntered.Task.IsCompleted,
+            "A guided repair action must continue after the active lock-screen transaction releases the shared gate.");
+    }
+
+    private static async Task VerifyExplicitCancellationWaitsForTransactionAsync()
+    {
+        var applyEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseApply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new BlockingApplyBackend(applyEntered, releaseApply);
+        var store = new TransactionMemoryStore();
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        Task<LockScreenTransactionResult> applyTask = transaction.BeginOrExtendAsync(
+            "temporary.png", DateTimeOffset.UtcNow, CancellationToken.None);
+        await applyEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Task clearTask = transaction.ClearPendingAsync(CancellationToken.None);
+
+        await Task.Delay(200);
+        Require(!clearTask.IsCompleted && store.HasSnapshot,
+            "Explicit recovery cancellation must wait without clearing the journal during an active transaction.");
+        releaseApply.TrySetResult(true);
+        await Task.WhenAll(applyTask, clearTask).WaitAsync(TimeSpan.FromSeconds(5));
+        Require(!store.HasSnapshot,
+            "Explicit recovery cancellation must clear the journal after the active transaction releases the shared gate.");
+    }
+
+    private static async Task VerifyExplicitCancellationWaitsForSchedulerTickAsync()
+    {
+        var providerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var store = new TransactionMemoryStore();
+        var transaction = new LockScreenImageTransaction(backend, store);
+        using var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            transaction,
+            imagePathProvider: (_, _) =>
+            {
+                providerEntered.TrySetResult(true);
+                releaseProvider.Task.GetAwaiter().GetResult();
+                return "temporary.png";
+            });
+
+        DateTimeOffset due = new(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
+        Task tick = Task.Run(async () => await scheduler.ProcessTickAsync(due));
+        await providerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task cancellation = scheduler.CancelPendingRecoveryAsync();
+        await Task.Delay(200);
+        Require(!cancellation.IsCompleted,
+            "Explicit recovery cancellation must wait for an in-flight scheduler tick before clearing the journal.");
+
+        releaseProvider.TrySetResult(true);
+        await Task.WhenAll(tick, cancellation).WaitAsync(TimeSpan.FromSeconds(5));
+        Require(backend.ApplyCalls == 0 && !store.HasSnapshot,
+            "Explicit recovery cancellation must prevent the in-flight tick from applying a new image and leave no journal.");
+    }
+
+    private static async Task VerifyForcedRestoreWaitsForSchedulerTickAsync()
+    {
+        var providerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var store = new TransactionMemoryStore();
+        var transaction = new LockScreenImageTransaction(backend, store);
+        using var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            transaction,
+            imagePathProvider: (_, _) =>
+            {
+                providerEntered.TrySetResult(true);
+                releaseProvider.Task.GetAwaiter().GetResult();
+                return "temporary.png";
+            });
+
+        DateTimeOffset due = new(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
+        Task tick = Task.Run(async () => await scheduler.ProcessTickAsync(due));
+        await providerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task<LockScreenTransactionResult> forcedRestore = scheduler.ForceRestoreForUpdateAsync();
+        await Task.Delay(200);
+        Require(!forcedRestore.IsCompleted,
+            "Forced update restore must wait for an in-flight scheduler tick before closing the journal.");
+
+        releaseProvider.TrySetResult(true);
+        await Task.WhenAll(tick, forcedRestore).WaitAsync(TimeSpan.FromSeconds(5));
+        Require(backend.ApplyCalls == 0 && !store.HasSnapshot,
+            "Forced update restore must prevent the in-flight tick from applying a new image and leave no journal.");
+    }
+
+    private sealed class BlockingApplyBackend(
+        TaskCompletionSource<bool> applyEntered,
+        TaskCompletionSource<bool> releaseApply) : ILockScreenImageBackend
+    {
+        internal int ApplyCalls { get; private set; }
+
+        public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
+            new(LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+                null, null, imagePath, new string('A', 64), restoreAtUtc, false);
+
+        public async Task ApplyTemporaryImageAsync(LockScreenRestoreSnapshot snapshot,
+            CancellationToken cancellationToken)
+        {
+            ApplyCalls++;
+            applyEntered.TrySetResult(true);
+            await releaseApply.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task MaintainTemporaryImageAsync(LockScreenRestoreSnapshot snapshot,
+            CancellationToken cancellationToken) => Task.CompletedTask;
+        public LockScreenImageOwnership CheckTemporaryImage(LockScreenRestoreSnapshot snapshot) =>
+            LockScreenImageOwnership.TemporaryImage;
+        public Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+        public bool IsRestored(LockScreenRestoreSnapshot snapshot) => false;
+        public void Cleanup(LockScreenRestoreSnapshot snapshot) { }
+    }
+
+    private sealed class TransactionMemoryStore : ILockScreenRestoreStore
+    {
+        private LockScreenRestoreSnapshot? _snapshot;
+        internal bool HasSnapshot => _snapshot is not null;
+        public LockScreenRestoreSnapshot? Load() => _snapshot;
+        public void Save(LockScreenRestoreSnapshot snapshot) => _snapshot = snapshot;
+        public void Delete() => _snapshot = null;
+        public void ClearAll() => _snapshot = null;
     }
 
     private static string CreateFile(string directory, string name)

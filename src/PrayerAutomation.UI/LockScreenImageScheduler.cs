@@ -159,9 +159,9 @@ internal sealed class LockScreenImageScheduler : IDisposable
     {
         ThrowIfDisposed();
         if (_isProcessing) return Array.Empty<LockScreenTransactionResult>();
-        _isProcessing = true;
         var processingCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _processingCompleted = processingCompleted;
+        _isProcessing = true;
         try
         {
             if (_lastTickUtc.HasValue && nowUtc - _lastTickUtc.Value >= TriggerWindow)
@@ -207,6 +207,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
                         $"scheduledUtc={nowUtc.Add(triggerTime - localNow):O} leadSeconds={(triggerTime - localNow).TotalSeconds:F0} deadlineUtc={nowUtc.Add(duration):O}");
                     RequestExecutionUntil(nowUtc.Add(duration), acquireOnly: true);
                     string imagePath = ResolveImagePath(trigger.Key, trigger.Time);
+                    // Explicit cancellation can begin while image rendering is in progress.
+                    // Recheck before the native apply so a cancelled tick cannot recreate
+                    // a journal after the cancellation has drained it.
+                    if (_restoreOnly || _disposed || !_isEnabled()) return results;
                     LockScreenTransactionResult result = await _transaction.BeginOrExtendAsync(
                         imagePath, nowUtc, CancellationToken.None, duration);
                     SynchronizeExecutionRequest(result);
@@ -312,13 +316,20 @@ internal sealed class LockScreenImageScheduler : IDisposable
     }
 
     /// <summary>Cancels a pending recovery without restoring; the current lock-screen state is left as-is.</summary>
-    internal void CancelPendingRecovery()
+    /// <returns>A task that completes after the journal is cleared under the shared operation gate.</returns>
+    internal async Task CancelPendingRecoveryAsync()
     {
         ThrowIfDisposed();
+        // Enter restore-only mode before taking the shared gate. A tick that is already
+        // running must be drained before the journal is cleared, otherwise it can apply
+        // a new image and recreate the journal after the explicit cancellation.
+        _restoreOnly = true;
         StopTimer();
-        _recoveryPending = false;
         ClearExecutionRequest();
-        _transaction.ClearPending();
+        if (_isProcessing && _processingCompleted is not null)
+            await _processingCompleted.Task.ConfigureAwait(false);
+        await _transaction.ClearPendingAsync(CancellationToken.None).ConfigureAwait(false);
+        _recoveryPending = false;
     }
 
     /// <summary>Restores the previous lock-screen state immediately, without waiting for the restore deadline.</summary>
@@ -350,6 +361,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
         _restoreOnly = true;
         StopTimer();
         ClearExecutionRequest();
+        // Match the shutdown path: drain a tick that already entered the scheduler
+        // before forcing the journal closed, so it cannot apply again afterward.
+        if (_isProcessing && _processingCompleted is not null)
+            await _processingCompleted.Task.ConfigureAwait(false);
         try
         {
             Trace("force-restore-start", DateTimeOffset.UtcNow, "visual=unverified");

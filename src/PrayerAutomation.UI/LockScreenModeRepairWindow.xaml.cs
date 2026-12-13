@@ -147,7 +147,7 @@ internal partial class LockScreenModeRepairWindow : Window
             status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy),
         _ => _spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
             status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-            _recoveryState, status.ManagedByPolicy)
+            _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified)
     };
 
     private void PromoteVerifiedCompletion(LockScreenRepairStatus status)
@@ -488,7 +488,7 @@ internal partial class LockScreenModeRepairWindow : Window
             "Selesaikan reset", RepairActionKind.SpotlightVerify,
             categoryDone || (_spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                 status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-                _recoveryState, status.ManagedByPolicy)),
+                _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified)),
             "Spotlight sudah diperiksa", status.Mode == LockScreenBackgroundMode.Spotlight));
         return steps;
     }
