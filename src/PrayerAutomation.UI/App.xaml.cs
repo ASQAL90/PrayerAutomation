@@ -47,6 +47,9 @@ public partial class App : Application
     private bool _widgetExistedBeforePreview;
     private bool _isShuttingDown;
 
+    /// <summary>Raised after a theme palette has been applied to the application resources.</summary>
+    internal event Action? ThemeChanged;
+
     /// <summary>Gets the current application settings.</summary>
     internal AppSettings Settings { get; private set; } = new();
 
@@ -410,6 +413,7 @@ public partial class App : Application
         _taskbarWidget?.RefreshSchedule();
         _mainWindow?.RefreshThemeDependentViews();
         _taskbarPanel?.RefreshSchedule();
+        ThemeChanged?.Invoke();
     }
 
     /// <summary>Reapplies saved settings across theme, schedulers, widget, and dependent views after a save.</summary>
@@ -419,6 +423,7 @@ public partial class App : Application
         _widgetAppearancePreviewActive = false;
         _widget?.ClearAppearancePreview();
         ThemeManager.Apply(this, Settings.ThemeId);
+        ThemeChanged?.Invoke();
         _reminders?.Refresh();
         _additionalReminders?.Refresh();
         _autoLock?.Refresh();

@@ -51,8 +51,12 @@ internal static class LockScreenSafetyProbe
             {
                 string path = originalImage.LocalPath;
                 hasLocalImage = File.Exists(path);
-                isAppTemporaryImage = hasLocalImage && Path.GetFileName(path)
-                    .StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase);
+                // The profile API keeps reporting the last Picture file after Windows is
+                // back on Spotlight or Slideshow. That leftover only means "gambar sholat
+                // aktif" while Windows is actually using Picture, otherwise the label
+                // claims a lock screen the user is not seeing.
+                isAppTemporaryImage = mode == LockScreenBackgroundMode.Picture && hasLocalImage &&
+                    Path.GetFileName(path).StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or SecurityException)
             {

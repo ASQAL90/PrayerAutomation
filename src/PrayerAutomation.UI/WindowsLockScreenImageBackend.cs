@@ -258,7 +258,16 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             if (string.Equals(capturedHash, prayerSha256, StringComparison.OrdinalIgnoreCase))
                 throw PreviousImageUnverified("prayer-hash");
             if (!MatchesDynamicSource(mode, capturedHash))
-                throw PreviousImageUnverified("stream-source-unverified");
+            {
+                // Windows 11 23H2 leaves Creative\LandscapeAssetPath/PortraitAssetPath
+                // empty, so a Spotlight stream can never be corroborated against a
+                // registry path. The stream still comes from the Windows lock-screen
+                // API; only reject content this application produces itself.
+                if (IsKnownApplicationArtwork(capturedHash, prayerSha256))
+                    throw PreviousImageUnverified("stream-is-application-artwork");
+                Trace("bridge-uncorroborated",
+                    $"source=windows-stream mode={mode} visual=unverified");
+            }
 
             string? extension = TryDetectImageExtension(capturePath);
             if (extension is null)
@@ -1136,6 +1145,38 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         return snapshot;
     }
 
+    /// <inheritdoc/>
+    public Task<bool> TryRestoreDynamicModeAsync(LockScreenRestoreSnapshot snapshot,
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
+    {
+        ValidateSnapshotPaths(snapshot);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (snapshot.PreviousMode is not (LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow))
+            return Task.FromResult(false);
+
+        (int slideshow, int spotlight) = _native.ReadModeFlags();
+        if ((slideshow, spotlight) != (snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled))
+        {
+            // Record the intent before the flags change so a crash mid-write is retried
+            // instead of being mistaken for a user edit.
+            LockScreenRestoreSnapshot requested = snapshot with { RestoreRequested = true, DynamicModeRestoreStarted = true };
+            persist(requested);
+            Trace("restore-mode-only", $"mode={snapshot.PreviousMode} phase=write visual=unverified");
+            _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled,
+                canWrite: () => CheckTemporaryImage(snapshot) is
+                    LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.TemporaryImageModeDrift);
+            (slideshow, spotlight) = _native.ReadModeFlags();
+        }
+
+        bool confirmed = (slideshow, spotlight) ==
+                             (snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled) &&
+                         LockScreenModeLogic.Resolve(slideshow, spotlight) == snapshot.PreviousMode;
+        Trace("restore-mode-only",
+            $"mode={snapshot.PreviousMode} slideshowFlag={slideshow} spotlightFlag={spotlight} " +
+            $"confirmed={confirmed} visual=unverified");
+        return Task.FromResult(confirmed);
+    }
+
     /// <summary>Sets the captured bridge image, then restores the original dynamic mode flags.</summary>
     /// <param name="snapshot">The version 2 snapshot to restore.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
@@ -1272,10 +1313,18 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         try
         {
             (int slideshowEnabled, int spotlightEnabled) = _native.ReadModeFlags();
-            return slideshowEnabled == snapshot.PreviousSlideshowEnabled &&
-                   spotlightEnabled == snapshot.PreviousSpotlightEnabled &&
-                   LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) == snapshot.PreviousMode &&
-                   snapshot.BridgeImageSha256 is { } hash && MatchesDynamicSource(snapshot.PreviousMode, hash);
+            if (slideshowEnabled != snapshot.PreviousSlideshowEnabled ||
+                spotlightEnabled != snapshot.PreviousSpotlightEnabled ||
+                LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) != snapshot.PreviousMode ||
+                snapshot.BridgeImageSha256 is not { } hash)
+                return false;
+            // A native-stream bridge keeps its own captured copy. The Windows source it
+            // came from may stay unreadable (Spotlight on 23H2 exposes no asset path), so
+            // the stored copy is what has to remain intact before the image is replaced.
+            if (snapshot.BridgeImageSource == LockScreenBridgeSource.NativeStream)
+                return FileMatchesForRestore(snapshot.BridgeImagePath, hash) ||
+                       FileMatchesForRestore(snapshot.ActiveBridgeImagePath, hash);
+            return MatchesDynamicSource(snapshot.PreviousMode, hash);
         }
         catch (Exception ex) when (IsVerificationFailure(ex))
         {

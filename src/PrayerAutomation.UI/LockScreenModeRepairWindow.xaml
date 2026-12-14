@@ -240,7 +240,7 @@
 
                         <Border Grid.Row="1" x:Name="DoneBanner" CornerRadius="7" Padding="10,8"
                                 Margin="0,0,0,8" Visibility="Collapsed"
-                                Background="#1F1D5C3E" BorderBrush="#8A2E7D5A" BorderThickness="1">
+                                Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource SuccessTextBrush}" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock Text="✓ Perbaikan selesai" FontSize="13" FontWeight="SemiBold"
                                            Foreground="{DynamicResource SuccessTextBrush}" />
@@ -271,7 +271,7 @@
                             <StackPanel>
                                 <TextBlock Style="{StaticResource RepairSectionTitle}" Text="Status saat ini" />
                                 <Border x:Name="WarnBox" CornerRadius="5" Padding="7,5" Margin="0,0,0,6"
-                                        Background="#1F7A5510" BorderBrush="#8A9C6B1C" BorderThickness="1"
+                                        Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource WarningTextBrush}" BorderThickness="1"
                                         Visibility="Collapsed">
                                     <TextBlock x:Name="WarnText" Style="{StaticResource RepairHint}" FontSize="10.5" />
                                 </Border>
@@ -291,23 +291,28 @@
                     </Grid>
                 </Grid>
 
-                <Grid Grid.Row="3" Margin="0,10,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <CheckBox x:Name="AlwaysOnTopCheck" Content="Selalu di atas jendela lain" FontSize="11.5"
-                              VerticalAlignment="Center" Checked="AlwaysOnTop_Changed"
-                              Unchecked="AlwaysOnTop_Changed"
-                              AutomationProperties.AutomationId="RepairAlwaysOnTop" />
-                    <TextBlock Grid.Column="1" x:Name="RefreshStampText" FontSize="10.5"
-                               Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
-                               Margin="14,0,0,0" Text="Diperbarui — · otomatis tiap 3 detik" />
-                    <Button Grid.Column="2" x:Name="OpenSettingsButton" Content="Buka pengaturan layar kunci Windows"
-                            FontSize="11.5" Padding="9,4" MinHeight="28" Click="OpenSettings_Click"
-                            Visibility="Collapsed" />
-                </Grid>
+                <Border Grid.Row="3" Margin="0,12,0,0" Padding="0,10,0,0"
+                        BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AppBorderBrush}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="AlwaysOnTopCheck" Content="Selalu di atas jendela lain" FontSize="11.5"
+                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,24,0"
+                                  Checked="AlwaysOnTop_Changed"
+                                  Unchecked="AlwaysOnTop_Changed"
+                                  AutomationProperties.AutomationId="RepairAlwaysOnTop" />
+                        <TextBlock Grid.Column="1" x:Name="RefreshStampText" FontSize="10.5"
+                                   Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,0,14,0" Text="Diperbarui — · otomatis tiap 3 detik" />
+                        <Button Grid.Column="2" x:Name="OpenSettingsButton" Content="Buka pengaturan layar kunci Windows"
+                                FontSize="11.5" Padding="9,4" MinHeight="28" Margin="8,0,0,0" Click="OpenSettings_Click"
+                                Visibility="Collapsed" />
+                    </Grid>
+                </Border>
             </Grid>
         </Viewbox>
     </Border>

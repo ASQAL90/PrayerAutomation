@@ -199,7 +199,7 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - **Tidak dijalankan di Termux:** semua smoke test WPF/Windows-only, `dotnet run` smoke, publish, installer, dan uji visual Windows. Karena itu entri ini tidak memuat klaim RED→GREEN, hash ZIP/DLL final, atau hasil visual.
 - Perintah yang harus dijalankan di Windows/CI sebelum artefak 2.9.6 dicatat:
   - `cargo test --workspace --release --locked --target x86_64-pc-windows-gnu`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-  - `dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release` — harus lulus antara lain `VerifySpotlightAssetProof`, `VerifyUnverifiedOriginalSkipsApplyAsync`, `VerifyUncorroboratedStreamSkipsAsync`, `VerifyCreativeChangeAtApplySkipsAsync`, `VerifyMissingPictureImageSkipsAsync`, `VerifyDynamicCacheDoesNotClaimSlots`, `VerifyPictureRestoreMasterGenerationAsync`, `VerifyIdenticalHistoryIsNotDeleted`, `VerifyActiveAndReusedSlotsArePreserved`, `VerifyFallbackSlotProtected`, `VerifyQuarantinePrune`, `VerifyNestedQuarantinePrune`, `VerifyNestedQuarantineSafety`, `VerifySupportedImagesGranted`, dan `VerifyRejectedTargets`
+  - `dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release` — harus lulus antara lain `VerifySpotlightAssetProof`, `VerifyMissingPictureImageBlocksRestoreAsync`, `VerifyMissingBridgeBlocksDynamicRestoreAsync`, `VerifyCreativeChangeAtApplySkipsAsync`, `VerifyMissingPictureImageSkipsAsync`, `VerifyDynamicCacheDoesNotClaimSlots`, `VerifyPictureRestoreMasterGenerationAsync`, `VerifyIdenticalHistoryIsNotDeleted`, `VerifyActiveAndReusedSlotsArePreserved`, `VerifyFallbackSlotProtected`, `VerifyQuarantinePrune`, `VerifyNestedQuarantinePrune`, `VerifyNestedQuarantineSafety`, `VerifySupportedImagesGranted`, dan `VerifyRejectedTargets`
   - `dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 --self-contained true -o ../AyoJamaah-build/portable-x64` dari direktori kosong, lalu catat hash DLL/ZIP
 - Uji penerimaan Windows: Picture — apply, lock/unlock, **Pulihkan**, lalu buka dialog riwayat dan hapus satu slot yang tidak aktif; harus muncul `history-cleanup-remove` dan berkas ada di karantina. Spotlight — hanya pada Windows yang benar-benar menampilkan foto native di layar jam dan PIN serta mengganti foto otomatis; bila verifikasi gagal, log harus memuat `snapshot-skipped reason=stream-source-unverified` dan tidak ada perubahan mode. Slideshow — apply/restore dan pemasangan ulang di tengah siklus. Slot `LockScreen_Z` harus tetap ada dan dilaporkan dilewati bila dipilih.
 - Risiko yang belum diuji: apakah stream Spotlight pada mesin pengguna benar-benar cocok dengan berkas Creative (di laptop uji tidak, sehingga apply dilewati); apakah `GetCurrentLocalImagePath()` tersedia di Slideshow pada mesin lain; perilaku LockApp setelah slot dihapus; ACL/UAC; serta apakah pemangkasan karantina bertingkat aman pada junction nyata.
@@ -615,6 +615,22 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 - ZIP uji: `AyoJamaah-2.9.8-restore-fix-test-win-x64.zip`, **75.599.025 byte**, 239 berkas, `unzip -t` bersih, SHA-256 `065c56948d11b61e4d1c8744f8e5ba612a694d87e81409f65019e266f8181689` (sidecar `.sha256` disertakan).
 - **Tidak dijalankan:** smoke yang butuh Windows/WPF, P/Invoke perbaikan LockApp, WinRT `LockScreen` setter, UAC, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
 
+### Build 2.9.8 tahap 3 — 14 Desember 2026 (status kebijakan dan kegagalan perbaikan)
+
+- Cakupan kode: status kebijakan tidak terbaca dipisahkan dari “tidak dikelola”; apply terjadwal berhenti dengan `PendingVerification` sebelum snapshot, apply, atau jurnal baru; panel selesai dicabut setelah pemeriksaan gagal; kegagalan `SecurityException`, `ArgumentException`, `NotSupportedException`, `Win32Exception`, dan kegagalan I/O dari tindakan perbaikan dilaporkan tanpa menutup aplikasi; ekspor diagnostik dan log menulis `tidak dapat dipastikan`/`state=unreadable`; predicate penyelesaian meminta argumen kebijakan eksplisit.
+- Smoke host: `LockScreenPolicySmoke` dan `LockScreenRestorePolicySmoke` PASS. Regresi baru mencakup kelima gerbang layanan dengan status kebijakan tidak terbaca, predicate kegagalan yang dapat dipulihkan, dan teks ekspor/log.
+- Matriks serial: WPF Release x64 dan x86, ditambah 20 proyek smoke selain `SingleInstanceSmoke`, **0 error**. Dua puluh satu build **0 warning**; satu build (`LockScreenRestorePolicySmoke`) memuat warning lama `CS0067` pada shim `DispatcherTimer.Tick`.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --all --check` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` 14/14 PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`. Kegagalan awal pada skrip matriks berasal dari `LD_PRELOAD` proot yang tidak dapat dipakai `git` Termux, bukan whitespace.
+- Publish x64 self-contained: 239 berkas setelah prune (175,51 MiB menjadi 156,91 MiB; 16 berkas dihapus: PDB, assembly tak terpakai, dan simbol native). PE machine `0x8664`, FileVersion `2.9.8.0`.
+- Enrichment timezone pada salinan publish: `cities500.tsv.gz` 237.330 baris, `indonesia.tsv.gz` 257.738 baris, total 495.068 baris diperbarui, 0 gagal.
+- Receipt payload x64: 239 berkas, `ui_dll_sha256=3625b8fdf609a80a1ef4fa0116a15990ac9cb28122fd91cd3ee1721f9e7b9653`. Receipt divalidasi dua kali: pada folder publish dan pada hasil ekstrak ZIP.
+- ZIP uji: `AyoJamaah-2.9.8-restore-final-test-win-x64.zip`, 75.417.029 byte, 239 berkas, SHA-256 `1ecd7681fb700cea21783367b5b3d9e8b45f7185bd4f06a14ef43cb568ec99f4`. `unzip -t` melaporkan tidak ada error, dan sidecar cocok dengan hash ZIP.
+- Berkas pendamping di folder unduhan: `AyoJamaah-2.9.8-restore-final-TEST-NOTES.txt`, `...-receipt-x64.json`, `...-prune-x64.json`, dan `...-evidence.json`.
+- **Tidak dijalankan:** paket ZIP belum dijalankan di Windows. Seluruh isi bagian ini adalah bukti build dan pemeriksaan arsip di host Debian.
+- **Tidak dijalankan:** smoke WPF/Windows yang membutuhkan runtime, WinRT, P/Invoke, UAC, LockApp, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
 Perintah yang harus dijalankan di Windows/CI:
 
 ```powershell
@@ -626,6 +642,33 @@ dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogS
 ```
 
 `tests/SingleInstanceSmoke` menjalankan produk dengan profil nyata; tinjau dulu sebelum dijalankan.
+
+### Build 2.9.8 tahap 4 — 14 Desember 2026 (perbaikan dari uji PC)
+
+- Cakupan kode: apply berhenti sebelum mengubah apa pun bila Windows tidak memberi gambar sebelumnya yang bisa dibuktikan; stream native yang tidak bisa dicocokkan ke registry Creative tetap dipakai sebagai bridge selama isinya bukan artwork aplikasi; jurnal `no-verified-source` pada Spotlight atau Slideshow ditutup dengan mengembalikan flag mode saja; tombol uji bisa dipakai lagi setelah pembatalan eksplisit; tombol jendela Perbaiki mode digambar setelah pemeriksaan selesai; penyegaran tiga detik berhenti membangun ulang daftar langkah; warna baris mengikuti tema; label **gambar sholat aktif** hanya untuk mode Picture; tata letak Pengaturan tambahan memakai kolom tombol dan callout.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyUnverifiedCaptureSkipsApplyAsync` (apply berhenti tanpa jurnal), `VerifyBlockedDynamicJournalReleasesModeAsync` (Spotlight dan Slideshow dilepas lewat flag; kebijakan terkelola dan tidak terbaca tetap ditolak), `VerifyBlockedPictureJournalStaysBlockedAsync` (jurnal Picture tetap terblokir). `Task3PolicySmoke.VerifyTestApplyResumesAfterCancellationAsync` memeriksa uji satu menit setelah pembatalan eksplisit.
+- Smoke host: `LockScreenPolicySmoke` dan `LockScreenRestorePolicySmoke` PASS.
+- Matriks serial: WPF Release x64 dan x86, ditambah 20 proyek smoke selain `SingleInstanceSmoke`, **0 error** dan **0 warning** pada 22 build.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` 14/14 PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- Publish x64 self-contained: 239 berkas setelah prune (175,52 MiB menjadi 156,92 MiB; 16 berkas dihapus). PE machine `0x8664`, FileVersion `2.9.8.0`.
+- Enrichment timezone pada salinan publish: 495.068 baris diperbarui, 0 gagal.
+- Receipt payload x64: 239 berkas, `ui_dll_sha256=9cf6cb487801ae861b0b55ac09eeb4c23d56ad1155d5cc9c60bd5cf984eef358`. Receipt divalidasi pada folder publish dan pada hasil ekstrak ZIP.
+- ZIP uji: `AyoJamaah-2.9.8-uiux-fix-test-win-x64.zip`, 75.419.136 byte, 239 berkas, SHA-256 `bb60a022be25d36d54e00c9acc2e5d2613fe7dbb145592893e63a353af557e2d`. `unzip -t` tidak menemukan error, dan sidecar cocok dengan hash ZIP.
+- Berkas pendamping di folder unduhan: `AyoJamaah-2.9.8-uiux-fix-TEST-NOTES.txt`, `...-receipt-x64.json`, `...-prune-x64.json`, dan `...-evidence.json`.
+- **Tidak dijalankan:** paket ZIP belum dijalankan di Windows. `MatchesSpotlightAssetFolder`, `IsDynamicApplySourceUnchanged`, dan `TryRestoreDynamicModeAsync` berada di backend khusus Windows, jadi hanya terverifikasi kompilasi.
+- **Tidak dijalankan:** smoke WPF/Windows yang membutuhkan runtime, WinRT, P/Invoke, UAC, LockApp, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenPolicySmoke/LockScreenPolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
 
 ## Masih belum terverifikasi pada Windows nyata
 
