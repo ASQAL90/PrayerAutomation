@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenAppliedImagePolicy.cs" Link="LockScreenAppliedImagePolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="LockScreenCacheProofPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="LockScreenCacheAtomicReplacement.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="LockScreenCacheAccess.cs" />
@@ -18,6 +19,7 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="LockScreenRepairCopyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageScheduler.cs" Link="LockScreenImageScheduler.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" />

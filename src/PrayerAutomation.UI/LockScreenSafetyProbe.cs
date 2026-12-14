@@ -53,10 +53,11 @@ internal static class LockScreenSafetyProbe
                 hasLocalImage = File.Exists(path);
                 // The profile API keeps reporting the last Picture file after Windows is
                 // back on Spotlight or Slideshow. That leftover only means "gambar sholat
-                // aktif" while Windows is actually using Picture, otherwise the label
-                // claims a lock screen the user is not seeing.
+                // aktif" while an applied journal still owns that exact file; otherwise
+                // the label claims a lock screen the user is not seeing.
                 isAppTemporaryImage = mode == LockScreenBackgroundMode.Picture && hasLocalImage &&
-                    Path.GetFileName(path).StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase);
+                    Path.GetFileName(path).StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase) &&
+                    MatchesAppliedTransaction(path);
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or SecurityException)
             {
@@ -74,6 +75,22 @@ internal static class LockScreenSafetyProbe
         return new LockScreenSafetyInfo(profileApiSupported, mode, hasLocalImage, isAppTemporaryImage,
             policySafety.CanChangeTemporarily, policySafety.Message, policySafety.ManagedByPolicy,
             policy.PolicySource, headline, policySafety.Detail, policySafety.StatusReadable);
+    }
+
+    /// <summary>Returns true when the journal still owns the reported temporary image.</summary>
+    private static bool MatchesAppliedTransaction(string path)
+    {
+        try
+        {
+            LockScreenRestoreSnapshot? snapshot = new FileLockScreenRestoreStore().Load();
+            return LockScreenAppliedImagePolicy.MatchesAppliedTransaction(path, snapshot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or
+            InvalidDataException)
+        {
+            // A journal that cannot be read is not evidence of an active test.
+            return false;
+        }
     }
 
     /// <summary>Reads a DWord flag; missing keys/values mean disabled (0), malformed or unreadable values yield null.</summary>

@@ -863,6 +863,28 @@ internal static class LockScreenBridgeSmoke
         Require(await transaction.BeginOrExtendAsync(prayer, DateTimeOffset.UtcNow, CancellationToken.None) ==
                 LockScreenTransactionResult.Applied && store.Load() is { PreviousImagePath: null },
             "An application repair image must never be captured as the user's previous Picture image.");
+
+        // The same managed repair file is usable once the provenance record proves it
+        // came from the user's own photo; otherwise every test after a repair fails.
+        string owned = NewDirectory(root, "restore-repair-provenance");
+        string ownedPrayer = Path.Combine(owned, "prayer.png");
+        File.WriteAllBytes(ownedPrayer, [7, 1, 4, 2]);
+        string ownedRepair = Path.Combine(owned, LockScreenStatePaths.RepairImagePrefix + "user.jpg");
+        File.WriteAllBytes(ownedRepair, SyntheticJpeg);
+        new LockScreenRepairProvenanceStore(owned).Save(new LockScreenRepairImageProvenance(
+            ownedRepair, Hash(ownedRepair), LockScreenRepairSource.User));
+        var ownedNative = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = ownedRepair };
+        var ownedStore = new FileLockScreenRestoreStore(owned);
+        var ownedTransaction = new LockScreenImageTransaction(
+            new WindowsLockScreenImageBackend(directory: owned, native: ownedNative), ownedStore);
+
+        LockScreenTransactionResult ownedResult = await ownedTransaction.BeginOrExtendAsync(
+            ownedPrayer, DateTimeOffset.UtcNow, CancellationToken.None);
+        LockScreenRestoreSnapshot? ownedSnapshot = ownedStore.Load();
+        Require(ownedResult == LockScreenTransactionResult.Applied && ownedSnapshot is { PreviousImagePath: not null } &&
+                File.Exists(ownedSnapshot.PreviousImagePath) &&
+                string.Equals(Hash(ownedSnapshot.PreviousImagePath), Hash(ownedRepair), StringComparison.OrdinalIgnoreCase),
+            "A repair copy with matching user provenance must be captured so the next test can restore it.");
     }
 
     private static async Task VerifyCreativeChangeAtApplySkipsAsync(string root)

@@ -33,6 +33,10 @@ internal static class Program
         await VerifyUnknownPolicyBlocksServiceMutationsAsync();
         VerifyModeInspectionSecurityFailureDoesNotEscape();
         VerifyRepairFailurePolicyHandlesRecoverableFailures();
+        VerifyAppliedImageTagRequiresJournal();
+        VerifyRepairCopyRequiresUserProvenance();
+        VerifyLockAppReloadWithoutProcessIsNotAFailure();
+        VerifySpotlightResetWithoutLocalStateIsNotAFailure();
         VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
@@ -455,6 +459,138 @@ internal static class Program
             "The repair window failure filter must report registry and security failures instead of closing the application.");
     }
 
+    private static void VerifyAppliedImageTagRequiresJournal()
+    {
+        string temporary = Path.Combine(Path.GetTempPath(), "PrayerAutomation-LockScreen-Temporary-a.png");
+        var applied = new LockScreenRestoreSnapshot(
+            LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, temporary, new string('A', 64), DateTimeOffset.UtcNow.AddMinutes(1), IsApplied: true);
+
+        Require(LockScreenAppliedImagePolicy.MatchesAppliedTransaction(temporary, applied),
+            "An applied journal that owns the reported file must keep the active prayer-image tag.");
+        Require(!LockScreenAppliedImagePolicy.MatchesAppliedTransaction(
+                temporary.Replace("Temporary-a", "Temporary-b", StringComparison.Ordinal), applied),
+            "A different file must never be labelled as the active prayer image.");
+        Require(!LockScreenAppliedImagePolicy.MatchesAppliedTransaction(
+                temporary, applied with { RestoreRequested = true }),
+            "After a restore is requested, the app must stop claiming its image is on screen.");
+        Require(!LockScreenAppliedImagePolicy.MatchesAppliedTransaction(
+                temporary, applied with { IsApplied = false }),
+            "A journal that is not applied must not back an active-image label.");
+        Require(!LockScreenAppliedImagePolicy.MatchesAppliedTransaction(temporary, null),
+            "Without a journal the active prayer-image tag must stay hidden.");
+    }
+
+    private static void VerifyRepairCopyRequiresUserProvenance()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-repair-copy-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string copy = Path.Combine(managed, LockScreenModeRepair.RepairImagePrefix + "photo.jpg");
+            File.WriteAllBytes(copy, [9, 9, 4, 2]);
+            string hash = HashFile(copy);
+            var user = new LockScreenRepairImageProvenance(copy, hash, LockScreenRepairSource.User);
+            var artwork = user with { Source = LockScreenRepairSource.Application };
+
+            Require(LockScreenRepairCopyPolicy.IsVerifiedUserCopy(copy, hash, user),
+                "A repair copy with matching user provenance must count as the user's own image.");
+            Require(!LockScreenRepairCopyPolicy.IsVerifiedUserCopy(copy, hash, null),
+                "Without a provenance record a repair copy must stay refused.");
+            Require(!LockScreenRepairCopyPolicy.IsVerifiedUserCopy(copy, hash, artwork),
+                "A repair copy recorded as application artwork must never be captured as the previous image.");
+            Require(!LockScreenRepairCopyPolicy.IsVerifiedUserCopy(copy, new string('0', 64), user),
+                "A repair copy whose content changed must not be trusted from its stored hash.");
+            Require(!LockScreenRepairCopyPolicy.IsVerifiedUserCopy(
+                    Path.Combine(managed, LockScreenModeRepair.RepairImagePrefix + "other.jpg"), hash, user),
+                "A repair copy at a different path must not borrow another file's provenance.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifyLockAppReloadWithoutProcessIsNotAFailure()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-lockapp-absent-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            var native = new MutationCountingNative();
+            native.Configure(slideshowEnabled: 1, spotlightEnabled: 0, currentImagePath: "host-only.png");
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: () => new LockScreenSafetyInfo(
+                    true, LockScreenBackgroundMode.Slideshow, false, false, true, "Host smoke safety probe."),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0,
+                    "tidak berjalan di sesi ini; Windows membukanya saat Win+L", IsVerified: false));
+
+            LockScreenRepairOutcome outcome = service.ReloadLockApp();
+
+            Require(outcome.Ok &&
+                    outcome.Message.Contains("Win+L", StringComparison.Ordinal) &&
+                    native.ModeWriteCalls == 0 && native.ImageWriteCalls == 0,
+                "A LockApp reload with no running instance must guide the user to Win+L instead of reporting a failure.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifySpotlightResetWithoutLocalStateIsNotAFailure()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-spotlight-absent-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            var native = new MutationCountingNative();
+            native.Configure(slideshowEnabled: 0, spotlightEnabled: 0, currentImagePath: "host-only.png");
+            LockScreenSafetyInfo Safety() => new(
+                true, LockScreenBackgroundMode.Picture, false, false, true, "Host smoke safety probe.");
+            var absent = new LockScreenModeRepair(managed, native,
+                safetyProbe: Safety,
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false),
+                contentDeliveryManagerSettings: () => Path.Combine(root, "missing-profile", "Settings"));
+
+            LockScreenRepairOutcome absentOutcome = absent.ResetSpotlightSettings();
+
+            Require(absentOutcome.Ok &&
+                    absentOutcome.Message.Contains("Tahap 2", StringComparison.Ordinal),
+                "A profile without Content Delivery Manager settings must skip the backup and continue to stage 2.");
+
+            string settings = Path.Combine(root, "profile", "Settings");
+            Directory.CreateDirectory(settings);
+            File.WriteAllBytes(Path.Combine(settings, "settings.dat"), [1, 2, 3]);
+            File.WriteAllBytes(Path.Combine(settings, "roaming.lock"), [4, 5]);
+            var present = new LockScreenModeRepair(managed, native,
+                safetyProbe: Safety,
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false),
+                contentDeliveryManagerSettings: () => settings);
+
+            LockScreenRepairOutcome presentOutcome = present.ResetSpotlightSettings();
+
+            Require(presentOutcome.Ok &&
+                    !File.Exists(Path.Combine(settings, "settings.dat")) &&
+                    Directory.EnumerateFiles(Path.Combine(managed, "ModeRepair"), "*", SearchOption.AllDirectories)
+                        .Any(file => Path.GetFileName(file) == "settings.dat"),
+                "A profile with local Spotlight state must still move the known files into the hash backup.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static void VerifyInspectionFailureInvalidatesWindowCompletion()
     {
         string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
@@ -521,14 +657,53 @@ internal static class Program
 
         XElement staleImageCallout = main.Descendants(presentation + "Border")
             .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
-                (string?)text.Attribute("Text") == "Gambar lama masih tampil?"))
+                (string?)text.Attribute("Text") == "Layar kunci tidak sesuai mode?"))
             .OrderBy(element => element.Descendants().Count())
             .FirstOrDefault()!;
         Require(staleImageCallout is not null &&
                 staleImageCallout.Descendants(presentation + "TextBlock").Count() == 2 &&
                 staleImageCallout.Descendants(presentation + "TextBlock").Last()
-                    .Attribute("TextWrapping")?.Value == "NoWrap",
-            "The stale-image callout must keep a one-line description; the longer explanation belongs in its tooltip.");
+                    .Attribute("TextWrapping")?.Value == "Wrap" &&
+                staleImageCallout.Descendants(presentation + "Button").Any(button =>
+                    (string?)button.Attribute("Name") == "LockScreenModeRepairButton"),
+            "The mode-repair callout must wrap its description and contain the repair button.");
+        Require(!main.Descendants(presentation + "Grid")
+                    .Where(grid => (string?)grid.Attribute("Grid.Row") == "1")
+                    .SelectMany(grid => grid.Elements(presentation + "Button"))
+                    .Any(button => (string?)button.Attribute("Name") == "LockScreenModeRepairButton"),
+            "The repair button must leave the settings button grid when it moves into the callout.");
+
+        XElement previewBox = repair.Descendants(presentation + "Border")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "PreviewBox");
+        Require(!previewBox.Descendants(presentation + "TextBlock").Any(text =>
+                    (string?)text.Attribute(xaml + "Name") == "PreviewNoteText"),
+            "The active-image path must leave the preview panel; hover carries it instead.");
+        XElement emptyPreviewText = repair.Descendants(presentation + "TextBlock")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "PreviewEmptyText");
+        Require((string?)emptyPreviewText.Attribute("TextWrapping") == "Wrap",
+            "The empty preview message must wrap instead of clipping inside the image box.");
+
+        XElement logScroll = repair.Descendants(presentation + "ScrollViewer")
+            .SingleOrDefault(element => (string?)element.Attribute(xaml + "Name") == "LogScroll")!;
+        Require(logScroll is not null &&
+                (string?)logScroll.Attribute("VerticalScrollBarVisibility") == "Auto" &&
+                logScroll.Descendants(presentation + "StackPanel").Any(panel =>
+                    (string?)panel.Attribute(xaml + "Name") == "LogList"),
+            "Step notes must scroll inside the right pane instead of running past the window.");
+
+        XElement closeStyle = repair.Descendants(presentation + "Style")
+            .Single(element => (string?)element.Attribute(xaml + "Key") == "RepairCloseButton");
+        Require(closeStyle.Descendants(presentation + "Trigger").Any(trigger =>
+                    (string?)trigger.Attribute("Property") == "Tag" &&
+                    (string?)trigger.Attribute("Value") == "done"),
+            "The Tutup highlight must use a style trigger so theme hover and pressed states stay intact.");
+
+        XElement checkBoxText = repair.Descendants(presentation + "Style")
+            .Single(element => (string?)element.Attribute(xaml + "Key") == "RepairCheckBoxText");
+        Require(checkBoxText.Descendants(presentation + "Setter").Any(setter =>
+                    (string?)setter.Attribute("Property") == "Margin" &&
+                    (string?)setter.Attribute("Value") == "14,0,0,0"),
+            "The always-on-top label needs the same gap from its checkbox as the main form.");
 
         XElement categoryStyle = repair.Descendants(presentation + "Style")
             .Single(element => (string?)element.Attribute(xaml + "Key") == "CategoryButton");
