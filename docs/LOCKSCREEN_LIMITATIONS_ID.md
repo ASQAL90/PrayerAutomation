@@ -221,12 +221,16 @@ Uji pada PC menemukan tiga penyebab gambar sholat tertinggal dan jendela Perbaik
 - Jurnal `no-verified-source` yang sudah ada pada mode Spotlight atau Slideshow diselesaikan dengan mengembalikan dua flag mode Windows ke nilai semula. Aplikasi tidak memasang gambar apa pun; Windows memakai gambar bawaannya lagi. Kejadian ini dicatat di log sebagai `restore-mode-only`. Jurnal Picture tetap terblokir dan hanya bisa diselesaikan lewat Picture.
 - Mode "pemulihan saja" (setelah pembatalan eksplisit atau update yang dibatalkan) tidak lagi mematikan tombol **Coba gambar sholat**. Menekan tombol itu mengaktifkan penjadwalan kembali selama fitur masih diizinkan.
 - Tombol di jendela Perbaiki mode tidak lagi lahir nonaktif. Jendela merender ulang setelah status selesai diperiksa, bukan saat pemeriksaan masih berjalan.
-- Label "gambar sholat aktif" hanya muncul bila Windows benar-benar memakai mode Picture. URI gambar lama yang masih dilaporkan Windows di mode Spotlight tidak lagi dianggap sebagai gambar aktif.
 - Jendela Perbaiki mode memakai gaya tombol, kotak centang, dan latar jendela yang sama dengan form utama, jadi warnanya ikut tema terang dan gelap.
 - Form jendela Perbaiki mode tidak lagi berkedip: daftar langkah hanya digambar ulang bila isi atau status tombolnya berubah, sedangkan baris status dan catatan langkah diperbarui di tempat.
 - Saat jurnal terblokir, tombol perpindahan mode dan **Cadangkan & reset** tetap hidup supaya panduan Spotlight dua tahap tidak macet. Panel selesai tetap menunggu jurnal selesai, dan transaksi aktif tetap memblokir semua tindakan.
 - Setelah **Cadangkan & reset** berhasil, panduan langsung pindah ke tahap 2 tanpa menunggu status berubah.
-- Kotak **Gambar lama masih tampil?** memakai satu baris penjelasan supaya tombol di kolom kiri tetap sejajar; langkah lengkapnya ada di tooltip.
+- Kotak **Layar kunci tidak sesuai mode?** memuat penjelasan singkat untuk Picture, Slideshow, dan Spotlight yang tidak berjalan normal. Tombol **Perbaiki mode layar kunci…** ada di dalam kotak itu, sedangkan empat tombol uji tersusun dua baris dua tombol di kolom kiri.
+- Label **gambar sholat aktif** hanya muncul bila catatan pemulihan yang masih aktif menunjuk berkas yang sama. Sisa path Picture dari mode Spotlight atau Slideshow tidak lagi memunculkan label itu.
+- Uji **Coba gambar sholat (1 menit)** menerima salinan perbaikan sebagai gambar sebelumnya hanya bila catatan asalnya menyebut sumber pengguna, path yang sama, dan hash yang sama. Tanpa catatan itu, uji tetap berhenti dengan pesan gambar sebelumnya tidak terbukti.
+- **Muat ulang LockApp** pada jendela perbaikan menjawab dengan panduan Win+L bila LockApp belum berjalan. Itu hasil normal, bukan kegagalan, dan tidak ada proses yang dihentikan.
+- **Cadangkan & reset** tidak berhenti bila folder pengaturan lokal Spotlight belum ada. Pesannya menyebut bahwa tidak ada state lokal yang perlu dicadangkan dan alur lanjut ke Tahap 2.
+- Path gambar aktif ada di tooltip kotak pratinjau, bukan di bawahnya. Daftar kategori dan catatan langkah bisa digulir, jadi tombol **Periksa status sekarang** dan catatan tetap terlihat.
 - Dialog riwayat memuat ulang sendiri tiap tiga detik dan memakai ulang kartu yang isinya tidak berubah.
 
 ## Updater menunggu pemulihan

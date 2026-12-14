@@ -681,6 +681,18 @@ dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Relea
 - **Tidak dijalankan:** tampilan jendela, perpindahan mode nyata, WinRT, LockApp, UAC, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
 - Bukti yang masih diminta dari PC: ekspor diagnostik setelah perpindahan mode dan restore, screenshot jendela Perbaiki mode pada tema terang dan gelap, serta cuplikan dialog riwayat sebelum dan sesudah gambar aktif berganti.
 
+### Build 2.9.8 tahap 6 — 15 Desember 2026 (keluhan UI dan uji gambar sholat)
+
+- Cakupan kode: empat tombol lock screen menjadi grid dua baris dua tombol; callout **Layar kunci tidak sesuai mode?** memuat tombol **Perbaiki mode layar kunci…**; label **gambar sholat aktif** hanya muncul bila jurnal pemulihan aktif menunjuk berkas yang sama; salinan perbaikan Picture dengan provenance pengguna (sumber pengguna, path dan hash cocok) diterima sebagai gambar sebelumnya; path gambar aktif pindah ke tooltip kotak pratinjau; daftar kategori dan panel **Catatan langkah** bisa digulir; tombol **Tutup** kembali memakai gaya tombol aplikasi; **Muat ulang LockApp** tanpa proses berjalan menjawab dengan panduan Win+L; **Cadangkan & reset** tanpa state lokal Spotlight melanjutkan ke Tahap 2.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyAppliedImageTagRequiresJournal`, `VerifyRepairCopyRequiresUserProvenance`, `VerifyLockAppReloadWithoutProcessIsNotAFailure`, dan `VerifySpotlightResetWithoutLocalStateIsNotAFailure`. `VerifyGuidedRepairXamlConstraints` memeriksa callout, jarak label kotak centang, tooltip pratinjau, scrollbar catatan, dan gaya tombol Tutup. `PrayerUiLogicSmoke` memeriksa grid dua baris dan tombol perbaikan di dalam callout. `LockScreenBridgeSmoke` memeriksa salinan perbaikan berprovenance dan menolak salinan tanpa provenance, hash berubah, atau artwork aplikasi.
+- `LockScreenDeadlineSmoke` sekarang ikut mengompilasi `LockScreenRepairEvidencePolicy.cs`, `LockScreenRepairProvenanceStore.cs`, `LockScreenRepairCopyPolicy.cs`, dan `LockScreenRepairRecoveryPolicy.cs` karena backend memakai aturan provenance salinan perbaikan.
+- Matriks serial (`matrix-fix3c.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test). Binary test target `x86_64-pc-windows-gnu` tidak dapat dieksekusi di Linux (`Exec format error`), jadi yang dijalankan adalah test host.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: screenshot tata letak Pengaturan tambahan dan jendela Perbaiki mode pada tema terang dan gelap, hasil **Coba gambar sholat (1 menit)** setelah perbaikan Picture, hasil **Muat ulang LockApp** tanpa proses berjalan, hasil **Cadangkan & reset** tanpa state lokal Spotlight, serta ekspor diagnostik bila ada yang gagal.
+
 Perintah yang harus dijalankan di Windows/CI:
 
 ```powershell
