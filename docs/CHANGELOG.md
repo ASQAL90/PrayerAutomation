@@ -56,13 +56,21 @@
 - Penyegaran tiga detik berhenti membangun ulang seluruh form. Daftar langkah hanya digambar ulang bila isi atau status tombolnya berubah, sedangkan baris status dan catatan langkah diperbarui di tempat. Jendela tidak berkedip lagi saat status dibaca ulang.
 - Tombol kategori, tombol langkah, dan kotak centang memakai gaya kontrol aplikasi, bukan template Windows polos, jadi warnanya sama dengan form utama pada tema terang dan gelap. Latar jendela juga memakai latar yang sama dengan form utama.
 - Kaki jendela dipisah garis tipis dari panel di atasnya. Kotak centang **Selalu di atas jendela lain** diberi jarak ke jam penyegaran dan tombol pengaturan Windows.
+- Path gambar aktif tidak lagi ditulis di bawah kotak pratinjau, karena baris panjang membuat panel kiri memanjang dan menekan tombol **Periksa status sekarang**. Path dan SHA-256 tetap bisa dilihat dengan mengarahkan kursor ke kotak gambar. Daftar kategori juga bisa digulir, sehingga tombol periksa status selalu terlihat.
+- Kotak pratinjau membungkus teks **Belum terbaca** dan pesan kegagalan lain, jadi teksnya tidak terpotong.
+- Panel **Catatan langkah** punya scrollbar sendiri dan tetap mulai dari baris terbaru.
+- Tombol **Muat ulang LockApp** menjawab dengan panduan Win+L bila LockApp memang belum berjalan di sesi ini. Tidak ada proses lama yang perlu dihentikan, jadi hasilnya bukan kegagalan.
+- **Cadangkan & reset** menyebut bahwa profil ini belum punya state lokal Spotlight, lalu mengarahkan ke Tahap 2. Folder yang tidak ada tidak lagi menghentikan alur Spotlight.
+- Tombol **Tutup** memakai gaya tema yang sama dengan jendela lain, jadi warnanya berubah saat kursor di atasnya dan labelnya tidak hilang saat ditekan. Penanda selesai hanya menambah garis tepi dan berat huruf.
+- Label kotak centang **Selalu di atas jendela lain** diberi jarak dari kotaknya.
 
 ### Pengaturan tambahan
 
-- Area gambar layar kunci memakai dua kolom: pengaturan di kiri, penjelasan singkat di kanan. Tombol uji, tombol pemulihan, tombol **Perbaiki mode layar kunci…**, dan tombol darurat tersusun rapi di kolom kiri. Blok perbaikan tidak lagi bergeser ketika teks status berubah panjang; kotak status setinggi tetap dan isinya bisa digulir.
-- Penjelasan di kotak **Gambar lama masih tampil?** dipendekkan menjadi satu baris supaya tombol di kolom kiri tetap sejajar. Langkah lengkapnya ada di tooltip kotak itu.
+- Area gambar layar kunci memakai dua kolom. Empat tombol uji tersusun dua baris dua tombol di kolom kiri: **Coba gambar sholat (1 menit)** dan **Kembalikan gambar semula** di baris pertama, **Hentikan pemulihan otomatis** dan **Matikan fitur ini di PC ini** di baris kedua. Kotak status setinggi tetap dan isinya bisa digulir, jadi tombol tidak bergeser ketika pesan status berubah panjang.
+- Kotak **Layar kunci tidak sesuai mode?** memuat penjelasan singkat untuk Picture, Slideshow, dan Spotlight yang tidak berjalan normal, dan tombol **Perbaiki mode layar kunci…** sekarang ada di dalam kotak itu.
 - Tombol **Coba gambar sholat (1 menit)** tetap bisa dipakai setelah pembatalan eksplisit, shutdown, atau update yang dibatalkan. Mode “pemulihan saja” sebelumnya menjawab setiap uji dengan `NoActiveTransaction`, yang tampil sebagai “status layar kunci belum dapat diverifikasi”.
-- Label **gambar sholat aktif** hanya muncul bila Windows benar-benar memakai mode Picture. URI gambar lama yang masih dilaporkan Windows di mode Spotlight tidak lagi dianggap gambar aktif.
+- Label **gambar sholat aktif** hanya muncul bila Windows benar-benar memakai mode Picture dan catatan pemulihan yang masih aktif menunjuk berkas yang sama. URI gambar lama yang masih dilaporkan Windows di mode Spotlight atau Slideshow tidak lagi dianggap gambar aktif.
+- Salinan perbaikan Picture yang punya catatan asal pengguna (path dan hash cocok, sumber pengguna) dihitung sebagai foto pengguna saat uji berikutnya, sehingga **Coba gambar sholat (1 menit)** tidak lagi berhenti dengan pesan gambar sebelumnya tidak terbukti. Salinan tanpa catatan, salinan yang hash-nya berubah, dan render aplikasi tetap ditolak.
 - Status mode Windows dibuat menonjol sebagai pil: **Mode Windows saat ini: Picture (gambar)**. Saat gambar sholat sedang aktif, pil itu memakai penanda **gambar sholat aktif**. Ringkasan mode memakai satu nama yang sama di Pengaturan, jendela perbaikan, dan ekspor diagnostik.
 
 ### Log dan diagnostik
