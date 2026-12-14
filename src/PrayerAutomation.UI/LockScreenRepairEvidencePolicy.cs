@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 
@@ -185,8 +187,8 @@ internal static class LockScreenRepairSourcePolicy
 internal static class LockScreenRepairCompletionPolicy
 {
     internal static bool IsPictureComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
-        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy = false,
-        bool policyStatusReadable = true) =>
+        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy,
+        bool policyStatusReadable) =>
         policyStatusReadable &&
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
@@ -195,7 +197,7 @@ internal static class LockScreenRepairCompletionPolicy
 
     internal static bool IsSlideshowComplete(LockScreenBackgroundMode mode, LockAppProcessStatus lockApp,
         bool processReloadVerified, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy = false, bool policyStatusReadable = true)
+        bool managedByPolicy, bool policyStatusReadable)
     {
         // ProcessCount is observational only. ProcessCount == 0 may mean the process
         // never ran. After a verified reload, completion additionally requires one
@@ -212,8 +214,8 @@ internal static class LockScreenRepairCompletionPolicy
 
     internal static bool IsSpotlightComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
         int assetCount, int stagedCount, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy = false, bool spotlightImageVerified = false,
-        bool policyStatusReadable = true) =>
+        bool managedByPolicy, bool spotlightImageVerified,
+        bool policyStatusReadable) =>
         policyStatusReadable &&
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
@@ -244,10 +246,21 @@ internal sealed class LockScreenRepairCompletionState
     internal void InvalidateAfterInspectionFailure() => _completed.Clear();
 }
 
+/// <summary>Classifies failures that the repair window can report without closing the application.</summary>
+internal static class LockScreenRepairFailurePolicy
+{
+    /// <summary>Returns true for recoverable inspection and action failures.</summary>
+    /// <param name="exception">Exception raised by a repair inspection or action.</param>
+    /// <returns>True when the window should log the failure and show a message.</returns>
+    internal static bool IsHandled(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or InvalidOperationException or
+            InvalidDataException or COMException or TimeoutException or Win32Exception or
+            System.Security.SecurityException or ArgumentException or NotSupportedException;
+}
+
 /// <summary>Executes potentially slow repair work away from the WPF dispatcher thread.</summary>
 internal static class LockScreenRepairActionRunner
-{
-    internal static async Task<T> RunAsync<T>(Func<Task<T>> action)
+{    internal static async Task<T> RunAsync<T>(Func<Task<T>> action)
     {
         ArgumentNullException.ThrowIfNull(action);
         await LockScreenOperationGate.WaitAsync().ConfigureAwait(false);

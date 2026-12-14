@@ -25,6 +25,38 @@ internal sealed record LockScreenPolicyInfo(LockScreenPolicyState State, string?
     internal bool StatusReadable => State != LockScreenPolicyState.Unreadable;
 }
 
+/// <summary>Reader-facing and diagnostic text for the three policy states.</summary>
+internal static class LockScreenPolicyDescriptions
+{
+    /// <summary>Returns the diagnostic label for the policy state.</summary>
+    /// <param name="managedByPolicy">Whether an enforced organisation policy owns the lock screen.</param>
+    /// <param name="statusReadable">Whether the policy inspection completed.</param>
+    /// <returns>Indonesian label for the diagnostic export.</returns>
+    internal static string DiagnosticState(bool managedByPolicy, bool statusReadable) =>
+        !statusReadable ? "tidak dapat dipastikan"
+        : managedByPolicy ? "dikelola perangkat"
+        : "tidak terdeteksi";
+
+    /// <summary>Returns the diagnostic label for the policy source.</summary>
+    /// <param name="policySource">First enforced policy source, if any.</param>
+    /// <param name="statusReadable">Whether the policy inspection completed.</param>
+    /// <returns>Policy source, or a label that explains why it is unavailable.</returns>
+    internal static string DiagnosticSource(string? policySource, bool statusReadable) =>
+        !statusReadable ? "tidak dapat dibaca"
+        : string.IsNullOrWhiteSpace(policySource) ? "tidak ada"
+        : policySource;
+
+    /// <summary>Returns the stable log token for a policy state.</summary>
+    /// <param name="state">Current policy state.</param>
+    /// <returns>Stable token used in log lines.</returns>
+    internal static string LogState(LockScreenPolicyState state) => state switch
+    {
+        LockScreenPolicyState.Managed => "managed",
+        LockScreenPolicyState.Unreadable => "unreadable",
+        _ => "unmanaged"
+    };
+}
+
 /// <summary>Turns a policy-source lookup into a readable, managed, or unreadable decision.</summary>
 internal static class LockScreenPolicyEvaluator
 {

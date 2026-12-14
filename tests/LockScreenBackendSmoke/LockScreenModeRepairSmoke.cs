@@ -97,7 +97,7 @@ internal static class LockScreenModeRepairSmoke
                 provenance.Sha256 == expectedHash && store.Load() is null &&
                 LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "A verified outside user photo must be copied and installed with exact provenance before the blocked journal is closed.");
     }
 

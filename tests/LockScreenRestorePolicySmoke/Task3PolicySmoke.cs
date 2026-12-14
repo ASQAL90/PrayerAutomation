@@ -148,51 +148,51 @@ internal static class Task3PolicySmoke
 
         Require(LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "Picture completion requires Picture mode and a proven user-owned source.");
         Require(!LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.Application,
-                    LockScreenRepairRecoveryState.None) &&
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true) &&
                 !LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.Unknown,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "Picture completion must reject application-owned and uncertain sources.");
         Require(!LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
-                    LockScreenRepairRecoveryState.None, managedByPolicy: true),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: true, policyStatusReadable: true),
             "A managed device must not produce a Picture repair completion banner.");
         Require(!LockScreenRepairCompletionPolicy.IsPictureComplete(
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
-                    LockScreenRepairRecoveryState.None, policyStatusReadable: false),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: false),
             "An unreadable policy status must not produce a Picture repair completion banner.");
 
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, noProcess, processReloadVerified: false,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "A missing LockApp process is not evidence that a reload happened.");
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: false,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "A running LockApp process is not evidence that a reload happened.");
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, noProcess, processReloadVerified: true,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "A missing LockApp process is not evidence that a new process was reloaded.");
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, unverifiedProcess, processReloadVerified: true,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "A LockApp PID whose path or session was not verified cannot satisfy completion evidence.");
         Require(LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: true,
-                    LockScreenRepairRecoveryState.None),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: true),
             "Slideshow completion requires an explicit reload and a newly observed LockApp process.");
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: true,
-                    LockScreenRepairRecoveryState.None, managedByPolicy: true),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: true, policyStatusReadable: true),
             "A managed device must not produce a Slideshow repair completion banner.");
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: true,
-                    LockScreenRepairRecoveryState.None, policyStatusReadable: false),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, policyStatusReadable: false),
             "An unreadable policy status must not produce a Slideshow repair completion banner.");
 
         foreach (LockScreenRepairSource source in new[]
@@ -204,31 +204,35 @@ internal static class Task3PolicySmoke
         {
             Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                         LockScreenBackgroundMode.Spotlight, source, 0, 0,
-                        LockScreenRepairRecoveryState.None),
+                        LockScreenRepairRecoveryState.None, managedByPolicy: false, spotlightImageVerified: false,
+                        policyStatusReadable: true),
                 "Spotlight completion requires usable assets: " + source);
             Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                         LockScreenBackgroundMode.Spotlight, source, 1, 0,
-                        LockScreenRepairRecoveryState.None),
+                        LockScreenRepairRecoveryState.None, managedByPolicy: false, spotlightImageVerified: false,
+                        policyStatusReadable: true),
                 "Spotlight completion must require positive creative-image evidence, not merely usable assets: " + source);
             bool expected = source != LockScreenRepairSource.Application;
             Require(LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                         LockScreenBackgroundMode.Spotlight, source, 1, 0,
-                        LockScreenRepairRecoveryState.None,
-                        spotlightImageVerified: true) == expected,
+                        LockScreenRepairRecoveryState.None, managedByPolicy: false,
+                        spotlightImageVerified: true, policyStatusReadable: true) == expected,
                 "Spotlight completion may proceed only after the active image matches the selected Spotlight creative: " + source);
         }
 
         Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                     LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.User, 1, 0,
-                    LockScreenRepairRecoveryState.Blocked),
+                    LockScreenRepairRecoveryState.Blocked, managedByPolicy: false, spotlightImageVerified: false,
+                    policyStatusReadable: true),
             "A blocked recovery must not produce a completion banner.");
         Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                     LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.User, 1, 0,
-                    LockScreenRepairRecoveryState.None, managedByPolicy: true),
+                    LockScreenRepairRecoveryState.None, managedByPolicy: true, spotlightImageVerified: false,
+                    policyStatusReadable: true),
             "A managed device must not produce a Spotlight repair completion banner.");
         Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                     LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.User, 1, 0,
-                    LockScreenRepairRecoveryState.None, spotlightImageVerified: true,
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false, spotlightImageVerified: true,
                     policyStatusReadable: false),
             "An unreadable policy status must not produce a Spotlight repair completion banner.");
     }

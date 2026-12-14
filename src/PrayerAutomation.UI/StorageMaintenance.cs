@@ -223,8 +223,10 @@ internal static partial class StorageMaintenance
         try
         {
             LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
-            builder.AppendLine("- Kebijakan lock screen: " + (safety.ManagedByPolicy ? "dikelola perangkat" : "tidak terdeteksi"));
-            builder.AppendLine("- Sumber kebijakan lock screen: " + (string.IsNullOrWhiteSpace(safety.PolicySource) ? "tidak ada" : safety.PolicySource));
+            builder.AppendLine("- Kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticState(
+                safety.ManagedByPolicy, safety.PolicyStatusReadable));
+            builder.AppendLine("- Sumber kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticSource(
+                safety.PolicySource, safety.PolicyStatusReadable));
             builder.AppendLine("- Mode lock screen: " + safety.BackgroundMode);
             builder.AppendLine("- Dukungan API profil: " + (safety.ProfileApiSupported ? "ya" : "tidak"));
             try

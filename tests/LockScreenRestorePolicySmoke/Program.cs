@@ -32,6 +32,7 @@ internal static class Program
         VerifyPolicyInspectionFailureFailsClosed();
         await VerifyUnknownPolicyBlocksServiceMutationsAsync();
         VerifyModeInspectionSecurityFailureDoesNotEscape();
+        VerifyRepairFailurePolicyHandlesRecoverableFailures();
         VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
@@ -384,6 +385,28 @@ internal static class Program
                 source, CancellationToken.None);
             Require(!pictureOutcome.Ok && pictureNative.ImageWriteCalls == 0,
                 "An unreadable policy status must block a service-level Picture repair before any native image write.");
+
+            var extraNative = new MutationCountingNative();
+            extraNative.Configure(slideshowEnabled: 0, spotlightEnabled: 1, currentImagePath: source);
+            var extraService = new LockScreenModeRepair(managed, extraNative,
+                safetyProbe: () => new LockScreenSafetyInfo(
+                    true, LockScreenBackgroundMode.Spotlight, false, false, true,
+                    "Status kebijakan belum dapat dipastikan.", PolicyStatusReadable: false),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(123, 1, "host test", IsVerified: true));
+
+            LockScreenRepairOutcome spotlightOutcome = extraService.VerifySpotlightRestored();
+            Require(!spotlightOutcome.Ok && extraNative.ModeWriteCalls == 0 && extraNative.ImageWriteCalls == 0,
+                "An unreadable policy status must block Spotlight verification before any native write or completion claim.");
+
+            LockScreenRepairOutcome resetOutcome = extraService.ResetSpotlightSettings();
+            Require(!resetOutcome.Ok && extraNative.ModeWriteCalls == 0 && extraNative.ImageWriteCalls == 0,
+                "An unreadable policy status must block a Spotlight reset before any mode or file change.");
+
+            LockScreenRepairOutcome reloadOutcome = extraService.ReloadLockApp();
+            Require(!reloadOutcome.Ok && extraNative.ModeWriteCalls == 0 && extraNative.ImageWriteCalls == 0,
+                "An unreadable policy status must block a LockApp reload before any process or mode change.");
         }
         finally
         {
@@ -417,6 +440,17 @@ internal static class Program
         }
     }
 
+    private static void VerifyRepairFailurePolicyHandlesRecoverableFailures()
+    {
+        Require(LockScreenRepairFailurePolicy.IsHandled(new System.Security.SecurityException("injected")) &&
+                LockScreenRepairFailurePolicy.IsHandled(new ArgumentException("injected")) &&
+                LockScreenRepairFailurePolicy.IsHandled(new NotSupportedException("injected")) &&
+                LockScreenRepairFailurePolicy.IsHandled(new System.ComponentModel.Win32Exception(5)) &&
+                LockScreenRepairFailurePolicy.IsHandled(new TimeoutException("injected")) &&
+                !LockScreenRepairFailurePolicy.IsHandled(new OutOfMemoryException()),
+            "The repair window failure filter must report registry and security failures instead of closing the application.");
+    }
+
     private static void VerifyInspectionFailureInvalidatesWindowCompletion()
     {
         string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
@@ -428,8 +462,7 @@ internal static class Program
                 windowSource.Contains("RenderDoneBanner();", StringComparison.Ordinal) &&
                 windowSource.Contains("GuideStageChip.Visibility = Visibility.Collapsed;", StringComparison.Ordinal) &&
                 windowSource.Contains("Status belum dapat diverifikasi", StringComparison.Ordinal) &&
-                windowSource.Contains("System.Security.SecurityException", StringComparison.Ordinal) &&
-                windowSource.Contains("or Win32Exception", StringComparison.Ordinal),
+                windowSource.Contains("LockScreenRepairFailurePolicy.IsHandled(ex)", StringComparison.Ordinal),
             "A failed repair-window inspection must invalidate stale completion evidence and hide the old success banner.");
     }
 
@@ -988,6 +1021,12 @@ internal static class Program
 
         internal int ModeWriteCalls { get; private set; }
         internal int ImageWriteCalls { get; private set; }
+
+        internal void Configure(int slideshowEnabled, int spotlightEnabled, string currentImagePath)
+        {
+            _flags = (slideshowEnabled, spotlightEnabled);
+            _currentImagePath = currentImagePath;
+        }
 
         public bool MatchesSpotlightCreative(string sha256) => false;
         public bool IsSupported() => true;
