@@ -37,7 +37,8 @@ namespace PrayerAutomation.UI
         bool ManagedByPolicy = false,
         string? PolicySource = null,
         string ModeHeadline = "",
-        string ModeDetail = "");
+        string ModeDetail = "",
+        bool PolicyStatusReadable = true);
 
     /// <summary>Host-only safety probe.</summary>
     internal static class LockScreenSafetyProbe

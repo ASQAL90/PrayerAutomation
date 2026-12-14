@@ -29,6 +29,10 @@ internal static class Program
         VerifyBlockedDecisionCarriesNoPath();
         VerifyDiagnosticTransactionFilterKeepsEvidence();
         VerifyRepairRecoveryStatesAreDistinct();
+        VerifyPolicyInspectionFailureFailsClosed();
+        await VerifyUnknownPolicyBlocksServiceMutationsAsync();
+        VerifyModeInspectionSecurityFailureDoesNotEscape();
+        VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
         VerifyCacheProofRequiresPositiveContent();
@@ -306,6 +310,129 @@ internal static class Program
             "A blocked flag without a pending journal must not invent a recovery state.");
     }
 
+    private static void VerifyPolicyInspectionFailureFailsClosed()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-policy-inspection-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string current = Path.Combine(managed,
+                LockScreenModeRepair.RepairImagePrefix + "verified-user.bmp");
+            File.WriteAllBytes(current, "synthetic-user-image"u8.ToArray());
+            string hash = HashFile(current);
+            new LockScreenRepairProvenanceStore(managed).Save(
+                new LockScreenRepairImageProvenance(current, hash, LockScreenRepairSource.User));
+            var native = new InspectionNative(current);
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: () => throw new IOException("Injected policy inspection failure."),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false));
+
+            LockScreenRepairStatus status = service.Inspect(CancellationToken.None);
+
+            Require(status.PreviousSource == LockScreenRepairSource.User &&
+                    !status.ManagedByPolicy &&
+                    !status.PolicyStatusReadable &&
+                    status.PolicySource == "status kebijakan tidak dapat dibaca" &&
+                    status.Summary.Contains("Kebijakan organisasi: tidak dapat dipastikan",
+                        StringComparison.Ordinal) &&
+                    !LockScreenRepairCompletionPolicy.IsPictureComplete(
+                        status.Mode, status.PreviousSource, LockScreenRepairRecoveryState.None,
+                        status.ManagedByPolicy, policyStatusReadable: status.PolicyStatusReadable),
+                "A policy inspection failure must not be treated as an unmanaged device or qualify for completion.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task VerifyUnknownPolicyBlocksServiceMutationsAsync()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-unknown-policy-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            var modeNative = new MutationCountingNative();
+            var modeService = new LockScreenModeRepair(managed, modeNative,
+                safetyProbe: () => new LockScreenSafetyInfo(
+                    true, LockScreenBackgroundMode.Picture, false, false, true,
+                    "Status kebijakan belum dapat dipastikan.", PolicyStatusReadable: false),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false));
+
+            LockScreenRepairOutcome modeOutcome = modeService.SwitchMode(LockScreenBackgroundMode.Slideshow);
+            Require(!modeOutcome.Ok && modeNative.ModeWriteCalls == 0,
+                "An unreadable policy status must block a service-level mode change before any registry write.");
+
+            string source = Path.Combine(root, "uji-picture.jpg");
+            File.WriteAllBytes(source, "synthetic-user-image"u8.ToArray());
+            var pictureNative = new MutationCountingNative();
+            var pictureService = new LockScreenModeRepair(managed, pictureNative,
+                safetyProbe: () => new LockScreenSafetyInfo(
+                    true, LockScreenBackgroundMode.Picture, false, false, true,
+                    "Status kebijakan belum dapat dipastikan.", PolicyStatusReadable: false),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false));
+
+            LockScreenRepairOutcome pictureOutcome = await pictureService.ReapplyPictureAsync(
+                source, CancellationToken.None);
+            Require(!pictureOutcome.Ok && pictureNative.ImageWriteCalls == 0,
+                "An unreadable policy status must block a service-level Picture repair before any native image write.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifyModeInspectionSecurityFailureDoesNotEscape()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-mode-inspection-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            var native = new SecurityInspectionNative();
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: () => new LockScreenSafetyInfo(
+                    true, LockScreenBackgroundMode.Picture, false, false, true, "Host policy fixture"),
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false));
+
+            LockScreenRepairStatus status = service.Inspect(CancellationToken.None);
+
+            Require(!status.FlagsReadable && status.PolicyStatusReadable,
+                "A security failure while reading mode flags must remain inside the read-only inspection result.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifyInspectionFailureInvalidatesWindowCompletion()
+    {
+        string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
+
+        Require(windowSource.Contains("_completionState.InvalidateAfterInspectionFailure();", StringComparison.Ordinal) &&
+                windowSource.Contains("_status = null;", StringComparison.Ordinal) &&
+                windowSource.Contains("_recoveryState = LockScreenRepairRecoveryState.Active;", StringComparison.Ordinal) &&
+                windowSource.Contains("_pending = true;", StringComparison.Ordinal) &&
+                windowSource.Contains("RenderDoneBanner();", StringComparison.Ordinal) &&
+                windowSource.Contains("GuideStageChip.Visibility = Visibility.Collapsed;", StringComparison.Ordinal) &&
+                windowSource.Contains("Status belum dapat diverifikasi", StringComparison.Ordinal) &&
+                windowSource.Contains("System.Security.SecurityException", StringComparison.Ordinal) &&
+                windowSource.Contains("or Win32Exception", StringComparison.Ordinal),
+            "A failed repair-window inspection must invalidate stale completion evidence and hide the old success banner.");
+    }
+
     private static void VerifyRepairWindowUsesRecoveryPolicy()
     {
         string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
@@ -321,7 +448,7 @@ internal static class Program
                 windowSource.Contains(
                     "bool actionsAllowed = mutatesWindows\n" +
                     "                ? LockScreenRepairRecoveryPolicy.AllowsRepairAction(\n" +
-                    "                    _recoveryState, isPictureRecoveryPath, managedByPolicy)\n" +
+                    "                    _recoveryState, isPictureRecoveryPath, managedByPolicy || !policyStatusReadable)\n" +
                     "                : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);",
                     StringComparison.Ordinal) &&
                 windowSource.Contains("status.SpotlightImageVerified", StringComparison.Ordinal) &&
@@ -841,6 +968,55 @@ internal static class Program
     private sealed class NoOpCachePermission : ILockScreenCachePermission
     {
         public void EnsureAccess() { }
+    }
+
+    private sealed class InspectionNative(string currentImagePath) : ILockScreenNativePlatform
+    {
+        public bool MatchesSpotlightCreative(string sha256) => false;
+        public bool IsSupported() => true;
+        public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags() => (0, 0);
+        public string GetCurrentLocalImagePath() => currentImagePath;
+        public Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+        public void WriteModeFlags(int slideshowEnabled, int spotlightEnabled, Func<bool>? canWrite = null) { }
+    }
+
+    private sealed class MutationCountingNative : ILockScreenNativePlatform
+    {
+        private (int SlideshowEnabled, int SpotlightEnabled) _flags = (0, 0);
+        private string? _currentImagePath;
+
+        internal int ModeWriteCalls { get; private set; }
+        internal int ImageWriteCalls { get; private set; }
+
+        public bool MatchesSpotlightCreative(string sha256) => false;
+        public bool IsSupported() => true;
+        public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags() => _flags;
+        public string GetCurrentLocalImagePath() => _currentImagePath ??
+            throw new FileNotFoundException("No current image.");
+        public Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+        {
+            ImageWriteCalls++;
+            _currentImagePath = imagePath;
+            return Task.CompletedTask;
+        }
+        public void WriteModeFlags(int slideshowEnabled, int spotlightEnabled, Func<bool>? canWrite = null)
+        {
+            ModeWriteCalls++;
+            _flags = (slideshowEnabled, spotlightEnabled);
+        }
+    }
+
+    private sealed class SecurityInspectionNative : ILockScreenNativePlatform
+    {
+        public bool MatchesSpotlightCreative(string sha256) => false;
+        public bool IsSupported() => true;
+        public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags() =>
+            throw new System.Security.SecurityException("Injected mode inspection failure.");
+        public string GetCurrentLocalImagePath() => throw new FileNotFoundException("No current image.");
+        public Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+        public void WriteModeFlags(int slideshowEnabled, int spotlightEnabled, Func<bool>? canWrite = null) { }
     }
 
     private sealed class RepairVerificationFailureNative : ILockScreenNativePlatform

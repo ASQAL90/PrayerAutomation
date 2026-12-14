@@ -185,7 +185,9 @@ internal static class LockScreenRepairSourcePolicy
 internal static class LockScreenRepairCompletionPolicy
 {
     internal static bool IsPictureComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
-        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy = false) =>
+        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy = false,
+        bool policyStatusReadable = true) =>
+        policyStatusReadable &&
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
         mode == LockScreenBackgroundMode.Picture &&
@@ -193,12 +195,13 @@ internal static class LockScreenRepairCompletionPolicy
 
     internal static bool IsSlideshowComplete(LockScreenBackgroundMode mode, LockAppProcessStatus lockApp,
         bool processReloadVerified, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy = false)
+        bool managedByPolicy = false, bool policyStatusReadable = true)
     {
         // ProcessCount is observational only. ProcessCount == 0 may mean the process
         // never ran. After a verified reload, completion additionally requires one
         // verified LockApp instance to exist in the interactive session.
-        return !managedByPolicy &&
+        return policyStatusReadable &&
+            !managedByPolicy &&
             recoveryState == LockScreenRepairRecoveryState.None &&
             mode == LockScreenBackgroundMode.Slideshow &&
             processReloadVerified &&
@@ -209,13 +212,36 @@ internal static class LockScreenRepairCompletionPolicy
 
     internal static bool IsSpotlightComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
         int assetCount, int stagedCount, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy = false, bool spotlightImageVerified = false) =>
+        bool managedByPolicy = false, bool spotlightImageVerified = false,
+        bool policyStatusReadable = true) =>
+        policyStatusReadable &&
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
         mode == LockScreenBackgroundMode.Spotlight &&
         source != LockScreenRepairSource.Application &&
         assetCount + stagedCount > 0 &&
         spotlightImageVerified;
+}
+
+/// <summary>Tracks completion evidence that may be displayed by the guided repair window.</summary>
+internal sealed class LockScreenRepairCompletionState
+{
+    private readonly HashSet<LockScreenBackgroundMode> _completed = [];
+
+    /// <summary>Categories whose completion evidence is currently known to be valid.</summary>
+    internal IReadOnlyCollection<LockScreenBackgroundMode> CompletedCategories => _completed;
+
+    /// <summary>Returns whether a category currently has valid completion evidence.</summary>
+    internal bool IsDone(LockScreenBackgroundMode category) => _completed.Contains(category);
+
+    /// <summary>Marks a category as complete after its category-specific evidence was verified.</summary>
+    internal void MarkDone(LockScreenBackgroundMode category) => _completed.Add(category);
+
+    /// <summary>Removes completion evidence for one category.</summary>
+    internal void Remove(LockScreenBackgroundMode category) => _completed.Remove(category);
+
+    /// <summary>Drops every completion claim because the latest status inspection failed.</summary>
+    internal void InvalidateAfterInspectionFailure() => _completed.Clear();
 }
 
 /// <summary>Executes potentially slow repair work away from the WPF dispatcher thread.</summary>

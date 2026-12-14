@@ -16,7 +16,8 @@ internal sealed record LockScreenSafetyInfo(
     bool ManagedByPolicy = false,
     string? PolicySource = null,
     string ModeHeadline = "",
-    string ModeDetail = "");
+    string ModeDetail = "",
+    bool PolicyStatusReadable = true);
 
 /// <summary>Probes Windows lock-screen state to decide whether the temporary-image feature is safe to enable.</summary>
 internal static class LockScreenSafetyProbe
@@ -60,45 +61,15 @@ internal static class LockScreenSafetyProbe
             }
         }
 
-        bool canChangeTemporarily = !policy.ManagedByPolicy && profileApiSupported && (mode switch
-        {
-            LockScreenBackgroundMode.Picture or LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow => true,
-            _ => false
-        });
-
-        string message = policy.ManagedByPolicy
-            ? "Pengaturan layar kunci dikelola organisasi (" + (policy.PolicySource ?? "kebijakan perangkat") +
-              "). Aplikasi tidak dapat mengganti gambar."
-            : !profileApiSupported
-                ? "Windows tidak menyediakan akses untuk mengganti gambar layar kunci."
-                : mode switch
-                {
-                    LockScreenBackgroundMode.Spotlight => "Mode Windows saat ini: Spotlight.",
-                    LockScreenBackgroundMode.Slideshow => "Mode Windows saat ini: Slideshow (tayangan slide).",
-                    LockScreenBackgroundMode.Picture when isAppTemporaryImage => "Mode Windows saat ini: Picture (gambar). Windows melaporkan gambar sementara aplikasi.",
-                    LockScreenBackgroundMode.Picture => "Mode Windows saat ini: Picture (gambar).",
-                    _ => "Mode layar kunci Windows belum bisa dipastikan."
-                };
+        LockScreenPolicySafety policySafety = LockScreenPolicySafetyMapper.Map(
+            policy, profileApiSupported, mode, isAppTemporaryImage);
 
         string headline = mode == LockScreenBackgroundMode.Unknown
             ? "Mode Windows saat ini: belum bisa dipastikan"
             : "Mode Windows saat ini: " + LockScreenModeNames.Describe(mode);
-        string detail = policy.ManagedByPolicy
-            ? "Gambar layar kunci dikelola organisasi; aplikasi tidak mengganti gambar atau mode."
-            : !profileApiSupported
-                ? "Windows tidak menyediakan akses untuk mengganti gambar layar kunci."
-                : mode switch
-                {
-                    LockScreenBackgroundMode.Spotlight => "Windows memutar gambar Spotlight.",
-                    LockScreenBackgroundMode.Slideshow => "Windows memakai album tayangan slide Anda.",
-                    LockScreenBackgroundMode.Picture when isAppTemporaryImage =>
-                        "Windows melaporkan gambar sementara aplikasi.",
-                    LockScreenBackgroundMode.Picture => "Windows memakai gambar Picture pilihan Anda.",
-                    _ => "Periksa lagi setelah layar kunci dibuka."
-                };
-
         return new LockScreenSafetyInfo(profileApiSupported, mode, hasLocalImage, isAppTemporaryImage,
-            canChangeTemporarily, message, policy.ManagedByPolicy, policy.PolicySource, headline, detail);
+            policySafety.CanChangeTemporarily, policySafety.Message, policySafety.ManagedByPolicy,
+            policy.PolicySource, headline, policySafety.Detail, policySafety.StatusReadable);
     }
 
     /// <summary>Reads a DWord flag; missing keys/values mean disabled (0), malformed or unreadable values yield null.</summary>

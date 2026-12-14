@@ -50,7 +50,7 @@ internal partial class LockScreenModeRepairWindow : Window
     private readonly Func<bool>? _hasPendingRecovery;
     private readonly DispatcherTimer _timer;
     private readonly List<string> _log = [];
-    private readonly HashSet<RepairCategory> _done = [];
+    private readonly LockScreenRepairCompletionState _completionState = new();
 
     private LockScreenRepairStatus? _status;
     private RepairCategory _selected = RepairCategory.Picture;
@@ -112,14 +112,25 @@ internal partial class LockScreenModeRepairWindow : Window
             Render(status);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
-            InvalidDataException or COMException or TimeoutException)
+            InvalidDataException or COMException or TimeoutException or System.Security.SecurityException or
+            Win32Exception)
         {
             AppLogger.Write("lock-screen.mode-repair-inspect", ex);
+            _status = null;
+            _completionState.InvalidateAfterInspectionFailure();
+            _recoveryState = LockScreenRepairRecoveryState.Active;
+            _pending = true;
             ModeNameText.Text = "tidak dapat dipastikan";
             WarnText.Text = "Status layar kunci tidak bisa dibaca sekarang. " + ex.Message;
             WarnBox.Visibility = Visibility.Visible;
             StatusList.Children.Clear();
             StepList.Children.Clear();
+            RenderDoneBanner();
+            GuideStageChip.Visibility = Visibility.Collapsed;
+            GuideStageText.Text = "";
+            PictureCategoryState.Text = "Status belum dapat diverifikasi";
+            SlideshowCategoryState.Text = "Status belum dapat diverifikasi";
+            SpotlightCategoryState.Text = "Status belum dapat diverifikasi";
         }
         finally
         {
@@ -132,9 +143,10 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         // A finished category stays finished only while the same verified evidence
         // that produced its banner still holds.
-        foreach (RepairCategory category in _done.ToArray())
+        foreach (LockScreenBackgroundMode mode in _completionState.CompletedCategories.ToArray())
         {
-            if (!CategorySatisfied(category, status)) _done.Remove(category);
+            RepairCategory category = CategoryForMode(mode);
+            if (!CategorySatisfied(category, status)) _completionState.Remove(mode);
         }
     }
 
@@ -142,12 +154,14 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         RepairCategory.Picture => _pictureReapplied &&
             LockScreenRepairCompletionPolicy.IsPictureComplete(
-                status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy),
+                status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
+                status.PolicyStatusReadable),
         RepairCategory.Slideshow => LockScreenRepairCompletionPolicy.IsSlideshowComplete(
-            status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy),
+            status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy,
+            status.PolicyStatusReadable),
         _ => _spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
             status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-            _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified)
+            _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified, status.PolicyStatusReadable)
     };
 
     private void PromoteVerifiedCompletion(LockScreenRepairStatus status)
@@ -159,7 +173,7 @@ internal partial class LockScreenModeRepairWindow : Window
             RepairCategory.Spotlight
         })
         {
-            if (CategorySatisfied(category, status)) _done.Add(category);
+            if (CategorySatisfied(category, status)) _completionState.MarkDone(ModeForCategory(category));
         }
     }
 
@@ -184,7 +198,7 @@ internal partial class LockScreenModeRepairWindow : Window
         _ => "Picture (gambar)"
     };
 
-    private bool IsDone(RepairCategory category) => _done.Contains(category);
+    private bool IsDone(RepairCategory category) => _completionState.IsDone(ModeForCategory(category));
 
     private void Render(LockScreenRepairStatus status)
     {
@@ -209,8 +223,10 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderPreview(LockScreenRepairStatus status)
     {
-        bool policy = status.ManagedByPolicy;
-        string label = policy ? "Gambar kebijakan" : LockScreenModeRepair.DescribeSource(status.PreviousSource);
+        bool policy = status.ManagedByPolicy && status.PolicyStatusReadable;
+        string label = !status.PolicyStatusReadable
+            ? "Status kebijakan belum terbaca"
+            : policy ? "Gambar kebijakan" : LockScreenModeRepair.DescribeSource(status.PreviousSource);
         PreviewBadgeText.Text = label;
         PreviewBadge.Background = status.PreviousSource == LockScreenRepairSource.Application && !policy
             ? (Brush)FindResource("CalloutBackgroundBrush")
@@ -277,9 +293,12 @@ internal partial class LockScreenModeRepairWindow : Window
         button.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
 
         bool live = status.Mode == ModeForCategory(category);
-        bool problem = live && (status.PreviousSource == LockScreenRepairSource.Application || _pending);
-        stateText.Text = status.ManagedByPolicy
-            ? "Dinonaktifkan: kebijakan organisasi"
+        bool problem = live && (status.PreviousSource == LockScreenRepairSource.Application || _pending ||
+            !status.PolicyStatusReadable);
+        stateText.Text = !status.PolicyStatusReadable
+            ? "Status kebijakan belum dapat dipastikan"
+            : status.ManagedByPolicy
+                ? "Dinonaktifkan: kebijakan organisasi"
             : _recoveryState == LockScreenRepairRecoveryState.Active
                 ? "Transaksi aktif · tunggu pemulihan"
                 : _recoveryState == LockScreenRepairRecoveryState.Blocked
@@ -296,10 +315,13 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderWarn(LockScreenRepairStatus status)
     {
-        string? message = status.ManagedByPolicy
-            ? "Gambar dan mode layar kunci dikelola organisasi (Group Policy atau MDM). Aplikasi tidak mengganti " +
-              "kebijakan ini atau mode yang dipakainya."
-            : _recoveryState == LockScreenRepairRecoveryState.Active
+        string? message = !status.PolicyStatusReadable
+            ? "Status kebijakan Windows belum dapat dipastikan. Aplikasi tidak mengubah gambar atau mode sampai " +
+              "status tersebut dapat dibaca."
+            : status.ManagedByPolicy
+                ? "Gambar dan mode layar kunci dikelola organisasi (Group Policy atau MDM). Aplikasi tidak mengganti " +
+                  "kebijakan ini atau mode yang dipakainya."
+                : _recoveryState == LockScreenRepairRecoveryState.Active
                 ? "Transaksi gambar masih berjalan. Selesaikan atau batalkan pemulihan di Pengaturan sebelum " +
                   "mengubah gambar atau mode lagi."
                 : _recoveryState == LockScreenRepairRecoveryState.Blocked
@@ -317,16 +339,22 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         StatusList.Children.Clear();
         AddStatusRow("Mode Windows", LockScreenModeNames.Describe(status.Mode));
-        AddStatusRow("Sumber gambar tersimpan", status.ManagedByPolicy
-            ? "dikelola kebijakan"
-            : _recoveryState == LockScreenRepairRecoveryState.Active
-                ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · transaksi aktif"
-                : _recoveryState == LockScreenRepairRecoveryState.Blocked
-                    ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · pemulihan terblokir"
-                    : LockScreenModeRepair.DescribeSource(status.PreviousSource));
-        AddStatusRow("Kebijakan", status.ManagedByPolicy
-            ? "ya · " + (string.IsNullOrWhiteSpace(status.PolicySource) ? "sumber tidak bernama" : status.PolicySource)
-            : "tidak terdeteksi");
+        AddStatusRow("Sumber gambar tersimpan", !status.PolicyStatusReadable
+            ? "status kebijakan belum terbaca"
+            : status.ManagedByPolicy
+                ? "dikelola kebijakan"
+                : _recoveryState == LockScreenRepairRecoveryState.Active
+                    ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · transaksi aktif"
+                    : _recoveryState == LockScreenRepairRecoveryState.Blocked
+                        ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · pemulihan terblokir"
+                        : LockScreenModeRepair.DescribeSource(status.PreviousSource));
+        AddStatusRow("Kebijakan", !status.PolicyStatusReadable
+            ? "tidak dapat dipastikan"
+            : status.ManagedByPolicy
+                ? "ya · " + (string.IsNullOrWhiteSpace(status.PolicySource)
+                    ? "sumber tidak bernama"
+                    : status.PolicySource)
+                : "tidak terdeteksi");
         AddStatusRow("Slot cache", "pengguna " + status.UserCacheSlots + " · mesin " + status.MachineCacheSlots);
         AddStatusRow("Spotlight", (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
             " · Assets " + status.SpotlightAssetCount + " · Staged " + status.SpotlightStagedCount);
@@ -387,7 +415,7 @@ internal partial class LockScreenModeRepairWindow : Window
         int nextIndex = categoryDone ? -1 : IndexOfNextStep(steps);
         for (int index = 0; index < steps.Count; index++)
             StepList.Children.Add(BuildStep(index, steps[index], index == nextIndex, categoryDone,
-                status.ManagedByPolicy));
+                status.ManagedByPolicy, status.PolicyStatusReadable));
     }
 
     private static int IndexOfNextStep(IReadOnlyList<RepairStep> steps)
@@ -404,9 +432,11 @@ internal partial class LockScreenModeRepairWindow : Window
         bool live = status.Mode == ModeForCategory(_selected);
         bool activeRecovery = _recoveryState == LockScreenRepairRecoveryState.Active;
         bool blockedRecovery = _recoveryState == LockScreenRepairRecoveryState.Blocked;
-        string? blockedReason = status.ManagedByPolicy
-            ? "Dikelola kebijakan organisasi."
-            : activeRecovery
+        string? blockedReason = !status.PolicyStatusReadable
+            ? "Status kebijakan Windows belum dapat dipastikan."
+            : status.ManagedByPolicy
+                ? "Dikelola kebijakan organisasi."
+                : activeRecovery
                 ? "Transaksi gambar masih aktif. Selesaikan lewat Kembalikan gambar semula dulu."
                 : blockedRecovery
                     ? "Pemulihan masih terblokir. Selesaikan lewat Picture terlebih dahulu."
@@ -430,7 +460,8 @@ internal partial class LockScreenModeRepairWindow : Window
                     : "Menunggu mode Picture.",
                 "Pilih foto asli…", RepairActionKind.PickPicture,
                 categoryDone || LockScreenRepairCompletionPolicy.IsPictureComplete(
-                    status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy),
+                    status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
+                    status.PolicyStatusReadable),
                 "Sumber gambar Picture milik pengguna", live));
             return steps;
         }
@@ -447,7 +478,8 @@ internal partial class LockScreenModeRepairWindow : Window
                 live ? null : "Menunggu mode Slideshow.",
                 "Muat ulang LockApp", RepairActionKind.ReloadLockApp,
                 categoryDone || LockScreenRepairCompletionPolicy.IsSlideshowComplete(
-                    status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy),
+                    status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy,
+                    status.PolicyStatusReadable),
                 "LockApp sudah dimuat ulang", live));
             return steps;
         }
@@ -488,13 +520,14 @@ internal partial class LockScreenModeRepairWindow : Window
             "Selesaikan reset", RepairActionKind.SpotlightVerify,
             categoryDone || (_spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
                 status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-                _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified)),
+                _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified,
+                status.PolicyStatusReadable)),
             "Spotlight sudah diperiksa", status.Mode == LockScreenBackgroundMode.Spotlight));
         return steps;
     }
 
     private Border BuildStep(int index, RepairStep step, bool isNext, bool categoryDone,
-        bool managedByPolicy)
+        bool managedByPolicy, bool policyStatusReadable)
     {
         var badge = new Border { Style = (Style)FindResource("StepNumber") };
         badge.Child = new TextBlock
@@ -548,13 +581,15 @@ internal partial class LockScreenModeRepairWindow : Window
             bool mutatesWindows = action != RepairActionKind.SpotlightVerify;
             bool actionsAllowed = mutatesWindows
                 ? LockScreenRepairRecoveryPolicy.AllowsRepairAction(
-                    _recoveryState, isPictureRecoveryPath, managedByPolicy)
+                    _recoveryState, isPictureRecoveryPath, managedByPolicy || !policyStatusReadable)
                 : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);
             string? reason = actionsAllowed
                 ? step.Reason
-                : managedByPolicy
-                    ? "Dikelola kebijakan organisasi."
-                    : _recoveryState == LockScreenRepairRecoveryState.Blocked
+                : !policyStatusReadable
+                    ? "Status kebijakan Windows belum dapat dipastikan."
+                    : managedByPolicy
+                        ? "Dikelola kebijakan organisasi."
+                        : _recoveryState == LockScreenRepairRecoveryState.Blocked
                         ? "Pemulihan masih terblokir. Selesaikan lewat Picture terlebih dahulu."
                         : "Transaksi gambar masih aktif. Selesaikan lewat Kembalikan gambar semula dulu.";
             if (!string.IsNullOrWhiteSpace(reason))
@@ -686,7 +721,7 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RestartCategory_Click(object sender, RoutedEventArgs e)
     {
-        _done.Remove(_selected);
+        _completionState.Remove(ModeForCategory(_selected));
         if (_selected == RepairCategory.Spotlight)
         {
             _spotlightResetDone = false;
@@ -801,7 +836,7 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             if (!outcome.Ok) return;
             _pictureReapplied = true;
-            _done.Add(RepairCategory.Picture);
+            _completionState.MarkDone(LockScreenBackgroundMode.Picture);
         });
     }
 
@@ -817,7 +852,7 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             if (!outcome.Ok) return;
             _slideshowReloaded = true;
-            _done.Add(RepairCategory.Slideshow);
+            _completionState.MarkDone(LockScreenBackgroundMode.Slideshow);
         });
     }
 
@@ -845,7 +880,8 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             if (!outcome.Ok) return;
             _spotlightVerified = true;
-            if (_status?.Mode == LockScreenBackgroundMode.Spotlight) _done.Add(RepairCategory.Spotlight);
+            if (_status?.Mode == LockScreenBackgroundMode.Spotlight)
+                _completionState.MarkDone(LockScreenBackgroundMode.Spotlight);
         });
     }
 
@@ -886,12 +922,16 @@ internal partial class LockScreenModeRepairWindow : Window
         }
         bool isPictureRecoveryPath = _selected == RepairCategory.Picture &&
             action is RepairActionKind.SwitchPicture or RepairActionKind.PickPicture;
-        bool managed = _status?.ManagedByPolicy == true;
+        bool policyStatusReadable = _status?.PolicyStatusReadable != false;
+        bool managed = _status?.ManagedByPolicy == true && policyStatusReadable;
+        bool policyBlocksMutation = managed || !policyStatusReadable;
         if (LockScreenRepairRecoveryPolicy.AllowsRepairAction(
-                _recoveryState, isPictureRecoveryPath, managed)) return false;
-        AppendLog(managed
-            ? "Layar kunci dikelola organisasi, jadi aplikasi tidak mengubah gambar atau mode."
-            : _recoveryState == LockScreenRepairRecoveryState.Blocked
+                _recoveryState, isPictureRecoveryPath, policyBlocksMutation)) return false;
+        AppendLog(!policyStatusReadable
+            ? "Status kebijakan Windows belum dapat dipastikan, jadi aplikasi tidak mengubah gambar atau mode."
+            : managed
+                ? "Layar kunci dikelola organisasi, jadi aplikasi tidak mengubah gambar atau mode."
+                : _recoveryState == LockScreenRepairRecoveryState.Blocked
                 ? "Pemulihan masih terblokir. Pilih Picture dan pasang foto milik Anda terlebih dahulu."
                 : "Ada transaksi gambar yang belum selesai. Selesaikan lewat Kembalikan gambar semula dulu.");
         return true;

@@ -15,6 +15,30 @@ Assert(LockScreenPolicyValueRules.IsEnforced("LockScreenImageUrl", "file:///C:/w
        !LockScreenPolicyValueRules.IsEnforced("LockScreenImageUrl", string.Empty),
     "Only a pinned image with a non-empty path is an enforced policy.");
 
+{
+    LockScreenPolicyInfo unreadable = LockScreenPolicyEvaluator.Evaluate(
+        () => throw new UnauthorizedAccessException("Injected registry access failure."));
+    Assert(!unreadable.ManagedByPolicy && !unreadable.StatusReadable,
+        "A registry access failure must remain an unreadable policy, not an unmanaged device.");
+
+    LockScreenPolicySafety safety = LockScreenPolicySafetyMapper.Map(
+        unreadable, profileApiSupported: true, mode: LockScreenBackgroundMode.Picture,
+        isAppTemporaryImage: false);
+    Assert(!safety.ManagedByPolicy && !safety.StatusReadable && !safety.CanChangeTemporarily,
+        "An unreadable policy must block a temporary image change without claiming organisation control.");
+    Assert(!safety.Message.Contains("organisasi", StringComparison.OrdinalIgnoreCase) &&
+           safety.Message.Contains("belum dapat dipastikan", StringComparison.Ordinal),
+        "An unreadable policy must use an unknown-status message instead of claiming organisation control.");
+
+    LockScreenPolicyInfo unmanaged = LockScreenPolicyEvaluator.Evaluate(() => null);
+    LockScreenPolicySafety unmanagedSafety = LockScreenPolicySafetyMapper.Map(
+        unmanaged, profileApiSupported: true, mode: LockScreenBackgroundMode.Picture,
+        isAppTemporaryImage: false);
+    Assert(unmanaged.StatusReadable && !unmanagedSafety.ManagedByPolicy &&
+           unmanagedSafety.CanChangeTemporarily,
+        "A readable device without an enforced policy must remain eligible for a normal temporary image.");
+}
+
 // A fresh name per transaction forces Windows to allocate a clean derived-image
 // cache slot; a reused path can render black or an old picture after a prayer.
 string firstTemporary = LockScreenStatePaths.NewTemporaryImageName(".png");
@@ -35,7 +59,8 @@ Assert(LockScreenStatePaths.IsManagedFile(
     var backend = new ControlledBackend();
     var store = new ControlledStore();
     bool managed = true;
-    var transaction = new LockScreenImageTransaction(backend, store, () => managed);
+    var transaction = new LockScreenImageTransaction(backend, store,
+        policyProbe: () => (ManagedByPolicy: managed, StatusReadable: true));
 
     LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
         "prayer.png", start, CancellationToken.None, TimeSpan.FromMinutes(1));
@@ -57,12 +82,27 @@ Assert(LockScreenStatePaths.IsManagedFile(
 {
     var backend = new ControlledBackend();
     var store = new ControlledStore();
+    var transaction = new LockScreenImageTransaction(backend, store,
+        policyProbe: () => (ManagedByPolicy: false, StatusReadable: false));
+
+    LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
+        "prayer.png", start, CancellationToken.None, TimeSpan.FromMinutes(1));
+
+    Assert(result == LockScreenTransactionResult.PendingVerification &&
+           backend.SnapshotCalls == 0 && backend.ApplyCalls == 0 && store.Load() is null,
+        "An unreadable policy status must block a scheduled image apply without claiming a managed device.");
+}
+
+{
+    var backend = new ControlledBackend();
+    var store = new ControlledStore();
     var transaction = new LockScreenImageTransaction(backend, store);
     await transaction.BeginOrExtendAsync("prayer.png", start, CancellationToken.None, TimeSpan.FromMinutes(60));
 
     // The policy appeared while the image was already active: keep the journal so
     // the normal restore path can still return the original lock screen.
-    var managedTransaction = new LockScreenImageTransaction(backend, store, () => true);
+    var managedTransaction = new LockScreenImageTransaction(backend, store,
+        policyProbe: () => (ManagedByPolicy: true, StatusReadable: true));
     LockScreenTransactionResult result = await managedTransaction.BeginOrExtendAsync(
         "prayer.png", start.AddMinutes(20), CancellationToken.None, TimeSpan.FromMinutes(1));
 
