@@ -106,11 +106,16 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             string? previousImageHash = null;
             if (mode == LockScreenBackgroundMode.Picture)
             {
+                // A repair copy is still the user's own photo when the provenance record
+                // matches both its path and its current hash. Refusing every repair copy
+                // made the next one-minute test fail right after the repair flow ran.
+                bool verifiedRepairCopy = IsVerifiedUserRepairCopy(currentLocalImagePath, capturedImageHash);
                 if (currentLocalImagePath is not null && capturedImageHash is not null &&
                     !Path.GetFileName(currentLocalImagePath).StartsWith(LockScreenStatePaths.TemporaryImagePrefix,
                         StringComparison.OrdinalIgnoreCase) &&
                     !LockScreenStatePaths.IsManagedFile(currentLocalImagePath, LockScreenStatePaths.BridgeImagePrefix, _directory) &&
-                    !LockScreenStatePaths.IsManagedFile(currentLocalImagePath, LockScreenStatePaths.RepairImagePrefix, _directory) &&
+                    (!LockScreenStatePaths.IsManagedFile(currentLocalImagePath, LockScreenStatePaths.RepairImagePrefix, _directory) ||
+                        verifiedRepairCopy) &&
                     (!LockScreenStatePaths.IsManagedFile(currentLocalImagePath, LockScreenStatePaths.RestoreImagePrefix, _directory) ||
                         !IsKnownApplicationArtwork(capturedImageHash, prayerHash)))
                 {
@@ -306,6 +311,27 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         }
         catch (Exception ex) when (IsBridgeCaptureFailure(ex))
         {
+            return false;
+        }
+    }
+
+    /// <summary>Returns true when a repair copy is proven to be the user's own photo.</summary>
+    /// <param name="path">Current image path reported by Windows.</param>
+    /// <param name="capturedHash">SHA-256 of that file, or null when unreadable.</param>
+    private bool IsVerifiedUserRepairCopy(string? path, string? capturedHash)
+    {
+        if (path is null || capturedHash is null ||
+            !LockScreenStatePaths.IsManagedFile(path, LockScreenStatePaths.RepairImagePrefix, _directory))
+            return false;
+        try
+        {
+            LockScreenRepairImageProvenance? provenance = new LockScreenRepairProvenanceStore(_directory).Load();
+            return LockScreenRepairCopyPolicy.IsVerifiedUserCopy(path, capturedHash, provenance);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException)
+        {
+            // An unreadable record proves nothing; the repair copy stays unverified.
             return false;
         }
     }
