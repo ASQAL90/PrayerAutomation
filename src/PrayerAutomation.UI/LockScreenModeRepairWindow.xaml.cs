@@ -293,10 +293,11 @@ internal partial class LockScreenModeRepairWindow : Window
         PreviewBadge.Visibility = Visibility.Visible;
 
         string? path = status.CurrentImagePath;
-        string note = path is null ? "tidak terbaca" : path;
-        if (status.CurrentImageSha256 is { Length: >= 8 } hash) note += " · " + hash[..8] + "…";
-        PreviewNoteText.Text = note;
-        PreviewNoteText.ToolTip = path is null ? null : path + "\n" + status.CurrentImageSha256;
+        // The path stays out of the panel because it used to wrap into several lines and
+        // push the category buttons down. It is still available on hover.
+        PreviewBox.ToolTip = path is null
+            ? status.CurrentImageError ?? "Gambar layar kunci belum terbaca."
+            : path + (status.CurrentImageSha256 is { Length: > 0 } sha ? "\nSHA-256: " + sha : string.Empty);
 
         if (path is null || !File.Exists(path))
         {
@@ -570,14 +571,23 @@ internal partial class LockScreenModeRepairWindow : Window
                 "flag Windows, lalu memeriksanya.",
                 live ? null : blockedReason, live ? null : "Jadikan Slideshow sekarang",
                 live ? null : RepairActionKind.SwitchSlideshow, live, "Windows sudah Slideshow"));
+            // After a confirmed reload, LockApp is normally gone until the next Win+L.
+            // Waiting on the lock screen is the expected next act, not a failure.
+            string? reloadReason = !live
+                ? "Menunggu mode Slideshow."
+                : _slideshowReloaded && status.LockApp.ProcessId is null
+                    ? "LockApp sudah diperiksa dan berhenti. Kunci layar sekali (Win+L), lalu kembali; " +
+                      "status selesai muncul otomatis."
+                    : null;
             steps.Add(new RepairStep("Muat ulang LockApp",
-                "Hanya satu LockApp di sesi konsol ini yang dihentikan, setelah path dan sesi prosesnya diperiksa.",
-                live ? null : "Menunggu mode Slideshow.",
+                "LockApp yang sedang berjalan di sesi ini dihentikan setelah path dan sesinya diperiksa. " +
+                "Bila belum berjalan, tidak ada proses lama yang perlu dihentikan.",
+                reloadReason,
                 "Muat ulang LockApp", RepairActionKind.ReloadLockApp,
                 categoryDone || LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy,
                     status.PolicyStatusReadable),
-                "LockApp sudah dimuat ulang", live));
+                "LockApp diperiksa; Windows memuatnya saat layar dikunci", live));
             return steps;
         }
 
@@ -729,14 +739,15 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         bool done = IsDone(_selected) && _status is { } status && CategorySatisfied(_selected, status);
         DoneBanner.Visibility = done ? Visibility.Visible : Visibility.Collapsed;
+        // Only the Tag changes here. Setting Background or Foreground locally used to
+        // beat the theme triggers, so hover did nothing and the pressed state painted
+        // white text on a white background.
         if (!done)
         {
-            CloseButton.BorderBrush = (Brush)FindResource("AppBorderBrush");
-            CloseButton.BorderThickness = new Thickness(1);
-            CloseButton.FontWeight = FontWeights.Normal;
-            CloseButton.Background = (Brush)FindResource("SurfaceBrush");
+            CloseButton.Tag = null;
             return;
         }
+        CloseButton.Tag = "done";
 
         DoneSummaryText.Text = _selected switch
         {
@@ -755,10 +766,6 @@ internal partial class LockScreenModeRepairWindow : Window
                      _status?.PreviousSource ?? LockScreenRepairSource.Unknown) +
                  " (artwork aplikasi tidak teridentifikasi)"
         };
-        CloseButton.BorderBrush = (Brush)FindResource("SuccessTextBrush");
-        CloseButton.BorderThickness = new Thickness(2);
-        CloseButton.FontWeight = FontWeights.SemiBold;
-        CloseButton.Background = (Brush)FindResource("CalloutBackgroundBrush");
     }
 
     private void RenderLog()
@@ -787,6 +794,8 @@ internal partial class LockScreenModeRepairWindow : Window
             _logRows[index].Text = present ? _log[index] : string.Empty;
             _logRows[index].Visibility = present ? Visibility.Visible : Visibility.Collapsed;
         }
+        // The newest line is first, so the scrollbar starts at the top after each update.
+        LogScroll.ScrollToTop();
     }
 
     private void AppendLog(string message)
@@ -960,6 +969,14 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private async Task ReloadLockAppAsync()
     {
+        // Pressing the button again after a confirmed reload used to reach the service
+        // with no LockApp left to stop and report a red failure. The lock screen is the
+        // expected next step, so point at it instead of repeating the action.
+        if (_slideshowReloaded && _status is { LockApp.ProcessId: null })
+        {
+            AppendLog("LockApp sudah diperiksa. Kunci layar sekali (Win+L), lalu kembali; status selesai muncul otomatis.");
+            return;
+        }
         if (!ConfirmDialog.Ask(this, "Muat ulang LockApp",
                 "Hanya satu LockApp di sesi konsol ini yang akan dihentikan, setelah path dan sesi prosesnya " +
                 "diperiksa. Windows membukanya lagi saat Anda menekan Win+L.\n\n" +
@@ -971,6 +988,7 @@ internal partial class LockScreenModeRepairWindow : Window
             if (!outcome.Ok) return;
             _slideshowReloaded = true;
             _completionState.MarkDone(LockScreenBackgroundMode.Slideshow);
+            AppendLog("Lanjutkan dengan mengunci layar sekali (Win+L) lalu kembali ke jendela ini.");
         });
     }
 

@@ -464,43 +464,45 @@ Assert(autoLock is not null &&
     "Auto-lock must be exposed as a separate, accessible five-prayer opt-in control.");
 
 var lockScreenButtonGrid = xaml.Descendants(presentation + "Grid")
-    .SingleOrDefault(element => element.Elements(presentation + "Button").Count() == 5 &&
-        element.Elements(presentation + "Button").Any(button =>
-            (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
+    .SingleOrDefault(element => element.Elements(presentation + "Button").Any(button =>
+        (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
 Assert(lockScreenButtonGrid is not null &&
        lockScreenButtonGrid.Element(presentation + "Grid.ColumnDefinitions")?
            .Elements(presentation + "ColumnDefinition").Count() == 2 &&
        lockScreenButtonGrid.Element(presentation + "Grid.RowDefinitions")?
-           .Elements(presentation + "RowDefinition").Count() == 3,
-    "The lock-screen actions must share one aligned two-column grid with a full-width opt-out row.");
+           .Elements(presentation + "RowDefinition").Count() == 2,
+    "The four lock-screen actions must share one aligned two-by-two grid.");
 foreach ((string name, string row, string column) in new[]
          {
              ("LockScreenTestNowButton", "0", "0"),
              ("LockScreenRestoreNowButton", "0", "1"),
              ("LockScreenCancelRecoveryButton", "1", "0"),
-             ("LockScreenModeRepairButton", "1", "1"),
-             ("LockScreenOptOutButton", "2", "0")
+             ("LockScreenOptOutButton", "1", "1")
          })
 {
     var button = lockScreenButtonGrid!.Elements(presentation + "Button").SingleOrDefault(element =>
         (string?)element.Attribute("Name") == name);
     Assert(button is not null &&
            (string?)button.Attribute("Grid.Row") == row &&
-           (string?)button.Attribute("Grid.Column") == column,
+           (string?)button.Attribute("Grid.Column") == column &&
+           button.Attribute("Grid.ColumnSpan") is null,
         $"Lock-screen button '{name}' must stay aligned in row {row}, column {column}.");
 }
-var optOutButton = lockScreenButtonGrid!.Elements(presentation + "Button")
-    .Single(element => (string?)element.Attribute("Name") == "LockScreenOptOutButton");
-Assert((string?)optOutButton.Attribute("Grid.ColumnSpan") == "2",
-    "The opt-out action must span both columns instead of sharing a cell with another button.");
+var repairButton = xaml.Descendants(presentation + "Button")
+    .Single(element => (string?)element.Attribute("Name") == "LockScreenModeRepairButton");
+Assert(!lockScreenButtonGrid!.Elements(presentation + "Button").Contains(repairButton),
+    "The repair button must leave the action grid so the second row keeps its two buttons.");
 var staleImageCallout = xaml.Descendants(presentation + "Border")
     .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
-        (string?)text.Attribute("Text") == "Gambar lama masih tampil?"))
+        (string?)text.Attribute("Text") == "Layar kunci tidak sesuai mode?"))
     .OrderBy(element => element.Descendants().Count())
     .FirstOrDefault();
 Assert(staleImageCallout is not null &&
-       !staleImageCallout.Descendants(presentation + "Button").Any(),
-    "The stale-image explanation must stay a text callout; the repair action belongs in the button grid.");
+       staleImageCallout.Descendants(presentation + "Button").Contains(repairButton) &&
+       staleImageCallout.Descendants(presentation + "TextBlock").Any(text =>
+           ((string?)text.Attribute("Text"))?.Contains("Slideshow", StringComparison.Ordinal) == true &&
+           (string?)text.Attribute("TextWrapping") == "Wrap"),
+    "The mode callout must explain the abnormal modes and contain the repair button.");
 var resetButton = xaml.Descendants(presentation + "Button")
     .SingleOrDefault(element => (string?)element.Attribute("AutomationProperties.AutomationId") == "ResetConfigButton");
 Assert(resetButton is not null &&

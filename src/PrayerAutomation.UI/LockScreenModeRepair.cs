@@ -58,6 +58,7 @@ internal sealed class LockScreenModeRepair
     private readonly Func<string> _currentUserCacheRoot;
     private readonly Func<string> _machineCacheRoot;
     private readonly Func<LockAppProcessStatus> _lockAppInspector;
+    private readonly Func<string> _contentDeliveryManagerSettings;
 
     // Auto-refresh runs every few seconds; hashing a multi-megabyte photo each time is
     // wasted I/O, so the last (path, size, mtime) result is reused.
@@ -76,10 +77,13 @@ internal sealed class LockScreenModeRepair
     /// <param name="currentUserCacheRoot">Optional current-user cache-root provider for isolated verification.</param>
     /// <param name="machineCacheRoot">Optional machine cache-root provider for isolated verification.</param>
     /// <param name="lockAppInspector">Optional LockApp inspector for isolated verification.</param>
+    /// <param name="contentDeliveryManagerSettings">Optional Content Delivery Manager
+    /// <c>Settings</c> folder provider for isolated verification.</param>
     internal LockScreenModeRepair(string? directory = null, ILockScreenNativePlatform? native = null,
         Action<string, string>? trace = null, Func<LockScreenSafetyInfo>? safetyProbe = null,
         Func<(int Assets, int Staged)>? spotlightAssetCounter = null, Func<string>? currentUserCacheRoot = null,
-        Func<string>? machineCacheRoot = null, Func<LockAppProcessStatus>? lockAppInspector = null)
+        Func<string>? machineCacheRoot = null, Func<LockAppProcessStatus>? lockAppInspector = null,
+        Func<string>? contentDeliveryManagerSettings = null)
     {
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _native = native ?? new WindowsLockScreenNativePlatform();
@@ -89,6 +93,16 @@ internal sealed class LockScreenModeRepair
         _currentUserCacheRoot = currentUserCacheRoot ?? LockScreenCacheAccess.CurrentUserCacheRoot;
         _machineCacheRoot = machineCacheRoot ?? LockScreenCacheAccess.MachineCacheRoot;
         _lockAppInspector = lockAppInspector ?? LockAppProcessGuard.Inspect;
+        _contentDeliveryManagerSettings = contentDeliveryManagerSettings ?? DefaultContentDeliveryManagerSettings;
+    }
+
+    /// <summary>Content Delivery Manager <c>Settings</c> folder for the current user.</summary>
+    internal static string DefaultContentDeliveryManagerSettings()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(local))
+            local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "Local");
+        return Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
     }
 
     /// <summary>Reads mode, policy, current image, cache-slot counts, and consumer state without changing anything.</summary>
@@ -146,7 +160,7 @@ internal sealed class LockScreenModeRepair
             MatchesSpotlightCreative(currentHash);
 
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string settings = Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
+        string settings = _contentDeliveryManagerSettings();
         bool settingsPresent = File.Exists(Path.Combine(settings, "settings.dat"));
         (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
         int userSlots = CountSlotDirectories(_currentUserCacheRoot());
@@ -403,15 +417,34 @@ internal sealed class LockScreenModeRepair
                 "atau Pengaturan Windows. Windows mengunci state Spotlight selama mode itu aktif, jadi berkasnya " +
                 "belum bisa dicadangkan.");
 
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string settings = Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
+        string settings = _contentDeliveryManagerSettings();
+        string settingsDat = Path.Combine(settings, "settings.dat");
+        // A profile that never used Spotlight has no local state at all. There is
+        // nothing to back up, and stopping here left the user unable to reach stage 2.
+        if (!Directory.Exists(settings) || !File.Exists(settingsDat))
+        {
+            _trace?.Invoke("mode-repair-spotlight-reset", "result=absent path=" + settings);
+            return new(true, "Windows belum menyimpan state lokal Spotlight di profil ini, jadi tidak ada yang " +
+                "perlu dicadangkan. Lanjut ke Tahap 2: kembalikan mode ke Spotlight.", LockScreenRepairFailureReason.None);
+        }
         string backupRoot = Path.Combine(_directory, "ModeRepair");
         Directory.CreateDirectory(backupRoot);
-        string backup = SpotlightSettingsReset.Reset(settings, backupRoot, () =>
+        string backup;
+        try
         {
-            (int currentSlideshow, int currentSpotlight) = _native.ReadModeFlags();
-            return LockScreenModeLogic.Resolve(currentSlideshow, currentSpotlight) == LockScreenBackgroundMode.Picture;
-        }, _trace);
+            backup = SpotlightSettingsReset.Reset(settings, backupRoot, () =>
+            {
+                (int currentSlideshow, int currentSpotlight) = _native.ReadModeFlags();
+                return LockScreenModeLogic.Resolve(currentSlideshow, currentSpotlight) == LockScreenBackgroundMode.Picture;
+            }, _trace);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The folder path belongs in the message: without it the report cannot tell
+            // a missing profile folder from a profile owned by another Windows account.
+            return new(false, "Reset tidak dijalankan: " + ex.Message + "\nFolder: " + settings,
+                LockScreenRepairFailureReason.VerificationFailed);
+        }
         _trace?.Invoke("mode-repair-spotlight-reset", "result=ok visual=unverified");
         return new(true, "State lokal Spotlight dicadangkan ke:\n" + backup +
             "\nKembali ke Spotlight dari jendela ini, lalu tekan Selesaikan reset.");
@@ -483,6 +516,22 @@ internal sealed class LockScreenModeRepair
         (int slideshow, int spotlight) = _native.ReadModeFlags();
         if (LockScreenModeLogic.Resolve(slideshow, spotlight) != LockScreenBackgroundMode.Slideshow)
             return new(false, "Muat ulang LockApp hanya untuk mode Slideshow. Pilih mode itu lebih dulu.");
+        // When LockApp is not running there is no stale consumer to stop: Windows starts
+        // a fresh one on the next lock. Treat that as the expected outcome and let the
+        // completion policy verify the instance once the user returns from Win+L.
+        LockAppProcessStatus status = _lockAppInspector();
+        if (status.ProcessId is null)
+        {
+            if (status.ProcessCount == 0)
+            {
+                _trace?.Invoke("mode-repair-lockapp", "result=not-running visual=unverified");
+                return new(true, "LockApp belum berjalan di sesi ini, jadi tidak ada proses lama yang perlu " +
+                    "dihentikan. Kunci layar sekali (Win+L) lalu kembali; Windows membukanya baru dan jendela " +
+                    "ini memverifikasinya.", LockScreenRepairFailureReason.None);
+            }
+            return new(false, "LockApp tidak dihentikan: " + status.Detail + ".",
+                LockScreenRepairFailureReason.VerificationFailed);
+        }
         LockScreenRepairOutcome outcome = LockAppProcessGuard.ReloadVerified(_trace);
         if (outcome.Ok) _trace?.Invoke("mode-repair-lockapp", "result=ok visual=unverified");
         return outcome;
