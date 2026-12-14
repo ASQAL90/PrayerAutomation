@@ -1726,7 +1726,8 @@ public partial class MainWindow : Window
             }
             else if (result == LockScreenTransactionResult.PreviousImageUnverified)
             {
-                LockScreenStatus.Text = LockScreenRestoreStatus.PreviousImageUnverified;
+                LockScreenStatus.Text = "Windows tidak memberi gambar layar kunci sebelumnya yang bisa dibuktikan, " +
+                    "jadi gambar uji tidak dipasang dan mode tidak diubah. Buka Perbaiki mode layar kunci untuk melihat penyebabnya.";
             }
             else
             {

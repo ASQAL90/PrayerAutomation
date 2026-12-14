@@ -48,6 +48,9 @@ internal static class Program
         await VerifyUnauthorizedRestoreIoRemainsRetryableAsync();
         await VerifyTransientCompleteRecoveryIoRemainsRetryableAsync();
         await VerifyTransientCaptureIoRemainsRetryableAsync();
+        await VerifyUnverifiedCaptureSkipsApplyAsync();
+        await VerifyBlockedDynamicJournalReleasesModeAsync();
+        await VerifyBlockedPictureJournalStaysBlockedAsync();
         await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync();
         await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
@@ -847,6 +850,97 @@ internal static class Program
         }
     }
 
+    private static async Task VerifyUnverifiedCaptureSkipsApplyAsync()
+    {
+        DateTimeOffset deadline = new(2026, 12, 14, 15, 10, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot captured = new(
+            LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, "temporary.png", new string('B', 64), deadline, false,
+            PreviousImageUnavailable: true);
+        var store = new MemoryRestoreStore(null);
+        var backend = new WorkflowBackend { CaptureResult = captured };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
+            "prayer.png", deadline.AddMinutes(-1), CancellationToken.None, TimeSpan.FromMinutes(1));
+
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                backend.ApplyCalls == 0 && store.Snapshot is null && !store.Deleted,
+            "An apply whose previous image cannot be proven must not install the prayer image " +
+            "or leave a journal behind.");
+    }
+
+    private static async Task VerifyBlockedDynamicJournalReleasesModeAsync()
+    {
+        foreach (LockScreenBackgroundMode mode in new[]
+                 { LockScreenBackgroundMode.Spotlight, LockScreenBackgroundMode.Slideshow })
+        {
+            DateTimeOffset deadline = new(2026, 12, 14, 15, 10, 0, TimeSpan.Zero);
+            LockScreenRestoreSnapshot blocked = new(
+                LockScreenRestoreSnapshot.CurrentVersion, mode,
+                mode == LockScreenBackgroundMode.Slideshow ? 1 : 0,
+                mode == LockScreenBackgroundMode.Spotlight ? 1 : 0,
+                null, null, "temporary.png", new string('C', 64), deadline, true,
+                RestoreRequested: true)
+            {
+                RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource
+            };
+            var store = new MemoryRestoreStore(blocked);
+            var backend = new WorkflowBackend { Ownership = LockScreenImageOwnership.TemporaryImage };
+            var transaction = new LockScreenImageTransaction(backend, store);
+
+            LockScreenTransactionResult result = await transaction.RestoreAsync(CancellationToken.None);
+
+            Require(result == LockScreenTransactionResult.Restored && backend.DynamicModeRestoreCalls == 1 &&
+                    backend.ApplyCalls == 0 && store.Deleted,
+                $"A blocked {mode} journal must hand the mode flags back instead of leaving the " +
+                "prayer image in the Windows Picture source.");
+        }
+
+        // The same release must never run on a managed device or while the policy is unreadable.
+        foreach ((bool managed, bool readable, LockScreenTransactionResult expected) in new[]
+                 {
+                     (true, true, LockScreenTransactionResult.PreviousImageUnverified),
+                     (false, false, LockScreenTransactionResult.PendingVerification)
+                 })
+        {
+            DateTimeOffset deadline = new(2026, 12, 14, 15, 10, 0, TimeSpan.Zero);
+            LockScreenRestoreSnapshot blocked = new(
+                LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Spotlight, 0, 1,
+                null, null, "temporary.png", new string('D', 64), deadline, true,
+                RestoreRequested: true)
+            {
+                RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource
+            };
+            var store = new MemoryRestoreStore(blocked);
+            var backend = new WorkflowBackend { Ownership = LockScreenImageOwnership.TemporaryImage };
+            var transaction = new LockScreenImageTransaction(backend, store, () => (managed, readable));
+
+            LockScreenTransactionResult result = await transaction.RestoreAsync(CancellationToken.None);
+
+            Require(result == expected &&
+                    backend.DynamicModeRestoreCalls == 0 && !store.Deleted,
+                $"A blocked Spotlight journal must not release the mode when managed={managed} " +
+                $"readable={readable}; expected {expected}.");
+        }
+    }
+
+    private static async Task VerifyBlockedPictureJournalStaysBlockedAsync()
+    {
+        DateTimeOffset deadline = new(2026, 12, 14, 15, 10, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot blocked = CreateBlockedSnapshot(deadline);
+        var store = new MemoryRestoreStore(blocked);
+        var backend = new WorkflowBackend { Ownership = LockScreenImageOwnership.TemporaryImage };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.RestoreAsync(CancellationToken.None);
+
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                backend.DynamicModeRestoreCalls == 0 && !store.Deleted &&
+                store.Snapshot?.RestoreBlockedReason == LockScreenRestoreStatus.BlockedNoVerifiedSource,
+            "A blocked Picture journal must stay blocked; only the guided Picture repair may resolve it.");
+    }
+
     private static async Task VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync()
     {
         string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-repair-target-" + Guid.NewGuid().ToString("N"));
@@ -942,6 +1036,8 @@ internal static class Program
         internal LockScreenRestoreSnapshot? CaptureResult { get; set; }
         internal int ApplyCalls { get; private set; }
         internal bool AlreadyRestored { get; set; }
+        internal int DynamicModeRestoreCalls { get; private set; }
+        internal bool DynamicModeRestoreSucceeds { get; set; } = true;
         private bool _restored;
 
         public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
@@ -985,6 +1081,13 @@ internal static class Program
         }
 
         public bool IsRestored(LockScreenRestoreSnapshot snapshot) => AlreadyRestored || _restored;
+
+        public Task<bool> TryRestoreDynamicModeAsync(LockScreenRestoreSnapshot snapshot,
+            Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
+        {
+            DynamicModeRestoreCalls++;
+            return Task.FromResult(DynamicModeRestoreSucceeds);
+        }
 
         public void CompleteRecovery(LockScreenRestoreSnapshot snapshot)
         {

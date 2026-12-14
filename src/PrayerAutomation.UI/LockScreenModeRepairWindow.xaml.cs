@@ -65,6 +65,8 @@ internal partial class LockScreenModeRepairWindow : Window
     private bool _settingsFallbackAvailable;
     private bool _logDirty;
     private string? _previewKey;
+    private LockScreenRepairStatus? _renderedStatus;
+    private Action? _themeChanged;
 
     /// <summary>Initializes the repair window.</summary>
     /// <param name="hasPendingRecovery">Returns true while an unfinished image transaction must be resolved first.</param>
@@ -89,6 +91,23 @@ internal partial class LockScreenModeRepairWindow : Window
         };
         Closed += (_, _) => _timer.Stop();
         Activated += async (_, _) => await RefreshAsync();
+
+        // Rows and badges are built in code, so they keep the palette they were created
+        // with. Rebuild them when the user switches theme while this window is open.
+        if (Application.Current is App app)
+        {
+            _themeChanged = () =>
+            {
+                _renderedStatus = null;
+                if (_status is { } status)
+                {
+                    Render(status);
+                    _renderedStatus = status;
+                }
+            };
+            app.ThemeChanged += _themeChanged;
+            Closed += (_, _) => app.ThemeChanged -= _themeChanged;
+        }
     }
 
     /// <summary>Last message produced by an action or status check.</summary>
@@ -99,6 +118,7 @@ internal partial class LockScreenModeRepairWindow : Window
         if (_busy) return;
         _busy = true;
         InspectButton.IsEnabled = false;
+        LockScreenRepairStatus? fresh = null;
         try
         {
             LockScreenRepairStatus status = await Task.Run(() => _repair.Inspect(CancellationToken.None));
@@ -109,7 +129,7 @@ internal partial class LockScreenModeRepairWindow : Window
             _pending = _recoveryState != LockScreenRepairRecoveryState.None;
             PruneCompletedCategories(status);
             PromoteVerifiedCompletion(status);
-            Render(status);
+            fresh = status;
         }
         catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
         {
@@ -134,6 +154,20 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             _busy = false;
             InspectButton.IsEnabled = true;
+        }
+
+        // Rendering while _busy was still true disabled every step button and nothing
+        // re-enabled them, so the window looked dead. Render once the guard is released.
+        if (fresh is not null)
+        {
+            // The three-second refresh must not rebuild the whole step list when nothing
+            // changed; rebuilding it is what made the form flicker.
+            if (!Equals(fresh, _renderedStatus) || _logDirty)
+                Render(fresh);
+            else
+                RefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") +
+                    " · otomatis tiap 3 detik";
+            _renderedStatus = fresh;
         }
     }
 
@@ -701,6 +735,7 @@ internal partial class LockScreenModeRepairWindow : Window
         if (_selected == category) return;
         _selected = category;
         _categoryChosen = true;
+        _renderedStatus = null;
         AppendLog("Kategori dipilih: " + CategoryName(category) + ".");
         if (_status is { } status) Render(status);
     }

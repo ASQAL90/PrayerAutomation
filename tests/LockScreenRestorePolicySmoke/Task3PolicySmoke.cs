@@ -23,6 +23,7 @@ internal static class Task3PolicySmoke
         await VerifyExplicitCancellationWaitsForSchedulerTickAsync();
         await VerifyForcedRestoreWaitsForSchedulerTickAsync();
         await VerifyTestApplyIsDrainedBeforeCancellationAndForcedRestoreAsync();
+        await VerifyTestApplyResumesAfterCancellationAsync();
         await VerifyRestoreOnlyRejectsLateSchedulerTicksAsync();
     }
 
@@ -556,6 +557,31 @@ internal static class Task3PolicySmoke
                     forcedBackend.RetryInactiveHistoryCalls == 0,
                 "A scheduler tick that starts after forced update restore must be ignored without recovery or apply work.");
         }
+    }
+
+    /// <summary>An explicit one-minute test must work again after an explicit cancellation.</summary>
+    private static async Task VerifyTestApplyResumesAfterCancellationAsync()
+    {
+        var applyEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseApply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        releaseApply.TrySetResult(true);
+        var backend = new BlockingApplyBackend(applyEntered, releaseApply);
+        var store = new TransactionMemoryStore();
+        using var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            new LockScreenImageTransaction(backend, store),
+            imagePathProvider: (_, _) => "temporary.png");
+
+        await scheduler.CancelPendingRecoveryAsync();
+        LockScreenTransactionResult result = await scheduler.ApplyTestAsync(
+            new DateTimeOffset(2026, 12, 14, 15, 20, 0, TimeSpan.Zero), TimeSpan.FromMinutes(1));
+
+        Require(result == LockScreenTransactionResult.Applied && backend.ApplyCalls == 1 && store.HasSnapshot,
+            "Pressing the one-minute test after an explicit cancellation must apply the prayer image " +
+            "instead of answering NoActiveTransaction forever.");
     }
 
     private sealed class BlockingApplyBackend(

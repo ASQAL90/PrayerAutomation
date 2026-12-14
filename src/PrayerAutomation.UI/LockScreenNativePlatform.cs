@@ -46,14 +46,71 @@ internal sealed class WindowsLockScreenNativePlatform : ILockScreenNativePlatfor
     /// <inheritdoc/>
     public bool MatchesSpotlightCreative(string sha256)
     {
+        string assets = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Packages", "Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy", "LocalState", "Assets");
         using RegistryKey? creative = Registry.CurrentUser.OpenSubKey(SlideshowRegistryPath + @"\Creative");
-        if (creative is null) return false;
+        if (creative is not null &&
+            (MatchesSpotlightAsset(assets, creative.GetValue("LandscapeAssetPath") as string, sha256) ||
+             MatchesSpotlightAsset(assets, creative.GetValue("PortraitAssetPath") as string, sha256)))
+            return true;
 
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string assets = Path.Combine(local, "Packages", "Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy",
-            "LocalState", "Assets");
-        return MatchesSpotlightAsset(assets, creative.GetValue("LandscapeAssetPath") as string, sha256) ||
-               MatchesSpotlightAsset(assets, creative.GetValue("PortraitAssetPath") as string, sha256);
+        // Build 22631 leaves LandscapeAssetPath/PortraitAssetPath empty, so the stream is
+        // matched against the Spotlight asset folder itself instead. A file with the same
+        // bytes proves the stream is Windows' own Spotlight image, not app artwork.
+        return MatchesSpotlightAssetFolder(assets, sha256);
+    }
+
+    /// <summary>Finds the hash among the files in the Spotlight asset folder.</summary>
+    /// <param name="assets">Full path of the Content Delivery Manager asset folder.</param>
+    /// <param name="sha256">Upper- or lower-case hex SHA-256 of the captured stream.</param>
+    /// <returns>True when one file in the folder has exactly those bytes.</returns>
+    internal static bool MatchesSpotlightAssetFolder(string assets, string sha256)
+    {
+        if (string.IsNullOrWhiteSpace(sha256) || !Directory.Exists(assets)) return false;
+        try
+        {
+            if ((new DirectoryInfo(assets).Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            foreach (string file in Directory.EnumerateFiles(assets))
+            {
+                var info = new FileInfo(file);
+                if (info.Length is < 4096 or > 16 * 1024 * 1024) continue;
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!string.Equals(ReadAssetHash(info), sha256, StringComparison.OrdinalIgnoreCase)) continue;
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                       System.Security.SecurityException)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    // The repair window asks for the active hash every three seconds. Rehashing every
+    // Spotlight asset each time made the window slow, so hashes are reused while the
+    // file's size and last-write stamp stay the same.
+    private static readonly object AssetHashCacheLock = new();
+    private static readonly Dictionary<string, (long Length, long Stamp, string Hash)> AssetHashCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static string ReadAssetHash(FileInfo info)
+    {
+        long stamp = info.LastWriteTimeUtc.Ticks;
+        lock (AssetHashCacheLock)
+        {
+            if (AssetHashCache.TryGetValue(info.FullName, out var cached) &&
+                cached.Length == info.Length && cached.Stamp == stamp)
+                return cached.Hash;
+        }
+        using FileStream stream = File.OpenRead(info.FullName);
+        string hash = Convert.ToHexString(SHA256.HashData(stream));
+        lock (AssetHashCacheLock)
+        {
+            if (AssetHashCache.Count > 4096) AssetHashCache.Clear();
+            AssetHashCache[info.FullName] = (info.Length, stamp, hash);
+        }
+        return hash;
     }
 
     internal static bool MatchesSpotlightAsset(string assets, string? path, string sha256)

@@ -179,6 +179,16 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous restore.</returns>
     Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    /// <summary>
+    /// Restores only the previous dynamic mode when no image could be verified before apply.
+    /// Spotlight and Slideshow images belong to Windows, so the mode flags are the restorable state.
+    /// </summary>
+    /// <param name="snapshot">The blocked snapshot whose previous mode is dynamic.</param>
+    /// <param name="persist">Persists the restore request before any mode write.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>True when Windows confirmed the previous dynamic mode.</returns>
+    Task<bool> TryRestoreDynamicModeAsync(LockScreenRestoreSnapshot snapshot,
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken) => Task.FromResult(false);
     Task RestoreJournaledAsync(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
         CancellationToken cancellationToken) => RestoreAsync(snapshot, cancellationToken);
     /// <summary>Returns true while a locked session is waiting with an app-managed mosque image.</summary>
@@ -398,6 +408,16 @@ internal sealed class LockScreenImageTransaction
                 // previous source is absent. Retry the capture without changing Windows.
                 return LockScreenTransactionResult.PendingVerification;
             }
+            // Fail closed: Windows did not expose a previous image that can be proven to
+            // belong to the user, so nothing is installed. Applying anyway is what left the
+            // prayer image on the lock screen with no way back, because a later restore
+            // has no verified source to install.
+            if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion &&
+                snapshot.PreviousImageUnavailable)
+            {
+                _backend.Cleanup(snapshot);
+                return LockScreenTransactionResult.PreviousImageUnverified;
+            }
             try
             {
                 if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion)
@@ -615,11 +635,32 @@ internal sealed class LockScreenImageTransaction
         LastRestoreUsedPictureFallback = false;
 
         // A blocked journal means the last restore could not prove a user-owned image.
-        // It stays inert until the guided Picture repair resolves it. This guard must
-        // precede IsRestored: a coincidental native-state match is not permission to
-        // delete the unresolved provenance record.
+        // A Picture journal stays inert until the guided Picture repair resolves it. This
+        // guard must precede IsRestored: a coincidental native-state match is not permission
+        // to delete the unresolved provenance record.
         if (pending.RestoreBlockedReason is { Length: > 0 })
-            return LockScreenTransactionResult.PreviousImageUnverified;
+        {
+            if (pending.PreviousMode == LockScreenBackgroundMode.Picture)
+                return LockScreenTransactionResult.PreviousImageUnverified;
+
+            // Spotlight and Slideshow show Windows' own images. Handing the mode flags back
+            // undoes exactly what apply changed and installs no application image, so no
+            // user-owned source is needed. This is the only exit for a journal that was
+            // blocked before the apply guard existed, and it never runs on a managed device.
+            if (_policyProbe is not null)
+            {
+                (bool blockedManaged, bool blockedReadable) = _policyProbe();
+                if (!blockedReadable) return LockScreenTransactionResult.PendingVerification;
+                if (blockedManaged) return LockScreenTransactionResult.PreviousImageUnverified;
+            }
+            if (!await _backend.TryRestoreDynamicModeAsync(pending, _store.Save, cancellationToken)
+                    .ConfigureAwait(false))
+                return LockScreenTransactionResult.PendingVerification;
+            LockScreenRestoreSnapshot released = _store.Load() ?? pending;
+            RecordRestoreOutcome(released);
+            ClearPending(released);
+            return LockScreenTransactionResult.Restored;
+        }
 
         // A dynamic mode may already be restored after a crash. IsRestored only accepts
         // a hidden dynamic URI once restore has been requested, so this shortcut cannot

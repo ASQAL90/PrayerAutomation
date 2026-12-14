@@ -436,6 +436,21 @@ internal sealed class LockScreenImageScheduler : IDisposable
         if (!_isEnabled())
             throw new InvalidOperationException("Aktifkan dan setujui gambar lock screen sebelum menguji.");
 
+        // Pressing the one-minute test is an explicit request to change the image again.
+        // Without this, a restore-only session (shutdown, cancelled recovery, or an aborted
+        // update) answered every later test with NoActiveTransaction, which the settings
+        // window showed as "status layar kunci belum dapat diverifikasi".
+        if (_restoreOnly)
+        {
+            Task? draining = GetProcessingTask();
+            if (draining is not null) await draining.ConfigureAwait(false);
+            lock (_processingSync)
+            {
+                if (!_isProcessing && !_disposed) _restoreOnly = false;
+            }
+            ResetScheduleCache();
+        }
+
         TaskCompletionSource? processingCompleted = null;
         while (processingCompleted is null)
         {
