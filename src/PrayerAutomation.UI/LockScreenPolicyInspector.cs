@@ -35,7 +35,7 @@ internal static class LockScreenPolicyInspector
         return info;
     }
 
-    private static bool? _lastLoggedManaged;
+    private static LockScreenPolicyState? _lastLoggedState;
     private static string? _lastLoggedSource;
     private static readonly object LogSync = new();
 
@@ -45,15 +45,16 @@ internal static class LockScreenPolicyInspector
     {
         lock (LogSync)
         {
-            if (_lastLoggedManaged == info.ManagedByPolicy &&
+            if (_lastLoggedState == info.State &&
                 string.Equals(_lastLoggedSource, info.PolicySource, StringComparison.Ordinal))
             {
                 return;
             }
-            _lastLoggedManaged = info.ManagedByPolicy;
+            _lastLoggedState = info.State;
             _lastLoggedSource = info.PolicySource;
         }
         AppLogger.WriteInfo("lock-screen.policy",
+            $"state={LockScreenPolicyDescriptions.LogState(info.State)} " +
             $"managed={(info.ManagedByPolicy ? "yes" : "no")} source={info.PolicySource ?? "none"}");
     }
 

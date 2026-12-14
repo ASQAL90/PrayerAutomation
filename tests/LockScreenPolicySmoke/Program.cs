@@ -29,6 +29,19 @@ Assert(LockScreenPolicyValueRules.IsEnforced("LockScreenImageUrl", "file:///C:/w
     Assert(!safety.Message.Contains("organisasi", StringComparison.OrdinalIgnoreCase) &&
            safety.Message.Contains("belum dapat dipastikan", StringComparison.Ordinal),
         "An unreadable policy must use an unknown-status message instead of claiming organisation control.");
+    Assert(LockScreenPolicyDescriptions.DiagnosticState(managedByPolicy: false, statusReadable: false) ==
+               "tidak dapat dipastikan" &&
+           LockScreenPolicyDescriptions.DiagnosticSource(policySource: null, statusReadable: false) ==
+               "tidak dapat dibaca" &&
+           LockScreenPolicyDescriptions.DiagnosticState(managedByPolicy: false, statusReadable: true) ==
+               "tidak terdeteksi" &&
+           LockScreenPolicyDescriptions.DiagnosticSource(@"SOFTWARE\Policies\X", statusReadable: true) ==
+               @"SOFTWARE\Policies\X",
+        "An unreadable policy must not be exported as 'no policy detected'.");
+    Assert(LockScreenPolicyDescriptions.LogState(LockScreenPolicyState.Unreadable) == "unreadable" &&
+           LockScreenPolicyDescriptions.LogState(LockScreenPolicyState.Unmanaged) == "unmanaged" &&
+           LockScreenPolicyDescriptions.LogState(LockScreenPolicyState.Managed) == "managed",
+        "The policy log must record unreadable, managed, and unmanaged states distinctly.");
 
     LockScreenPolicyInfo unmanaged = LockScreenPolicyEvaluator.Evaluate(() => null);
     LockScreenPolicySafety unmanagedSafety = LockScreenPolicySafetyMapper.Map(

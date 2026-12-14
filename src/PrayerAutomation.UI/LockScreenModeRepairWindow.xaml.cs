@@ -111,9 +111,7 @@ internal partial class LockScreenModeRepairWindow : Window
             PromoteVerifiedCompletion(status);
             Render(status);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
-            InvalidDataException or COMException or TimeoutException or System.Security.SecurityException or
-            Win32Exception)
+        catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
         {
             AppLogger.Write("lock-screen.mode-repair-inspect", ex);
             _status = null;
@@ -898,8 +896,7 @@ internal partial class LockScreenModeRepairWindow : Window
             AppendLog((outcome.Ok ? "OK: " : "Belum berhasil: ") + outcome.Message);
             if (outcome.Ok) onSuccess?.Invoke(outcome);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
-            InvalidDataException or COMException or TimeoutException or Win32Exception)
+        catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
         {
             AppLogger.Write("lock-screen.mode-repair", ex);
             ResultMessage = "Perbaikan belum berhasil: " + ex.Message;
