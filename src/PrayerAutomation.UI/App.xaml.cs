@@ -147,7 +147,11 @@ public partial class App : Application
                     cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
                     persistSnapshot: lockScreenStore.Save, ownedHistory: ownedHistory),
                 lockScreenStore,
-                () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
+                policyProbe: () =>
+                {
+                    LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
+                    return (safety.ManagedByPolicy, safety.PolicyStatusReadable);
+                }),
             log: AppLogger.Write,
             durationMinutes: () => Settings.LockScreenDurationMinutes,
             executionRequest: new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),

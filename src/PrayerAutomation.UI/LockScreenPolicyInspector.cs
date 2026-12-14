@@ -4,9 +4,6 @@ using Microsoft.Win32;
 
 namespace PrayerAutomation.UI;
 
-/// <summary>The result of inspecting device lock-screen policies.</summary>
-internal sealed record LockScreenPolicyInfo(bool ManagedByPolicy, string? PolicySource);
-
 /// <summary>
 /// Read-only detection of organisation policies that own the lock screen.
 /// It never writes the registry, never elevates, and never tries to bypass a policy.
@@ -62,51 +59,44 @@ internal static class LockScreenPolicyInspector
 
     /// <summary>Reads the known policy locations without logging.</summary>
     /// <returns>The detected policy state.</returns>
-    private static LockScreenPolicyInfo InspectCore()
+    private static LockScreenPolicyInfo InspectCore() =>
+        LockScreenPolicyEvaluator.Evaluate(DiscoverPolicySource);
+
+    /// <summary>Reads the known policy locations and returns the first enforced source.</summary>
+    /// <returns>The policy source, or null when no enforced policy exists.</returns>
+    private static string? DiscoverPolicySource()
     {
-        try
+        // Group Policy: explicitly forbids changing the lock screen.
+        string? personalization = ReadPolicyValue(
+            PersonalizationPolicyPath,
+            valueName => valueName.Equals("NoChangingLockScreen", StringComparison.OrdinalIgnoreCase) ||
+                valueName.Contains("LockScreen", StringComparison.OrdinalIgnoreCase));
+        if (personalization is not null)
+            return personalization;
+
+        // Personalization CSP: an administrator pinned a lock-screen image.
+        string? csp = ReadPolicyValue(
+            PersonalizationCspPath,
+            valueName => valueName.StartsWith("LockScreenImage", StringComparison.OrdinalIgnoreCase));
+        if (csp is not null)
+            return csp;
+
+        // MDM/Intune device policy (the registry mirror of the dmmap WMI classes).
+        foreach (string subKey in new[] { "Personalization", "Experience" })
         {
-            // Group Policy: explicitly forbids changing the lock screen.
-            string? personalization = ReadPolicyValue(
-                PersonalizationPolicyPath,
-                valueName => valueName.Equals("NoChangingLockScreen", StringComparison.OrdinalIgnoreCase) ||
-                    valueName.Contains("LockScreen", StringComparison.OrdinalIgnoreCase));
-            if (personalization is not null)
-                return new LockScreenPolicyInfo(true, personalization);
-
-            // Personalization CSP: an administrator pinned a lock-screen image.
-            string? csp = ReadPolicyValue(
-                PersonalizationCspPath,
-                valueName => valueName.StartsWith("LockScreenImage", StringComparison.OrdinalIgnoreCase));
-            if (csp is not null)
-                return new LockScreenPolicyInfo(true, csp);
-
-            // MDM/Intune device policy (the registry mirror of the dmmap WMI classes).
-            foreach (string subKey in new[] { "Personalization", "Experience" })
-            {
-                string? mdm = ReadPolicyValue(
-                    PolicyManagerDeviceRoot + @"\" + subKey,
-                    valueName => PolicyValueHints.Any(hint =>
-                        valueName.Contains(hint, StringComparison.OrdinalIgnoreCase)));
-                if (mdm is not null)
-                    return new LockScreenPolicyInfo(true, mdm);
-            }
-
-            // Machine-wide lock-screen policy values; ordinary 0/1 feature flags are ignored.
-            string? spotlight = ReadAnyValue(SpotlightOverridePath);
-            if (spotlight is not null)
-                return new LockScreenPolicyInfo(true, spotlight);
-            string? slideshow = ReadAnyValue(LockScreenOverridePath);
-            if (slideshow is not null)
-                return new LockScreenPolicyInfo(true, slideshow);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
-        {
-            // Unreadable policy data must not crash the settings page; the probe stays conservative.
-            return new LockScreenPolicyInfo(false, null);
+            string? mdm = ReadPolicyValue(
+                PolicyManagerDeviceRoot + @"\" + subKey,
+                valueName => PolicyValueHints.Any(hint =>
+                    valueName.Contains(hint, StringComparison.OrdinalIgnoreCase)));
+            if (mdm is not null)
+                return mdm;
         }
 
-        return new LockScreenPolicyInfo(false, null);
+        // Machine-wide lock-screen policy values; ordinary 0/1 feature flags are ignored.
+        string? spotlight = ReadAnyValue(SpotlightOverridePath);
+        if (spotlight is not null)
+            return spotlight;
+        return ReadAnyValue(LockScreenOverridePath);
     }
 
     /// <summary>Returns a value name when a readable value is an enforced policy.</summary>

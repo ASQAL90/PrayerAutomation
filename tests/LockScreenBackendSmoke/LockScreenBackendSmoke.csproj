@@ -37,6 +37,7 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenSafetyProbe.cs" Link="LockScreenSafetyProbe.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPolicyDecision.cs" Link="LockScreenPolicyDecision.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenPolicyInspector.cs" Link="LockScreenPolicyInspector.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenPolicyValueRules.cs" Link="LockScreenPolicyValueRules.cs" />
   </ItemGroup>

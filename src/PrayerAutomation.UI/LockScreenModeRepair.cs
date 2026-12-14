@@ -36,7 +36,8 @@ internal sealed record LockScreenRepairStatus(
     string Summary,
     LockScreenRepairSource PreviousSource = LockScreenRepairSource.Unknown,
     bool RestoreBlocked = false,
-    bool SpotlightImageVerified = false);
+    bool SpotlightImageVerified = false,
+    bool PolicyStatusReadable = true);
 
 /// <summary>
 /// Guided repair for the three Windows lock-screen modes. Every step is mapped to the
@@ -54,6 +55,9 @@ internal sealed class LockScreenModeRepair
     private readonly Action<string, string>? _trace;
     private readonly Func<LockScreenSafetyInfo> _safetyProbe;
     private readonly Func<(int Assets, int Staged)>? _spotlightAssetCounter;
+    private readonly Func<string> _currentUserCacheRoot;
+    private readonly Func<string> _machineCacheRoot;
+    private readonly Func<LockAppProcessStatus> _lockAppInspector;
 
     // Auto-refresh runs every few seconds; hashing a multi-megabyte photo each time is
     // wasted I/O, so the last (path, size, mtime) result is reused.
@@ -69,15 +73,22 @@ internal sealed class LockScreenModeRepair
     /// <param name="trace">Optional diagnostic trace sink.</param>
     /// <param name="safetyProbe">Optional managed-policy safety probe.</param>
     /// <param name="spotlightAssetCounter">Optional Spotlight asset-count provider for isolated verification.</param>
+    /// <param name="currentUserCacheRoot">Optional current-user cache-root provider for isolated verification.</param>
+    /// <param name="machineCacheRoot">Optional machine cache-root provider for isolated verification.</param>
+    /// <param name="lockAppInspector">Optional LockApp inspector for isolated verification.</param>
     internal LockScreenModeRepair(string? directory = null, ILockScreenNativePlatform? native = null,
         Action<string, string>? trace = null, Func<LockScreenSafetyInfo>? safetyProbe = null,
-        Func<(int Assets, int Staged)>? spotlightAssetCounter = null)
+        Func<(int Assets, int Staged)>? spotlightAssetCounter = null, Func<string>? currentUserCacheRoot = null,
+        Func<string>? machineCacheRoot = null, Func<LockAppProcessStatus>? lockAppInspector = null)
     {
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _native = native ?? new WindowsLockScreenNativePlatform();
         _trace = trace;
         _safetyProbe = safetyProbe ?? LockScreenSafetyProbe.Inspect;
         _spotlightAssetCounter = spotlightAssetCounter;
+        _currentUserCacheRoot = currentUserCacheRoot ?? LockScreenCacheAccess.CurrentUserCacheRoot;
+        _machineCacheRoot = machineCacheRoot ?? LockScreenCacheAccess.MachineCacheRoot;
+        _lockAppInspector = lockAppInspector ?? LockAppProcessGuard.Inspect;
     }
 
     /// <summary>Reads mode, policy, current image, cache-slot counts, and consumer state without changing anything.</summary>
@@ -87,7 +98,8 @@ internal sealed class LockScreenModeRepair
         bool flagsReadable = true;
         LockScreenBackgroundMode mode = LockScreenBackgroundMode.Unknown;
         try { mode = LockScreenModeLogic.Resolve(_native.ReadModeFlags().SlideshowEnabled, _native.ReadModeFlags().SpotlightEnabled); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or
+            COMException or System.Security.SecurityException)
         {
             flagsReadable = false;
         }
@@ -96,7 +108,15 @@ internal sealed class LockScreenModeRepair
         try { safety = _safetyProbe(); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            safety = new LockScreenSafetyInfo(false, mode, false, false, false, "Status Windows tidak dapat dibaca.");
+            safety = new LockScreenSafetyInfo(
+                false,
+                mode,
+                false,
+                false,
+                false,
+                "Status kebijakan Windows tidak dapat dibaca.",
+                PolicySource: "status kebijakan tidak dapat dibaca",
+                PolicyStatusReadable: false);
         }
 
         string? currentPath = null, currentHash = null, currentError = null;
@@ -105,7 +125,8 @@ internal sealed class LockScreenModeRepair
             currentPath = _native.GetCurrentLocalImagePath();
             currentHash = ReadCurrentImageHash(currentPath);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or COMException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+            COMException or System.Security.SecurityException)
         {
             currentError = ex is FileNotFoundException
                 ? "Berkas gambar yang dilaporkan Windows tidak ditemukan."
@@ -128,16 +149,20 @@ internal sealed class LockScreenModeRepair
         string settings = Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
         bool settingsPresent = File.Exists(Path.Combine(settings, "settings.dat"));
         (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
-        int userSlots = CountSlotDirectories(LockScreenCacheAccess.CurrentUserCacheRoot());
-        int machineSlots = CountSlotDirectories(LockScreenCacheAccess.MachineCacheRoot());
+        int userSlots = CountSlotDirectories(_currentUserCacheRoot());
+        int machineSlots = CountSlotDirectories(_machineCacheRoot());
 
-        LockAppProcessStatus lockApp = LockAppProcessGuard.Inspect();
+        LockAppProcessStatus lockApp = _lockAppInspector();
         string modeText = LockScreenModeNames.Describe(mode);
         string summary =
             "Mode Windows: " + modeText + (flagsReadable ? "." : " (flag mode tidak terbaca).") + "\n" +
-            "Kebijakan organisasi: " + (safety.ManagedByPolicy
-                ? "ya, " + (string.IsNullOrWhiteSpace(safety.PolicySource) ? "sumber tidak bernama" : safety.PolicySource)
-                : "tidak terdeteksi") + "\n" +
+            "Kebijakan organisasi: " + (!safety.PolicyStatusReadable
+                ? "tidak dapat dipastikan"
+                : safety.ManagedByPolicy
+                    ? "ya, " + (string.IsNullOrWhiteSpace(safety.PolicySource)
+                        ? "sumber tidak bernama"
+                        : safety.PolicySource)
+                    : "tidak terdeteksi") + "\n" +
             "Gambar yang dipakai Windows: " + (currentPath is null ? "tidak terbaca" : currentPath) +
             " (" + (restoreBlocked ? DescribeSource(source) + ", pemulihan terblokir" : DescribeSource(source)) + ")" +
             (currentHash is null ? "" : "\nSHA-256: " + currentHash) +
@@ -149,7 +174,7 @@ internal sealed class LockScreenModeRepair
 
         return new LockScreenRepairStatus(mode, flagsReadable, safety.ManagedByPolicy, safety.PolicySource,
             currentPath, currentHash, currentError, userSlots, machineSlots, settingsPresent, assets, staged,
-            lockApp, summary, source, restoreBlocked, spotlightImageVerified);
+            lockApp, summary, source, restoreBlocked, spotlightImageVerified, safety.PolicyStatusReadable);
     }
 
     /// <summary>
@@ -183,7 +208,8 @@ internal sealed class LockScreenModeRepair
     private LockScreenRepairImageProvenance? LoadRepairProvenance()
     {
         try { return new LockScreenRepairProvenanceStore(_directory).Load(); }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or
+            System.Security.SecurityException)
         {
             return null;
         }
@@ -230,13 +256,15 @@ internal sealed class LockScreenModeRepair
             LockScreenBackgroundMode.Spotlight))
             return new(false, "Mode tujuan tidak dikenal.", LockScreenRepairFailureReason.VerificationFailed);
 
-        LockScreenSafetyInfo safety = _safetyProbe();
+        if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
+            return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
         if (safety.ManagedByPolicy)
             return new(false, "Mode layar kunci dikelola organisasi, jadi aplikasi tidak menggantinya. " +
                 "Gunakan Pengaturan layar kunci Windows bila tetap perlu diubah.",
                 LockScreenRepairFailureReason.ManagedPolicy);
 
-        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false, targetMode: target))
+        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false, safety,
+                targetMode: target))
             return new(false, recoveryMessage, LockScreenRepairFailureReason.RecoveryBlocked);
 
         (int slideshow, int spotlight) = _native.ReadModeFlags();
@@ -287,11 +315,12 @@ internal sealed class LockScreenModeRepair
     internal async Task<LockScreenRepairOutcome> ReapplyPictureAsync(string sourcePath,
         CancellationToken cancellationToken)
     {
-        LockScreenSafetyInfo safety = _safetyProbe();
+        if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
+            return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
         if (safety.ManagedByPolicy)
             return new(false, "Gambar layar kunci dikelola organisasi. Perbaikan ini tidak mengubah kebijakan.",
                 LockScreenRepairFailureReason.ManagedPolicy);
-        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: true))
+        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: true, safety))
             return new(false, recoveryMessage, LockScreenRepairFailureReason.RecoveryBlocked);
         (int slideshow, int spotlight) = _native.ReadModeFlags();
         if (LockScreenModeLogic.Resolve(slideshow, spotlight) != LockScreenBackgroundMode.Picture)
@@ -361,10 +390,12 @@ internal sealed class LockScreenModeRepair
     /// </summary>
     internal LockScreenRepairOutcome ResetSpotlightSettings()
     {
-        if (_safetyProbe().ManagedByPolicy)
+        if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
+            return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
+        if (safety.ManagedByPolicy)
             return new(false, "Pengaturan layar kunci dikelola organisasi; reset lokal tidak dijalankan.",
                 LockScreenRepairFailureReason.ManagedPolicy);
-        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false))
+        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false, safety))
             return new(false, recoveryMessage, LockScreenRepairFailureReason.RecoveryBlocked);
         (int slideshow, int spotlight) = _native.ReadModeFlags();
         if (LockScreenModeLogic.Resolve(slideshow, spotlight) != LockScreenBackgroundMode.Picture)
@@ -423,9 +454,12 @@ internal sealed class LockScreenModeRepair
                 LockScreenRepairFailureReason.RecoveryBlocked);
 
         LockScreenRepairSource source = ClassifySource(currentPath, currentHash, snapshot: null);
-        bool managedByPolicy = _safetyProbe().ManagedByPolicy;
+        if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
+            return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
+        bool managedByPolicy = safety.ManagedByPolicy;
         if (!LockScreenRepairCompletionPolicy.IsSpotlightComplete(mode, source, assets, staged,
-                LockScreenRepairRecoveryState.None, managedByPolicy, spotlightImageVerified))
+                LockScreenRepairRecoveryState.None, managedByPolicy, spotlightImageVerified,
+                safety.PolicyStatusReadable))
             return new(false, "Spotlight aktif, tetapi aset atau sumber gambarnya belum memenuhi syarat verifikasi.",
                 LockScreenRepairFailureReason.VerificationFailed);
         _trace?.Invoke("mode-repair-spotlight-verify", "result=ok visual=unverified");
@@ -439,10 +473,12 @@ internal sealed class LockScreenModeRepair
     /// </summary>
     internal LockScreenRepairOutcome ReloadLockApp()
     {
-        if (_safetyProbe().ManagedByPolicy)
+        if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
+            return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
+        if (safety.ManagedByPolicy)
             return new(false, "Perangkat dikelola organisasi, jadi LockApp tidak boleh dimuat ulang.",
                 LockScreenRepairFailureReason.ManagedPolicy);
-        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false))
+        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false, safety))
             return new(false, recoveryMessage, LockScreenRepairFailureReason.RecoveryBlocked);
         (int slideshow, int spotlight) = _native.ReadModeFlags();
         if (LockScreenModeLogic.Resolve(slideshow, spotlight) != LockScreenBackgroundMode.Slideshow)
@@ -520,19 +556,57 @@ internal sealed class LockScreenModeRepair
     }
 
     /// <summary>
+    /// Reads the policy gate used by every service-level repair action. An unreadable
+    /// policy status is unknown, not unmanaged, so it blocks mutation without claiming
+    /// that an organisation policy exists.
+    /// </summary>
+    private bool TryReadRepairSafety(out LockScreenSafetyInfo safety, out string error)
+    {
+        try
+        {
+            safety = _safetyProbe();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or
+            UnauthorizedAccessException or System.Security.SecurityException or COMException or
+            ArgumentException or NotSupportedException)
+        {
+            safety = new LockScreenSafetyInfo(
+                false,
+                LockScreenBackgroundMode.Unknown,
+                false,
+                false,
+                false,
+                "Status kebijakan Windows tidak dapat dibaca.",
+                PolicySource: "status kebijakan tidak dapat dibaca",
+                PolicyStatusReadable: false);
+            error = "Status kebijakan Windows belum dapat dipastikan, jadi aplikasi tidak mengubah gambar atau mode.";
+            return false;
+        }
+
+        if (!safety.PolicyStatusReadable)
+        {
+            error = "Status kebijakan Windows belum dapat dipastikan, jadi aplikasi tidak mengubah gambar atau mode.";
+            return false;
+        }
+
+        error = "";
+        return true;
+    }
+
+    /// <summary>
     /// Allows one mutating repair action only when the journal and managed-policy state
     /// permit it. A blocked journal can be resolved only by the explicit Picture action.
     /// An unreadable journal is treated as active and therefore fail-closed.
     /// </summary>
     private bool CanRunRepairAction(out string reason, bool isPictureRecoveryPath,
-        LockScreenBackgroundMode? targetMode = null)
+        LockScreenSafetyInfo safety, LockScreenBackgroundMode? targetMode = null)
     {
         try
         {
             LockScreenRestoreSnapshot? snapshot = new FileLockScreenRestoreStore(_directory).Load();
             LockScreenRepairRecoveryState state = LockScreenRepairRecoveryPolicy.Resolve(
                 snapshot is not null, snapshot?.RestoreBlockedReason is { Length: > 0 });
-            bool managed = _safetyProbe().ManagedByPolicy;
+            bool managed = safety.ManagedByPolicy;
             bool allowed = targetMode is { } mode
                 ? LockScreenRepairRecoveryPolicy.AllowsModeSwitch(state, mode, managed)
                 : LockScreenRepairRecoveryPolicy.AllowsRepairAction(state, isPictureRecoveryPath, managed);

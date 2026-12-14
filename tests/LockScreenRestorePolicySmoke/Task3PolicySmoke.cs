@@ -14,6 +14,7 @@ internal static class Task3PolicySmoke
     {
         VerifySourceProvenance();
         VerifyCompletionEvidence();
+        VerifyInspectionFailureInvalidatesCompletion();
         VerifyRepairUserSourceEligibility();
         VerifyRecoveryActionScope();
         await VerifyRepairActionsLeaveCallerThreadAsync();
@@ -160,6 +161,10 @@ internal static class Task3PolicySmoke
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
                     LockScreenRepairRecoveryState.None, managedByPolicy: true),
             "A managed device must not produce a Picture repair completion banner.");
+        Require(!LockScreenRepairCompletionPolicy.IsPictureComplete(
+                    LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
+                    LockScreenRepairRecoveryState.None, policyStatusReadable: false),
+            "An unreadable policy status must not produce a Picture repair completion banner.");
 
         Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
                     LockScreenBackgroundMode.Slideshow, noProcess, processReloadVerified: false,
@@ -185,6 +190,10 @@ internal static class Task3PolicySmoke
                     LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: true,
                     LockScreenRepairRecoveryState.None, managedByPolicy: true),
             "A managed device must not produce a Slideshow repair completion banner.");
+        Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
+                    LockScreenBackgroundMode.Slideshow, oneProcess, processReloadVerified: true,
+                    LockScreenRepairRecoveryState.None, policyStatusReadable: false),
+            "An unreadable policy status must not produce a Slideshow repair completion banner.");
 
         foreach (LockScreenRepairSource source in new[]
         {
@@ -217,6 +226,28 @@ internal static class Task3PolicySmoke
                     LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.User, 1, 0,
                     LockScreenRepairRecoveryState.None, managedByPolicy: true),
             "A managed device must not produce a Spotlight repair completion banner.");
+        Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
+                    LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.User, 1, 0,
+                    LockScreenRepairRecoveryState.None, spotlightImageVerified: true,
+                    policyStatusReadable: false),
+            "An unreadable policy status must not produce a Spotlight repair completion banner.");
+    }
+
+    private static void VerifyInspectionFailureInvalidatesCompletion()
+    {
+        var completion = new LockScreenRepairCompletionState();
+        completion.MarkDone(LockScreenBackgroundMode.Picture);
+        completion.MarkDone(LockScreenBackgroundMode.Slideshow);
+        Require(completion.IsDone(LockScreenBackgroundMode.Picture) &&
+                completion.IsDone(LockScreenBackgroundMode.Slideshow),
+            "The completion-state fixture must start with two verified categories.");
+
+        completion.InvalidateAfterInspectionFailure();
+
+        Require(!completion.IsDone(LockScreenBackgroundMode.Picture) &&
+                !completion.IsDone(LockScreenBackgroundMode.Slideshow) &&
+                completion.CompletedCategories.Count == 0,
+            "A failed status inspection must invalidate every stale completion category.");
     }
 
     private static void VerifyRecoveryActionScope()

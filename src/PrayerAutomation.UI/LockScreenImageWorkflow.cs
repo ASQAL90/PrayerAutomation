@@ -253,20 +253,20 @@ internal sealed class LockScreenImageTransaction
 
     private readonly ILockScreenImageBackend _backend;
     private readonly ILockScreenRestoreStore _store;
-    private readonly Func<bool>? _isManagedByPolicy;
+    private readonly Func<(bool ManagedByPolicy, bool StatusReadable)>? _policyProbe;
 
     /// <summary>Initializes the transaction coordinator.</summary>
     /// <param name="backend">The lock-screen image backend.</param>
     /// <param name="store">The restore journal store.</param>
-    /// <param name="isManagedByPolicy">Optional policy probe consulted before a new snapshot.</param>
+    /// <param name="policyProbe">Optional policy probe consulted before a new snapshot.</param>
     internal LockScreenImageTransaction(
         ILockScreenImageBackend backend,
         ILockScreenRestoreStore store,
-        Func<bool>? isManagedByPolicy = null)
+        Func<(bool ManagedByPolicy, bool StatusReadable)>? policyProbe = null)
     {
         _backend = backend;
         _store = store;
-        _isManagedByPolicy = isManagedByPolicy;
+        _policyProbe = policyProbe;
     }
 
     /// <summary>The restore deadline of the pending transaction, if any.</summary>
@@ -373,9 +373,14 @@ internal sealed class LockScreenImageTransaction
             }
 
             // A policy check happens before any snapshot or registry write so a managed
-            // device is refused cleanly instead of failing at every prayer time.
-            if (_isManagedByPolicy?.Invoke() == true)
-                return LockScreenTransactionResult.ManagedByPolicy;
+            // device is refused cleanly and an unreadable policy is retried without a
+            // false claim that an organisation controls the device.
+            if (_policyProbe is not null)
+            {
+                (bool managed, bool readable) = _policyProbe();
+                if (!readable) return LockScreenTransactionResult.PendingVerification;
+                if (managed) return LockScreenTransactionResult.ManagedByPolicy;
+            }
 
             LockScreenRestoreSnapshot snapshot;
             try
