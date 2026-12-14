@@ -395,7 +395,7 @@ internal sealed class LockScreenModeRepair
         if (safety.ManagedByPolicy)
             return new(false, "Pengaturan layar kunci dikelola organisasi; reset lokal tidak dijalankan.",
                 LockScreenRepairFailureReason.ManagedPolicy);
-        if (!CanRunRepairAction(out string recoveryMessage, isPictureRecoveryPath: false, safety))
+        if (!CanRunStageOnePrep(out string recoveryMessage, safety))
             return new(false, recoveryMessage, LockScreenRepairFailureReason.RecoveryBlocked);
         (int slideshow, int spotlight) = _native.ReadModeFlags();
         if (LockScreenModeLogic.Resolve(slideshow, spotlight) != LockScreenBackgroundMode.Picture)
@@ -591,6 +591,38 @@ internal sealed class LockScreenModeRepair
 
         error = "";
         return true;
+    }
+
+    /// <summary>
+    /// Allows the stage-one Spotlight reset when no image transaction is running and the
+    /// lock screen is not managed by policy. A blocked journal is not the journal itself
+    /// being touched here, so it may still be backed up and reset; the finish line stays
+    /// with <see cref="LockScreenRepairRecoveryState.None"/>.
+    /// </summary>
+    private bool CanRunStageOnePrep(out string reason, LockScreenSafetyInfo safety)
+    {
+        try
+        {
+            LockScreenRestoreSnapshot? snapshot = new FileLockScreenRestoreStore(_directory).Load();
+            LockScreenRepairRecoveryState state = LockScreenRepairRecoveryPolicy.Resolve(
+                snapshot is not null, snapshot?.RestoreBlockedReason is { Length: > 0 });
+            if (LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(state, safety.ManagedByPolicy))
+            {
+                reason = "";
+                return true;
+            }
+
+            reason = safety.ManagedByPolicy
+                ? "Layar kunci dikelola organisasi, jadi aplikasi tidak mengubah state Spotlight."
+                : "Ada transaksi gambar yang belum selesai. Selesaikan atau batalkan dulu, " +
+                  "baru state Spotlight bisa dicadangkan.";
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            reason = "Catatan pemulihan gambar tidak dapat dibaca. Perbaiki atau batalkan catatan itu terlebih dahulu.";
+            return false;
+        }
     }
 
     /// <summary>

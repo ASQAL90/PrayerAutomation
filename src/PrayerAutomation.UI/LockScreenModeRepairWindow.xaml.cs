@@ -64,8 +64,14 @@ internal partial class LockScreenModeRepairWindow : Window
     private bool _pictureReapplied;
     private bool _settingsFallbackAvailable;
     private bool _logDirty;
+    private bool _inspecting;
+    private Task? _refreshInFlight;
     private string? _previewKey;
     private LockScreenRepairStatus? _renderedStatus;
+    private string? _renderedStepsKey;
+    private readonly List<TextBlock> _statusLabels = [];
+    private readonly List<TextBlock> _statusValues = [];
+    private readonly List<TextBlock> _logRows = [];
     private Action? _themeChanged;
 
     /// <summary>Initializes the repair window.</summary>
@@ -99,6 +105,14 @@ internal partial class LockScreenModeRepairWindow : Window
             _themeChanged = () =>
             {
                 _renderedStatus = null;
+                _renderedStepsKey = null;
+                // Code-built rows keep the brush instance they were created with, so
+                // drop them and rebuild against the new palette.
+                StatusList.Children.Clear();
+                _statusLabels.Clear();
+                _statusValues.Clear();
+                LogList.Children.Clear();
+                _logRows.Clear();
                 if (_status is { } status)
                 {
                     Render(status);
@@ -113,10 +127,23 @@ internal partial class LockScreenModeRepairWindow : Window
     /// <summary>Last message produced by an action or status check.</summary>
     internal string? ResultMessage { get; private set; }
 
-    private async Task RefreshAsync()
+    /// <summary>
+    /// Shares one inspection between the timer, window activation, and the refresh
+    /// button. A click that arrives during an inspection waits for it instead of being
+    /// dropped, which is what made the step buttons look dead.
+    /// </summary>
+    private Task RefreshAsync()
     {
-        if (_busy) return;
-        _busy = true;
+        if (_refreshInFlight is { IsCompleted: false }) return _refreshInFlight;
+        _refreshInFlight = RefreshCoreAsync();
+        return _refreshInFlight;
+    }
+
+    private async Task RefreshCoreAsync()
+    {
+        // An action owns the Windows state until it finishes; do not inspect halfway through.
+        if (_busy || _inspecting) return;
+        _inspecting = true;
         InspectButton.IsEnabled = false;
         LockScreenRepairStatus? fresh = null;
         try
@@ -152,11 +179,11 @@ internal partial class LockScreenModeRepairWindow : Window
         }
         finally
         {
-            _busy = false;
+            _inspecting = false;
             InspectButton.IsEnabled = true;
         }
 
-        // Rendering while _busy was still true disabled every step button and nothing
+        // Rendering while the guard was still set disabled every step button and nothing
         // re-enabled them, so the window looked dead. Render once the guard is released.
         if (fresh is not null)
         {
@@ -320,8 +347,20 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         bool isSelected = _selected == category;
         button.BorderThickness = new Thickness(isSelected ? 2 : 1);
-        button.BorderBrush = (Brush)FindResource(isSelected ? "AccentBrush" : "AppBorderBrush");
-        button.Background = (Brush)FindResource(isSelected ? "CalloutBackgroundBrush" : "SurfaceBrush");
+        if (isSelected)
+        {
+            // Track the palette so a theme change while the window is open keeps the
+            // selected card readable.
+            button.SetResourceReference(Control.BorderBrushProperty, "AccentBrush");
+            button.SetResourceReference(Control.BackgroundProperty, "CalloutBackgroundBrush");
+        }
+        else
+        {
+            // Falling back to the application style keeps the hover and pressed
+            // feedback that a hard-coded brush would hide.
+            button.ClearValue(Control.BorderBrushProperty);
+            button.ClearValue(Control.BackgroundProperty);
+        }
         button.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
 
         bool live = status.Mode == ModeForCategory(category);
@@ -369,53 +408,69 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderStatusList(LockScreenRepairStatus status)
     {
-        StatusList.Children.Clear();
-        AddStatusRow("Mode Windows", LockScreenModeNames.Describe(status.Mode));
-        AddStatusRow("Sumber gambar tersimpan", !status.PolicyStatusReadable
-            ? "status kebijakan belum terbaca"
-            : status.ManagedByPolicy
-                ? "dikelola kebijakan"
-                : _recoveryState == LockScreenRepairRecoveryState.Active
-                    ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · transaksi aktif"
-                    : _recoveryState == LockScreenRepairRecoveryState.Blocked
-                        ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · pemulihan terblokir"
-                        : LockScreenModeRepair.DescribeSource(status.PreviousSource));
-        AddStatusRow("Kebijakan", !status.PolicyStatusReadable
-            ? "tidak dapat dipastikan"
-            : status.ManagedByPolicy
-                ? "ya · " + (string.IsNullOrWhiteSpace(status.PolicySource)
-                    ? "sumber tidak bernama"
-                    : status.PolicySource)
-                : "tidak terdeteksi");
-        AddStatusRow("Slot cache", "pengguna " + status.UserCacheSlots + " · mesin " + status.MachineCacheSlots);
-        AddStatusRow("Spotlight", (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
-            " · Assets " + status.SpotlightAssetCount + " · Staged " + status.SpotlightStagedCount);
-        AddStatusRow("LockApp", status.LockApp.Detail);
-    }
+        string[] values =
+        [
+            LockScreenModeNames.Describe(status.Mode),
+            !status.PolicyStatusReadable
+                ? "status kebijakan belum terbaca"
+                : status.ManagedByPolicy
+                    ? "dikelola kebijakan"
+                    : _recoveryState == LockScreenRepairRecoveryState.Active
+                        ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · transaksi aktif"
+                        : _recoveryState == LockScreenRepairRecoveryState.Blocked
+                            ? LockScreenModeRepair.DescribeSource(status.PreviousSource) + " · pemulihan terblokir"
+                            : LockScreenModeRepair.DescribeSource(status.PreviousSource),
+            !status.PolicyStatusReadable
+                ? "tidak dapat dipastikan"
+                : status.ManagedByPolicy
+                    ? "ya · " + (string.IsNullOrWhiteSpace(status.PolicySource)
+                        ? "sumber tidak bernama"
+                        : status.PolicySource)
+                    : "tidak terdeteksi",
+            "pengguna " + status.UserCacheSlots + " · mesin " + status.MachineCacheSlots,
+            (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
+                " · Assets " + status.SpotlightAssetCount + " · Staged " + status.SpotlightStagedCount,
+            status.LockApp.Detail
+        ];
 
-    private void AddStatusRow(string label, string value)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var key = new TextBlock
+        if (_statusValues.Count == 0)
         {
-            Text = label,
-            FontSize = 10.5,
-            Foreground = (Brush)FindResource("MutedTextBrush"),
-            TextWrapping = TextWrapping.Wrap
-        };
-        var text = new TextBlock
-        {
-            Text = value,
-            FontSize = 10.5,
-            TextWrapping = TextWrapping.Wrap,
-            LineHeight = 14
-        };
-        Grid.SetColumn(text, 1);
-        grid.Children.Add(key);
-        grid.Children.Add(text);
-        StatusList.Children.Add(grid);
+            string[] labels =
+            [
+                "Mode Windows", "Sumber gambar tersimpan", "Kebijakan",
+                "Slot cache", "Spotlight", "LockApp"
+            ];
+            for (int index = 0; index < values.Length; index++)
+            {
+                var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var key = new TextBlock
+                {
+                    Text = labels[index],
+                    FontSize = 10.5,
+                    Foreground = (Brush)FindResource("MutedTextBrush"),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                var text = new TextBlock
+                {
+                    FontSize = 10.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 14
+                };
+                Grid.SetColumn(text, 1);
+                grid.Children.Add(key);
+                grid.Children.Add(text);
+                StatusList.Children.Add(grid);
+                _statusLabels.Add(key);
+                _statusValues.Add(text);
+            }
+        }
+
+        // Update text in place. Clearing and rebuilding the rows on every status change
+        // is what made the right-hand panel flash while the automatic refresh ran.
+        for (int index = 0; index < values.Length; index++)
+            _statusValues[index].Text = values[index];
     }
 
     private void RenderGuide(LockScreenRepairStatus status)
@@ -442,9 +497,19 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderSteps(LockScreenRepairStatus status, bool categoryDone)
     {
-        StepList.Children.Clear();
         IReadOnlyList<RepairStep> steps = StepsFor(status, categoryDone);
         int nextIndex = categoryDone ? -1 : IndexOfNextStep(steps);
+        string key = _selected + "|" + categoryDone + "|" + _recoveryState + "|" +
+            status.ManagedByPolicy + "|" + status.PolicyStatusReadable + "|" +
+            string.Join("\u001e", steps.Select(step =>
+                step.Title + "\u001f" + step.Description + "\u001f" + step.Reason + "\u001f" +
+                step.ActionLabel + "\u001f" + step.Action + "\u001f" + step.Done + "\u001f" +
+                step.DoneText + "\u001f" + step.CanAct));
+        // The three-second refresh must not rebuild the step list when its content and
+        // button state are unchanged; that rebuild is what made the form flicker.
+        if (string.Equals(key, _renderedStepsKey, StringComparison.Ordinal)) return;
+        _renderedStepsKey = key;
+        StepList.Children.Clear();
         for (int index = 0; index < steps.Count; index++)
             StepList.Children.Add(BuildStep(index, steps[index], index == nextIndex, categoryDone,
                 status.ManagedByPolicy, status.PolicyStatusReadable));
@@ -608,13 +673,7 @@ internal partial class LockScreenModeRepairWindow : Window
         }
         else if (step.Action is { } action)
         {
-            bool isPictureRecoveryPath = _selected == RepairCategory.Picture &&
-                action is RepairActionKind.SwitchPicture or RepairActionKind.PickPicture;
-            bool mutatesWindows = action != RepairActionKind.SpotlightVerify;
-            bool actionsAllowed = mutatesWindows
-                ? LockScreenRepairRecoveryPolicy.AllowsRepairAction(
-                    _recoveryState, isPictureRecoveryPath, managedByPolicy || !policyStatusReadable)
-                : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);
+            bool actionsAllowed = ActionAllowed(action);
             string? reason = actionsAllowed
                 ? step.Reason
                 : !policyStatusReadable
@@ -704,18 +763,29 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderLog()
     {
-        LogList.Children.Clear();
-        foreach (string line in _log.Take(8))
+        if (_logRows.Count == 0)
         {
-            LogList.Children.Add(new TextBlock
+            for (int index = 0; index < 8; index++)
             {
-                Text = line,
-                FontSize = 10.5,
-                TextWrapping = TextWrapping.Wrap,
-                LineHeight = 14,
-                Margin = new Thickness(0, 0, 0, 3),
-                Foreground = (Brush)FindResource("MutedTextBrush")
-            });
+                var row = new TextBlock
+                {
+                    FontSize = 10.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 14,
+                    Margin = new Thickness(0, 0, 0, 3),
+                    Foreground = (Brush)FindResource("MutedTextBrush"),
+                    Visibility = Visibility.Collapsed
+                };
+                LogList.Children.Add(row);
+                _logRows.Add(row);
+            }
+        }
+
+        for (int index = 0; index < _logRows.Count; index++)
+        {
+            bool present = index < _log.Count;
+            _logRows[index].Text = present ? _log[index] : string.Empty;
+            _logRows[index].Visibility = present ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -780,7 +850,22 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private async void StepAction_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || sender is not Button { Tag: RepairActionKind action }) return;
+        if (sender is not Button { Tag: RepairActionKind action }) return;
+        // A background inspection may still be reading Windows. Wait for it instead of
+        // dropping the click, so the step button always reacts to the first press.
+        if (_refreshInFlight is { IsCompleted: false } inFlight)
+        {
+            try { await inFlight; }
+            catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
+            {
+                AppLogger.Write("lock-screen.mode-repair-click-wait", ex);
+            }
+        }
+        if (_busy)
+        {
+            AppendLog("Tunggu langkah yang sedang berjalan selesai, lalu tekan tombolnya lagi.");
+            return;
+        }
         // Installing the user's own Picture image is the only mutating action that may
         // resolve a blocked journal. Read-only verification remains available.
         if (BlockedByRecoveryPolicy(action)) return;
@@ -922,6 +1007,17 @@ internal partial class LockScreenModeRepairWindow : Window
         Action<LockScreenRepairOutcome>? onSuccess = null)
     {
         if (_busy) return;
+        // A confirmation dialog keeps the dispatcher running, so the timer may have
+        // started an inspection while the user read it. Never mutate Windows during one.
+        if (_refreshInFlight is { IsCompleted: false } pending)
+        {
+            try { await pending; }
+            catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
+            {
+                AppLogger.Write("lock-screen.mode-repair-wait", ex);
+            }
+        }
+        if (_busy) return;
         _busy = true;
         InspectButton.IsEnabled = false;
         try
@@ -940,25 +1036,20 @@ internal partial class LockScreenModeRepairWindow : Window
         finally
         {
             _busy = false;
+            // The callback may have changed stage/done state without changing the status
+            // record, and AppendLog already consumed _logDirty. Invalidate the cache so the
+            // next refresh always rebuilds the guide (for example stage 1 to stage 2).
+            _renderedStatus = null;
+            _renderedStepsKey = null;
             await RefreshAsync();
         }
     }
 
     private bool BlockedByRecoveryPolicy(RepairActionKind action)
     {
-        if (action == RepairActionKind.SpotlightVerify)
-        {
-            if (LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState)) return false;
-            AppendLog("Ada transaksi gambar yang belum selesai. Selesaikan lewat Kembalikan gambar semula dulu.");
-            return true;
-        }
-        bool isPictureRecoveryPath = _selected == RepairCategory.Picture &&
-            action is RepairActionKind.SwitchPicture or RepairActionKind.PickPicture;
+        if (ActionAllowed(action)) return false;
         bool policyStatusReadable = _status?.PolicyStatusReadable != false;
         bool managed = _status?.ManagedByPolicy == true && policyStatusReadable;
-        bool policyBlocksMutation = managed || !policyStatusReadable;
-        if (LockScreenRepairRecoveryPolicy.AllowsRepairAction(
-                _recoveryState, isPictureRecoveryPath, policyBlocksMutation)) return false;
         AppendLog(!policyStatusReadable
             ? "Status kebijakan Windows belum dapat dipastikan, jadi aplikasi tidak mengubah gambar atau mode."
             : managed
@@ -967,6 +1058,39 @@ internal partial class LockScreenModeRepairWindow : Window
                 ? "Pemulihan masih terblokir. Pilih Picture dan pasang foto milik Anda terlebih dahulu."
                 : "Ada transaksi gambar yang belum selesai. Selesaikan lewat Kembalikan gambar semula dulu.");
         return true;
+    }
+
+    /// <summary>
+    /// Single gate shared by the step button state and the click handler, so a button
+    /// can never look enabled while its action is refused (or the reverse).
+    /// </summary>
+    private bool ActionAllowed(RepairActionKind action)
+    {
+        bool policyStatusReadable = _status?.PolicyStatusReadable != false;
+        bool managed = _status?.ManagedByPolicy == true && policyStatusReadable;
+        bool policyBlocksMutation = managed || !policyStatusReadable;
+        return action switch
+        {
+            RepairActionKind.SpotlightVerify =>
+                LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState),
+            RepairActionKind.SwitchPicture =>
+                LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
+                    _recoveryState, LockScreenBackgroundMode.Picture, policyBlocksMutation),
+            RepairActionKind.SwitchSlideshow =>
+                LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
+                    _recoveryState, LockScreenBackgroundMode.Slideshow, policyBlocksMutation),
+            RepairActionKind.SwitchSpotlight =>
+                LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
+                    _recoveryState, LockScreenBackgroundMode.Spotlight, policyBlocksMutation),
+            RepairActionKind.SpotlightReset =>
+                LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(_recoveryState, policyBlocksMutation),
+            RepairActionKind.PickPicture =>
+                LockScreenRepairRecoveryPolicy.AllowsRepairAction(
+                    _recoveryState, isPictureRecoveryPath: _selected == RepairCategory.Picture,
+                    policyBlocksMutation),
+            _ => LockScreenRepairRecoveryPolicy.AllowsRepairAction(
+                _recoveryState, isPictureRecoveryPath: false, policyBlocksMutation)
+        };
     }
 
     private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -36,6 +36,7 @@ internal static class Program
         VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
+        VerifyHistoryDialogRefreshesItself();
         VerifyCacheProofRequiresPositiveContent();
         VerifyReconcileVariantRollsBackWhenMasterChangesDuringReplacement();
         VerifyQuarantinePathRejectsReparsePoints();
@@ -476,17 +477,23 @@ internal static class Program
         Require(windowSource.Contains(
                 "LockScreenRepairRecoveryPolicy.Resolve(pending, status.RestoreBlocked)", StringComparison.Ordinal) &&
                 windowSource.Contains(
+                    "bool actionsAllowed = ActionAllowed(action);", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "LockScreenRepairRecoveryPolicy.AllowsModeSwitch(", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(", StringComparison.Ordinal) &&
+                windowSource.Contains(
                     "LockScreenRepairRecoveryPolicy.AllowsRepairAction(", StringComparison.Ordinal) &&
                 windowSource.Contains(
                     "LockScreenRepairActionRunner.RunAsync(action)", StringComparison.Ordinal) &&
                 windowSource.Contains(
                     "IsEnabled = !_busy && actionsAllowed && step.CanAct", StringComparison.Ordinal) &&
                 windowSource.Contains(
-                    "bool actionsAllowed = mutatesWindows\n" +
-                    "                ? LockScreenRepairRecoveryPolicy.AllowsRepairAction(\n" +
-                    "                    _recoveryState, isPictureRecoveryPath, managedByPolicy || !policyStatusReadable)\n" +
-                    "                : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);",
-                    StringComparison.Ordinal) &&
+                    "private Task RefreshAsync()", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "if (_refreshInFlight is { IsCompleted: false } inFlight)", StringComparison.Ordinal) &&
+                windowSource.Contains(
+                    "if (_refreshInFlight is { IsCompleted: false } pending)", StringComparison.Ordinal) &&
                 windowSource.Contains("status.SpotlightImageVerified", StringComparison.Ordinal) &&
                 !windowSource.Contains("Album slide dapat dibaca", StringComparison.Ordinal),
             "The repair window must distinguish active from blocked recovery, scope mutations per action, run slow work off the dispatcher, consume fresh Spotlight evidence, and avoid unverified album claims.");
@@ -511,6 +518,42 @@ internal static class Program
                 (string?)statusArea.Attribute("MaxHeight") == "96" &&
                 statusArea.Attribute("MinHeight") is null,
             "The settings recovery-status area must have a fixed height so longer messages cannot shift the repair block.");
+
+        XElement staleImageCallout = main.Descendants(presentation + "Border")
+            .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
+                (string?)text.Attribute("Text") == "Gambar lama masih tampil?"))
+            .OrderBy(element => element.Descendants().Count())
+            .FirstOrDefault()!;
+        Require(staleImageCallout is not null &&
+                staleImageCallout.Descendants(presentation + "TextBlock").Count() == 2 &&
+                staleImageCallout.Descendants(presentation + "TextBlock").Last()
+                    .Attribute("TextWrapping")?.Value == "NoWrap",
+            "The stale-image callout must keep a one-line description; the longer explanation belongs in its tooltip.");
+
+        XElement categoryStyle = repair.Descendants(presentation + "Style")
+            .Single(element => (string?)element.Attribute(xaml + "Key") == "CategoryButton");
+        XElement stepActionStyle = repair.Descendants(presentation + "Style")
+            .Single(element => (string?)element.Attribute(xaml + "Key") == "StepAction");
+        Require(((string?)categoryStyle.Attribute("BasedOn"))?.Contains("{x:Type Button}", StringComparison.Ordinal) == true &&
+                ((string?)stepActionStyle.Attribute("BasedOn"))?.Contains("{x:Type Button}", StringComparison.Ordinal) == true,
+            "Repair-window buttons must build on the application button style so they follow the active theme.");
+        Require(repair.Root?.Attribute("Background")?.Value.Contains("AppBackgroundBrush", StringComparison.Ordinal) == true,
+            "The repair window must use the same window background as the main form.");
+    }
+
+    private static void VerifyHistoryDialogRefreshesItself()
+    {
+        string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenHistoryCleanupWindow.xaml.cs"));
+        Require(source.Contains("new DispatcherTimer(DispatcherPriority.Background)", StringComparison.Ordinal) &&
+                source.Contains("TimeSpan.FromSeconds(3)", StringComparison.Ordinal) &&
+                source.Contains("private async Task AutoRefreshAsync()", StringComparison.Ordinal) &&
+                source.Contains("!IsVisible", StringComparison.Ordinal) &&
+                source.Contains("ApplyView(view);", StringComparison.Ordinal) &&
+                source.Contains("string.Equals(fingerprint, _viewFingerprint, StringComparison.Ordinal)", StringComparison.Ordinal) &&
+                source.Contains("SameCell(existing.Cell, cell)", StringComparison.Ordinal),
+            "The history dialog must refresh its own slot list, skip unchanged views, and reuse unchanged cards so the active badge and previews follow Windows.");
+        Require(source.Contains("_refreshTimer.Stop();", StringComparison.Ordinal),
+            "The history dialog must stop its refresh timer when the window closes.");
     }
 
     private static void VerifyCacheProofRequiresPositiveContent()

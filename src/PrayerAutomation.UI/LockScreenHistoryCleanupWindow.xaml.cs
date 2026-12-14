@@ -11,6 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace PrayerAutomation.UI;
 
@@ -18,24 +19,32 @@ namespace PrayerAutomation.UI;
 internal partial class LockScreenHistoryCleanupWindow : Window
 {
     private readonly List<LockScreenHistoryCellViewModel> _cells = [];
-    private readonly Brush? _bannerBackground;
-    private readonly Brush? _bannerBorderBrush;
-    private readonly Thickness _bannerBorderThickness;
+    private readonly DispatcherTimer _refreshTimer;
     private bool _reloading;
+    private bool _autoRefreshing;
+    private string? _viewFingerprint;
 
     /// <summary>Initializes the dialog from the fixed A-G, O, P, Z view.</summary>
     internal LockScreenHistoryCleanupWindow(LockScreenHistoryView view)
     {
         ArgumentNullException.ThrowIfNull(view);
         InitializeComponent();
-        _bannerBackground = StatusBanner.Background;
-        _bannerBorderBrush = StatusBanner.BorderBrush;
-        _bannerBorderThickness = StatusBanner.BorderThickness;
         ApplyView(view);
 
         Rect area = SystemParameters.WorkArea;
         Width = Math.Min(1140, Math.Max(640, area.Width - 40));
         Height = Math.Min(720, Math.Max(520, area.Height - 40));
+
+        // Windows may replace the active lock-screen image while the dialog is open.
+        // Poll like the guided repair window so the "Aktif" badge and the slot previews
+        // follow it without a manual reload.
+        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+        _refreshTimer.Tick += async (_, _) => await AutoRefreshAsync();
+        Loaded += (_, _) => _refreshTimer.Start();
+        Closed += (_, _) => _refreshTimer.Stop();
     }
 
     /// <summary>Reloads slot data from Windows without closing the dialog.</summary>
@@ -58,14 +67,31 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
-    private void ApplyView(LockScreenHistoryView view)
+    private void ApplyView(LockScreenHistoryView view, bool force = false)
     {
+        string fingerprint = Fingerprint(view);
+        if (!force && string.Equals(fingerprint, _viewFingerprint, StringComparison.Ordinal))
+        {
+            HistoryRefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") +
+                " · otomatis tiap 3 detik";
+            return;
+        }
+
         HashSet<string> selected = _cells
             .Where(cell => cell.IsSelected)
             .Select(cell => cell.SlotName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var previous = _cells.ToDictionary(cell => cell.SlotName, StringComparer.OrdinalIgnoreCase);
         _cells.Clear();
-        _cells.AddRange(view.All.Select(cell => new LockScreenHistoryCellViewModel(cell)));
+        foreach (LockScreenHistoryCell cell in view.All)
+        {
+            // Reuse the card when its content is unchanged so the decoded preview is not
+            // thrown away and re-read on every automatic refresh.
+            _cells.Add(previous.TryGetValue(cell.SlotName, out LockScreenHistoryCellViewModel? existing) &&
+                SameCell(existing.Cell, cell)
+                    ? existing
+                    : new LockScreenHistoryCellViewModel(cell));
+        }
         foreach (LockScreenHistoryCellViewModel cell in _cells)
         {
             if (cell.CanDelete && selected.Contains(cell.SlotName)) cell.IsSelected = true;
@@ -82,6 +108,39 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         ApplyStatus(view);
         ApplyUnknownSlots(view);
         UpdateSelection();
+        _viewFingerprint = fingerprint;
+        HistoryRefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") +
+            " · otomatis tiap 3 detik";
+    }
+
+    private static string Fingerprint(LockScreenHistoryView view) =>
+        string.Join("\u001e", view.All.Select(cell =>
+            cell.SlotName + "\u001f" + cell.IsActive + "\u001f" + cell.CanDelete + "\u001f" +
+            cell.StatusText + "\u001f" + cell.DetailText + "\u001f" + cell.UnavailableReason + "\u001f" +
+            string.Join("\u001d", cell.Slot?.Files.Select(file =>
+                file.Path + ":" + file.Sha256 + ":" + file.LastWriteUtc.Ticks) ?? Array.Empty<string>()))) +
+        "\u001e" + view.ManagedByPolicy + "\u001f" + view.StatusMessage + "\u001f" + view.ActiveImageKnown;
+
+    private static bool SameCell(LockScreenHistoryCell left, LockScreenHistoryCell right) =>
+        left.SlotName == right.SlotName &&
+        left.IsActive == right.IsActive &&
+        left.CanDelete == right.CanDelete &&
+        left.StatusText == right.StatusText &&
+        left.DetailText == right.DetailText &&
+        left.UnavailableReason == right.UnavailableReason &&
+        SameSlot(left.Slot, right.Slot);
+
+    private static bool SameSlot(LockScreenHistorySlot? left, LockScreenHistorySlot? right)
+    {
+        if (left is null || right is null) return left is null && right is null;
+        return left.SlotName == right.SlotName &&
+            left.MainPath == right.MainPath &&
+            left.Hash == right.Hash &&
+            left.Files.Count == right.Files.Count &&
+            left.Files.Zip(right.Files).All(pair =>
+                pair.First.Path == pair.Second.Path &&
+                pair.First.Sha256 == pair.Second.Sha256 &&
+                pair.First.LastWriteUtc == pair.Second.LastWriteUtc);
     }
 
     private void ApplyStatus(LockScreenHistoryView view)
@@ -92,16 +151,18 @@ internal partial class LockScreenHistoryCleanupWindow : Window
             StatusText.Text = "Komputer ini dikelola kebijakan organisasi (misalnya \"Force a specific default lock screen and logon image\" atau MDM DeviceLock). " +
                 "Pembersihan di sini tidak mengubah kebijakan, dan slot kebijakan tidak disentuh." +
                 (string.IsNullOrEmpty(view.StatusMessage) ? string.Empty : " " + view.StatusMessage);
-            StatusBanner.Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF3, 0xFB));
-            StatusBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0xC0, 0xE4));
+            StatusBanner.SetResourceReference(Border.BackgroundProperty, "CalloutBackgroundBrush");
+            StatusBanner.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
             StatusBanner.BorderThickness = new Thickness(1);
         }
         else
         {
             StatusText.Text = view.StatusMessage;
-            StatusBanner.Background = _bannerBackground;
-            StatusBanner.BorderBrush = _bannerBorderBrush;
-            StatusBanner.BorderThickness = _bannerBorderThickness;
+            // Track the theme resources instead of caching brush instances, so the
+            // banner also follows a theme change while the dialog is open.
+            StatusBanner.SetResourceReference(Border.BackgroundProperty, "SurfaceAltBrush");
+            StatusBanner.SetResourceReference(Border.BorderBrushProperty, "AppBorderBrush");
+            StatusBanner.BorderThickness = new Thickness(0);
         }
 
         LockScreenHistoryCell? active = view.History.FirstOrDefault(cell => cell.IsActive);
@@ -193,7 +254,7 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         {
             StatusText.Text = "Memuat ulang daftar slot…";
             LockScreenHistoryView view = await ReloadAsync(CancellationToken.None);
-            ApplyView(view);
+            ApplyView(view, force: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -204,6 +265,29 @@ internal partial class LockScreenHistoryCleanupWindow : Window
             ReloadButton.Content = "Muat ulang";
             ReloadButton.IsEnabled = true;
             _reloading = false;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the slot list in the background so the active badge and previews follow
+    /// Windows without a manual reload. A failed poll keeps the last good list on screen.
+    /// </summary>
+    private async Task AutoRefreshAsync()
+    {
+        if (_reloading || _autoRefreshing || ReloadAsync is null || !IsVisible) return;
+        _autoRefreshing = true;
+        try
+        {
+            LockScreenHistoryView view = await ReloadAsync(CancellationToken.None);
+            ApplyView(view);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLogger.Write("lock-screen.history-auto-refresh", ex);
+        }
+        finally
+        {
+            _autoRefreshing = false;
         }
     }
 

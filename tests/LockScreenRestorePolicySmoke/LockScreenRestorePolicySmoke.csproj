@@ -30,6 +30,8 @@
     <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml.cs" Link="LockScreenModeRepairWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml" Link="LockScreenModeRepairWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml.cs" Link="LockScreenHistoryCleanupWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml" Link="LockScreenHistoryCleanupWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

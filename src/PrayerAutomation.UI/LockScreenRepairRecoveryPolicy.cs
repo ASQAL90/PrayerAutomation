@@ -39,16 +39,26 @@ internal static class LockScreenRepairRecoveryPolicy
         state != LockScreenRepairRecoveryState.Active;
 
     /// <summary>
-    /// True when a mode switch may change Windows state. A blocked journal may only
-    /// prepare Picture mode; the target is verified here rather than trusted from a caller flag.
+    /// True when a mode switch may change Windows state. Mode flags are not the restore
+    /// journal: a switch neither resolves nor deletes a blocked journal, and the finished
+    /// banner still requires <see cref="LockScreenRepairRecoveryState.None"/>. A blocked
+    /// journal may therefore keep guiding Picture and then move back to Slideshow or
+    /// Spotlight; only an active transaction and a managed policy block the switch.
     /// </summary>
     internal static bool AllowsModeSwitch(LockScreenRepairRecoveryState state,
         LockScreenBackgroundMode target, bool managedByPolicy)
     {
-        if (managedByPolicy) return false;
-        return state == LockScreenRepairRecoveryState.None ||
-            state == LockScreenRepairRecoveryState.Blocked && target == LockScreenBackgroundMode.Picture;
+        _ = target;
+        return !managedByPolicy && state != LockScreenRepairRecoveryState.Active;
     }
+
+    /// <summary>
+    /// True when the Spotlight stage-one reset may move the local Content Delivery
+    /// Manager state to a backup. The reset touches settings files, not the image
+    /// journal, so a blocked journal may still run it; an active transaction may not.
+    /// </summary>
+    internal static bool AllowsStageOnePrep(LockScreenRepairRecoveryState state, bool managedByPolicy) =>
+        !managedByPolicy && state != LockScreenRepairRecoveryState.Active;
 
     /// <summary>True only when one specific action is allowed under the current recovery and policy state.</summary>
     internal static bool AllowsRepairAction(LockScreenRepairRecoveryState state, bool isPictureRecoveryPath,

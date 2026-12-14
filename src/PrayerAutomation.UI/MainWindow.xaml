@@ -846,8 +846,7 @@
                                         <Border Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" Padding="10,8" VerticalAlignment="Top" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4">
                                             <StackPanel>
                                                 <TextBlock Text="Gambar lama masih tampil?" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
-                                                <TextBlock Style="{StaticResource FormHelpText}" Text="Windows kadang masih menyimpan salinan cache lama. Masuk kembali (Win+L), lalu buka layar kunci sekali lagi." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                                <TextBlock Style="{StaticResource FormHelpText}" Text="Bila gambar masih salah, jalankan Perbaiki mode layar kunci… di kolom kiri." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                <TextBlock Style="{StaticResource FormHelpText}" Text="Windows kadang masih menyimpan gambar lama. Kunci layar sekali lagi." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" ToolTip="Masuk kembali dengan Win+L, lalu buka layar kunci sekali lagi. Bila gambar masih salah, jalankan Perbaiki mode layar kunci… di kolom kiri." />
                                             </StackPanel>
                                         </Border>
                                     </Grid>

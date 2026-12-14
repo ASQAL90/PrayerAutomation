@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:PrayerAutomation.UI"
         Title="Perbaiki mode layar kunci" Width="1080" Height="680"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource SurfaceBrush}"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource AppBackgroundBrush}"
         Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="Segoe UI"
         UseLayoutRounding="True" PreviewKeyDown="OnPreviewKeyDown">
     <Window.Resources>
@@ -27,7 +27,7 @@
             <Setter Property="LineHeight" Value="15" />
             <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         </Style>
-        <Style x:Key="CategoryButton" TargetType="Button">
+        <Style x:Key="CategoryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="8,6" />
             <Setter Property="Margin" Value="0,0,0,6" />
@@ -64,13 +64,19 @@
             <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
             <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
-        <Style x:Key="StepAction" TargetType="Button">
+        <Style x:Key="StepAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Padding" Value="9,4" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="MinWidth" Value="150" />
             <Setter Property="Margin" Value="0,6,0,0" />
             <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+        <Style x:Key="RepairCheckBox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Setter Property="Margin" Value="0,4,24,4" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style x:Key="DoneMark" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
@@ -82,7 +88,7 @@
     </Window.Resources>
 
     <Border BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
-            Background="{DynamicResource SurfaceBrush}">
+            Background="{DynamicResource AppBackgroundBrush}">
         <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
             <Grid Width="1050" Height="650">
                 <Grid.RowDefinitions>
@@ -299,11 +305,14 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="AlwaysOnTopCheck" Content="Selalu di atas jendela lain" FontSize="11.5"
-                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,24,0"
+                        <CheckBox x:Name="AlwaysOnTopCheck" Style="{StaticResource RepairCheckBox}"
+                                  VerticalAlignment="Center"
                                   Checked="AlwaysOnTop_Changed"
                                   Unchecked="AlwaysOnTop_Changed"
-                                  AutomationProperties.AutomationId="RepairAlwaysOnTop" />
+                                  AutomationProperties.AutomationId="RepairAlwaysOnTop">
+                            <TextBlock Text="Selalu di atas jendela lain" FontSize="12.5"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type CheckBox}}}" />
+                        </CheckBox>
                         <TextBlock Grid.Column="1" x:Name="RefreshStampText" FontSize="10.5"
                                    Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"
