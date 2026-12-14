@@ -280,15 +280,15 @@ internal static class Task3PolicySmoke
             "A blocked journal may still be inspected read-only, but only Picture repair can resolve it.");
         Require(LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
                     LockScreenRepairRecoveryState.Blocked, LockScreenBackgroundMode.Picture,
-                    managedByPolicy: false),
-            "A blocked recovery may prepare Picture mode but must not trust a caller-supplied action flag.");
-        Require(!LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
+                    managedByPolicy: false) &&
+                LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
                     LockScreenRepairRecoveryState.Blocked, LockScreenBackgroundMode.Slideshow,
                     managedByPolicy: false) &&
-                !LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
+                LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
                     LockScreenRepairRecoveryState.Blocked, LockScreenBackgroundMode.Spotlight,
                     managedByPolicy: false),
-            "A blocked recovery must not switch to Slideshow or Spotlight.");
+            "A blocked journal may still switch modes: the switch neither resolves nor deletes the journal, " +
+            "and the finished banner still requires no pending journal.");
         Require(!LockScreenRepairRecoveryPolicy.AllowsModeSwitch(
                     LockScreenRepairRecoveryState.Active, LockScreenBackgroundMode.Picture,
                     managedByPolicy: false) &&
@@ -296,6 +296,16 @@ internal static class Task3PolicySmoke
                     LockScreenRepairRecoveryState.None, LockScreenBackgroundMode.Picture,
                     managedByPolicy: true),
             "An active journal blocks every mode switch, and a managed device blocks Picture mode too.");
+        Require(LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(
+                    LockScreenRepairRecoveryState.Blocked, managedByPolicy: false) &&
+                LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(
+                    LockScreenRepairRecoveryState.None, managedByPolicy: false),
+            "The Spotlight stage-one reset may run without a journal or while the journal is blocked.");
+        Require(!LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(
+                    LockScreenRepairRecoveryState.Active, managedByPolicy: false) &&
+                !LockScreenRepairRecoveryPolicy.AllowsStageOnePrep(
+                    LockScreenRepairRecoveryState.None, managedByPolicy: true),
+            "An active transaction or a managed device must block the Spotlight stage-one reset.");
     }
 
     private static async Task VerifyRepairActionsLeaveCallerThreadAsync()

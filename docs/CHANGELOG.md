@@ -10,6 +10,7 @@
 - Slot lain yang terdeteksi tetapi belum dikenal, misalnya `LockScreen_Q`, hanya disebut namanya.
 - Slot A sampai G yang gambarnya sedang tampil ditandai **Aktif**. Bila Windows tidak memberi gambar yang sedang dipakai, dialog menyebutkan bahwa gambar itu belum bisa dipastikan. Bila dua slot berisi berkas yang sama, yang bertanda adalah slot dengan berkas terbaru.
 - Tombol **Muat ulang** membaca ulang isi slot tanpa menutup dialog. Tombol **Batal** menutup dialog, sama seperti Esc dan Alt+F4. Penanda pada kartu berbentuk kotak bersudut lengkung, bukan pil.
+- Daftar slot memuat ulang sendiri tiap tiga detik selama dialog terbuka. Tanda **Aktif** dan pratinjau slot ikut berpindah saat Windows mengganti gambar layar kunci, jadi tidak perlu menekan **Muat ulang** lebih dulu. Kartu yang isinya tidak berubah dipakai ulang agar pratinjau tidak berkedip.
 
 ### Rotasi foto masjid
 
@@ -25,7 +26,8 @@
 - **Picture:** foto asli disalin ke berkas baru, hash-nya diperiksa, lalu dipasang lewat penyetel gambar yang sama dengan transaksi biasa. Berkas asli tidak diubah.
 - **Slideshow:** hanya satu `LockApp.exe` di sesi konsol ini yang dihentikan, setelah path executable, sesi, dan identitas prosesnya diperiksa. Layar yang sedang terkunci menolak tindakan ini.
 - **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture. Tombol di jendela lalu mengembalikan mode ke Spotlight dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
-- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir semua langkah. Jurnal `no-verified-source` pada Picture hanya bisa diselesaikan lewat Picture. Jurnal yang sama pada Slideshow atau Spotlight diselesaikan dengan mengembalikan flag mode ke nilai semula, tanpa memasang gambar apa pun.
+- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir semua langkah. Jurnal `no-verified-source` pada Picture hanya bisa diselesaikan lewat Picture. Jurnal yang sama pada Slideshow atau Spotlight diselesaikan dengan mengembalikan flag mode ke nilai semula, tanpa memasang gambar apa pun. Selama jurnal masih terblokir, perpindahan mode dan cadangan state Spotlight tahap 1 masih bisa dipakai supaya panduan dua tahap tidak macet; panel selesai baru muncul setelah jurnal selesai.
+- Jendela perbaikan memakai gaya tombol, kotak centang, dan latar jendela yang sama dengan form utama, termasuk saat tema berganti. Langkah panduan tidak dibangun ulang bila isinya sama, jadi form tidak berkedip saat status dibaca ulang tiap tiga detik. Setelah **Cadangkan & reset** berhasil, panduan langsung pindah ke tahap 2.
 - Bila registry kebijakan tidak bisa dibaca, status menjadi **belum dapat dipastikan**, bukan “tidak dikelola”. Aplikasi berhenti sebelum mengubah gambar atau mode dan tidak menyebut komputer dikelola organisasi. Pemicu sholat berikutnya mencoba lagi.
 - Pemicu sholat terjadwal tidak membuat snapshot, tidak apply, dan tidak menulis jurnal baru bila status kebijakan belum terbaca. Catatan lama yang sudah tidak cocok dengan gambar Windows dibersihkan lebih dulu. Hasilnya `PendingVerification` dan dicoba lagi pada pemicu berikutnya.
 - Panel **✓ Perbaikan selesai** dicabut saat pemeriksaan status gagal. Panel baru muncul lagi setelah bukti kategori itu terbaca ulang dan cocok.
@@ -51,13 +53,14 @@
 - Mode bisa dipindah dari dalam jendela lewat flag mode Windows, dengan dialog konfirmasi dan pemeriksaan ulang flag. Bila Windows menolak, jalan lewat Pengaturan Windows ditampilkan sebagai cadangan. Mode tidak pernah diam-diam diganti.
 - Kemajuan disimpan per kategori. Menyelesaikan Picture tidak menandai Slideshow atau Spotlight selesai. Panel hijau **✓ Perbaikan selesai** muncul hanya setelah pemeriksaan khusus kategori itu lolos, semua langkah kategori tersebut berubah menjadi ✓, dan tombol Tutup disorot. Tombol **Mulai lagi dari awal** mengulang kategori itu saja.
 - Tombol langkah tidak lagi lahir nonaktif. Jendela menggambar ulang tombol setelah pemeriksaan status selesai, bukan saat pemeriksaan masih berjalan.
-- Penyegaran tiga detik tidak lagi membangun ulang seluruh daftar langkah bila statusnya tidak berubah, sehingga jendela tidak berkedip. Daftar hanya digambar ulang saat kategori berganti, status berubah, atau tema aplikasi berganti.
-- Baris langkah dan penanda status mengikuti tema terang dan gelap, dan panel selesai serta panel peringatan memakai warna tema, bukan warna tetap.
+- Penyegaran tiga detik berhenti membangun ulang seluruh form. Daftar langkah hanya digambar ulang bila isi atau status tombolnya berubah, sedangkan baris status dan catatan langkah diperbarui di tempat. Jendela tidak berkedip lagi saat status dibaca ulang.
+- Tombol kategori, tombol langkah, dan kotak centang memakai gaya kontrol aplikasi, bukan template Windows polos, jadi warnanya sama dengan form utama pada tema terang dan gelap. Latar jendela juga memakai latar yang sama dengan form utama.
 - Kaki jendela dipisah garis tipis dari panel di atasnya. Kotak centang **Selalu di atas jendela lain** diberi jarak ke jam penyegaran dan tombol pengaturan Windows.
 
 ### Pengaturan tambahan
 
 - Area gambar layar kunci memakai dua kolom: pengaturan di kiri, penjelasan singkat di kanan. Tombol uji, tombol pemulihan, tombol **Perbaiki mode layar kunci…**, dan tombol darurat tersusun rapi di kolom kiri. Blok perbaikan tidak lagi bergeser ketika teks status berubah panjang; kotak status setinggi tetap dan isinya bisa digulir.
+- Penjelasan di kotak **Gambar lama masih tampil?** dipendekkan menjadi satu baris supaya tombol di kolom kiri tetap sejajar. Langkah lengkapnya ada di tooltip kotak itu.
 - Tombol **Coba gambar sholat (1 menit)** tetap bisa dipakai setelah pembatalan eksplisit, shutdown, atau update yang dibatalkan. Mode “pemulihan saja” sebelumnya menjawab setiap uji dengan `NoActiveTransaction`, yang tampil sebagai “status layar kunci belum dapat diverifikasi”.
 - Label **gambar sholat aktif** hanya muncul bila Windows benar-benar memakai mode Picture. URI gambar lama yang masih dilaporkan Windows di mode Spotlight tidak lagi dianggap gambar aktif.
 - Status mode Windows dibuat menonjol sebagai pil: **Mode Windows saat ini: Picture (gambar)**. Saat gambar sholat sedang aktif, pil itu memakai penanda **gambar sholat aktif**. Ringkasan mode memakai satu nama yang sama di Pengaturan, jendela perbaikan, dan ekspor diagnostik.

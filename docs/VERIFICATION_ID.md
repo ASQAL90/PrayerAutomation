@@ -670,6 +670,26 @@ dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj 
 dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 5 — 14 Desember 2026 (keluhan UI dan perpindahan mode dari uji PC)
+
+- Cakupan kode: tombol langkah tidak lagi menelan klik saat pemeriksaan status berjalan; perpindahan mode dan cadangan state Spotlight tahap 1 tetap bisa dijalankan saat jurnal terblokir; panduan langsung pindah ke tahap 2 setelah **Cadangkan & reset**; tombol kategori, tombol langkah, dan kotak centang memakai gaya kontrol aplikasi; daftar langkah, baris status, dan catatan langkah diperbarui di tempat; callout **Gambar lama masih tampil?** menjadi satu baris; dialog riwayat menyegarkan sendiri tiap tiga detik.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyRecoveryActionScope` sekarang memeriksa `AllowsModeSwitch` untuk Picture/Slideshow/Spotlight saat jurnal terblokir dan `AllowsStageOnePrep`; `VerifyGuidedRepairXamlConstraints` memeriksa callout satu baris, `BasedOn` gaya tombol, latar jendela, dan `VerifyHistoryDialogRefreshesItself` memeriksa timer serta pemakaian ulang kartu.
+- Matriks serial (`matrix-298.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, perpindahan mode nyata, WinRT, LockApp, UAC, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: ekspor diagnostik setelah perpindahan mode dan restore, screenshot jendela Perbaiki mode pada tema terang dan gelap, serta cuplikan dialog riwayat sebelum dan sesudah gambar aktif berganti.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.

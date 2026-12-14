@@ -59,10 +59,12 @@
                                        TextWrapping="Wrap" TextAlignment="Center"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Margin="8" Visibility="Collapsed" />
-                            <Border x:Name="Badge" Background="#FDF3E3" BorderBrush="#E2B96B" BorderThickness="1"
+                            <Border x:Name="Badge" Background="{DynamicResource CalloutBackgroundBrush}"
+                                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
                                     CornerRadius="5" Padding="7,2" HorizontalAlignment="Left" VerticalAlignment="Top"
                                     Margin="5">
-                                <TextBlock Text="{Binding BadgeText}" FontSize="10" Foreground="#7A5510" />
+                                <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PrimaryTextBrush}" />
                             </Border>
                         </Grid>
                     </Border>
@@ -120,8 +122,18 @@
 
                 <Border Grid.Row="1" x:Name="StatusBanner" CornerRadius="6" Padding="10,6" Margin="0,0,0,8"
                         Background="{DynamicResource SurfaceAltBrush}">
-                    <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                        <TextBlock Grid.Column="1" x:Name="HistoryRefreshStampText" FontSize="10.5"
+                                   Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Top"
+                                   Margin="12,1,0,0" TextAlignment="Right"
+                                   Text="Diperbarui — · otomatis tiap 3 detik" />
+                    </Grid>
                 </Border>
 
                 <TextBlock Grid.Row="2" FontSize="12.5" TextWrapping="Wrap" LineHeight="18"
