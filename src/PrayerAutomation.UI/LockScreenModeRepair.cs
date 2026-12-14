@@ -310,9 +310,10 @@ internal sealed class LockScreenModeRepair
         string target = Path.Combine(_directory,
             RepairImagePrefix + Guid.NewGuid().ToString("N") + Path.GetExtension(source).ToLowerInvariant());
         CopyVerify(source, target, sourceHash);
-        bool installed = false;
+        bool nativeWriteAttempted = false;
         try
         {
+            nativeWriteAttempted = true;
             await _native.SetImageAsync(target, () => true, cancellationToken).ConfigureAwait(false);
             if (_native.ReadModeFlags() != (0, 0))
                 throw new InvalidOperationException("Mode berubah menjadi bukan Picture saat gambar dipasang.");
@@ -320,7 +321,6 @@ internal sealed class LockScreenModeRepair
             if (!string.Equals(current, target, StringComparison.OrdinalIgnoreCase) ||
                 ComputeSha256(current) != sourceHash)
                 throw new InvalidOperationException("Windows tidak memakai salinan gambar yang baru diverifikasi.");
-            installed = true;
 
             try
             {
@@ -346,7 +346,10 @@ internal sealed class LockScreenModeRepair
         }
         catch
         {
-            if (!installed) TryDelete(target);
+            // The native setter can succeed before a later read fails. Once the write was
+            // attempted, Windows may already reference this copy, so deleting it would
+            // leave the lock screen pointing at a missing file.
+            if (!nativeWriteAttempted) TryDelete(target);
             throw;
         }
     }

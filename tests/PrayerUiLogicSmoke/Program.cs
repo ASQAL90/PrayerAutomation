@@ -677,12 +677,12 @@ var unguardedModeWrites = lockScreenModeWriteCalls.Cast<System.Text.RegularExpre
     .Where(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal)).ToArray();
 int forcedStart = lockScreenBackend.IndexOf("ForceRestoreAsync", StringComparison.Ordinal);
 int forcedEnd = lockScreenBackend.IndexOf("/// <inheritdoc/>", forcedStart, StringComparison.Ordinal);
-Assert(lockScreenModeWriteCalls.Count > 1 && unguardedModeWrites is [var forcedModeWrite] &&
-       forcedStart >= 0 && forcedEnd > forcedStart &&
-       forcedModeWrite.Index > forcedStart && forcedModeWrite.Index < forcedEnd &&
-       string.Equals(forcedModeWrite.Groups[1].Value.Trim(),
-           "snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled", StringComparison.Ordinal),
-    "Apply, maintenance and restore must each pass an ownership guard; only ForceRestoreAsync may write unguarded.");
+string forcedRestoreBody = forcedStart >= 0 && forcedEnd > forcedStart
+    ? lockScreenBackend[forcedStart..forcedEnd]
+    : string.Empty;
+Assert(lockScreenModeWriteCalls.Count > 1 && unguardedModeWrites.Length == 0 &&
+       forcedRestoreBody.Contains("RestoreJournaledAsync", StringComparison.Ordinal),
+    "Apply, maintenance, and every restore path must pass an ownership guard, including forced update restore.");
 Assert(lockScreenWorkflow.Contains("TemporaryDuration = TimeSpan.FromMinutes(60)", StringComparison.Ordinal) &&
        lockScreenWorkflow.Contains("CheckTemporaryImage", StringComparison.Ordinal) &&
        lockScreenWorkflow.Contains("IsRestored", StringComparison.Ordinal) &&

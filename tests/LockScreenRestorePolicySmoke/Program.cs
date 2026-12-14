@@ -32,6 +32,7 @@ internal static class Program
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
         VerifyCacheProofRequiresPositiveContent();
+        VerifyReconcileVariantRollsBackWhenMasterChangesDuringReplacement();
         VerifyQuarantinePathRejectsReparsePoints();
         VerifyBlockedJournalDeleteIsConditional();
         VerifyBlockedJournalResolutionUsesConditionalDelete();
@@ -40,6 +41,9 @@ internal static class Program
         await VerifyUnreadableJournalSurvivesUpdateAsync();
         await VerifyTransientRestoreIoRemainsRetryableAsync();
         await VerifyUnauthorizedRestoreIoRemainsRetryableAsync();
+        await VerifyTransientCompleteRecoveryIoRemainsRetryableAsync();
+        await VerifyTransientCaptureIoRemainsRetryableAsync();
+        await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync();
         await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
             ? "PASS: restore source policy installs only proven user-owned images, blocks everything else, keeps diagnostic transaction evidence, and separates active recovery from blocked recovery."
@@ -370,6 +374,66 @@ internal static class Program
             "A cache replacement must require unchanged content, master timestamp, and target bytes at commit time.");
     }
 
+    private static void VerifyReconcileVariantRollsBackWhenMasterChangesDuringReplacement()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-reconcile-race-" + Guid.NewGuid().ToString("N"));
+        string cache = Path.Combine(root, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        try
+        {
+            string master = Path.Combine(slot, "LockScreen.jpg");
+            string variant = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+            string changedMaster = Path.Combine(root, "changed-master.jpg");
+            File.WriteAllBytes(master, "master-v1"u8.ToArray());
+            File.WriteAllBytes(variant, "variant-v1"u8.ToArray());
+            File.WriteAllBytes(changedMaster, "master-v2"u8.ToArray());
+            DateTime masterWrite = DateTime.UtcNow;
+            File.SetLastWriteTimeUtc(master, masterWrite);
+            File.SetLastWriteTimeUtc(variant, masterWrite.AddMinutes(-2));
+
+            string masterHash = HashFile(master);
+            string variantHash = HashFile(variant);
+            string changedMasterHash = HashFile(changedMaster);
+            bool replacementObserved = false;
+            bool StillCurrent()
+            {
+                if (!replacementObserved && !string.Equals(HashFile(variant), variantHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    replacementObserved = true;
+                    File.WriteAllBytes(master, File.ReadAllBytes(changedMaster));
+                    File.SetLastWriteTimeUtc(master, masterWrite);
+                }
+                return true;
+            }
+
+            var repair = new WindowsLockScreenCacheRepair(root, cache, new NoOpCachePermission(),
+                new WpfLockScreenCacheImageEncoder());
+            var snapshot = new LockScreenRestoreSnapshot(LockScreenRestoreSnapshot.CurrentVersion,
+                LockScreenBackgroundMode.Picture, 0, 0, null, null, "temporary.jpg", new string('A', 64),
+                DateTimeOffset.UtcNow, true);
+
+            bool rejected = false;
+            try
+            {
+                repair.ReconcileVariantsForMaster(snapshot, masterHash, StillCurrent, CancellationToken.None);
+            }
+            catch (IOException)
+            {
+                rejected = true;
+            }
+
+            Require(rejected && replacementObserved && HashFile(variant) == variantHash &&
+                    HashFile(master) == changedMasterHash &&
+                    File.GetLastWriteTimeUtc(master) == masterWrite,
+                "A master changed during restore-variant replacement must roll the old variant back byte-for-byte.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static void VerifyQuarantinePathRejectsReparsePoints()
     {
         Require(!LockScreenPathSafetyPolicy.IsReparseFree(FileAttributes.ReparsePoint) &&
@@ -543,6 +607,132 @@ internal static class Program
             "An unauthorized transient restore failure must remain retryable and must not block the journal permanently.");
     }
 
+    private static async Task VerifyTransientCompleteRecoveryIoRemainsRetryableAsync()
+    {
+        DateTimeOffset deadline = new(2026, 12, 13, 10, 0, 0, TimeSpan.Zero);
+        LockScreenRestoreSnapshot pending = new(
+            LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, "temporary.png", new string('A', 64), deadline, true);
+        var store = new MemoryRestoreStore(pending);
+        var backend = new WorkflowBackend
+        {
+            Ownership = LockScreenImageOwnership.TemporaryImage,
+            TransientCompleteRecoveryFailures = 1
+        };
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult? first = null;
+        Exception? failure = null;
+        try { first = await transaction.RestoreAsync(CancellationToken.None); }
+        catch (Exception ex) { failure = ex; }
+
+        Require(failure is null && first == LockScreenTransactionResult.PendingVerification &&
+                store.Snapshot is not null && store.Snapshot.RestoreBlockedReason is null && !store.Deleted,
+            "A transient cache-recovery I/O failure must remain retryable and must not block the journal permanently.");
+
+        if (first == LockScreenTransactionResult.PendingVerification)
+        {
+            LockScreenTransactionResult retry = await transaction.RestoreAsync(CancellationToken.None);
+            Require(retry == LockScreenTransactionResult.Restored && store.Snapshot is null && store.Deleted,
+                "A retry after transient cache-recovery I/O must complete normally and close the recovered journal.");
+        }
+    }
+
+    private static async Task VerifyTransientCaptureIoRemainsRetryableAsync()
+    {
+        Exception[] transientFailures =
+        [
+            new IOException("Injected transient lock-screen capture I/O failure."),
+            new UnauthorizedAccessException("Injected transient lock-screen capture ACL failure."),
+            new System.Security.SecurityException("Injected transient lock-screen capture security failure."),
+            new TimeoutException("Injected transient lock-screen capture timeout.")
+        ];
+        foreach (Exception transientFailure in transientFailures)
+        {
+            DateTimeOffset deadline = new(2026, 12, 13, 11, 0, 0, TimeSpan.Zero);
+            LockScreenRestoreSnapshot captured = new(
+                LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+                null, null, "temporary.png", new string('A', 64), deadline, false);
+            var store = new MemoryRestoreStore(null);
+            var backend = new WorkflowBackend
+            {
+                CaptureFailure = transientFailure,
+                CaptureResult = captured
+            };
+            var transaction = new LockScreenImageTransaction(backend, store);
+
+            LockScreenTransactionResult? first = null;
+            Exception? failure = null;
+            try
+            {
+                first = await transaction.BeginOrExtendAsync("prayer.png", deadline.AddMinutes(-1),
+                    CancellationToken.None, TimeSpan.FromMinutes(1));
+            }
+            catch (Exception ex) { failure = ex; }
+
+            Require(failure is null && first == LockScreenTransactionResult.PendingVerification &&
+                    backend.ApplyCalls == 0 && store.Snapshot is null && !store.Deleted,
+                $"A transient {transientFailure.GetType().Name} capture failure must return a retryable result " +
+                "without applying or journaling an image.");
+
+            if (first == LockScreenTransactionResult.PendingVerification)
+            {
+                backend.CaptureFailure = null;
+                LockScreenTransactionResult retry = await transaction.BeginOrExtendAsync("prayer.png", deadline.AddMinutes(-1),
+                    CancellationToken.None, TimeSpan.FromMinutes(1));
+                Require(retry == LockScreenTransactionResult.Applied && backend.ApplyCalls == 1 &&
+                        store.Snapshot is { IsApplied: true },
+                    $"A retry after transient {transientFailure.GetType().Name} capture failure must apply normally.");
+            }
+        }
+    }
+
+    private static async Task VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-repair-target-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        string outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(managed);
+        Directory.CreateDirectory(outside);
+        try
+        {
+            string source = Path.Combine(outside, "user-photo.bmp");
+            File.WriteAllBytes(source, "synthetic-bmp"u8.ToArray());
+            string temporary = Path.Combine(managed,
+                LockScreenStatePaths.TemporaryImagePrefix + "blocked.bmp");
+            File.WriteAllBytes(temporary, "synthetic-bmp"u8.ToArray());
+            var store = new FileLockScreenRestoreStore(managed);
+            var blocked = new LockScreenRestoreSnapshot(
+                LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
+                null, null, temporary, HashFile(temporary), DateTimeOffset.UtcNow, true,
+                RestoreRequested: true, PreviousImageUnavailable: true)
+            {
+                RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource
+            };
+            store.Save(blocked);
+            var native = new RepairVerificationFailureNative();
+            var service = new LockScreenModeRepair(managed, native, safetyProbe: () => new LockScreenSafetyInfo(
+                true, LockScreenBackgroundMode.Picture, true, false, true, "Host smoke safety probe."));
+
+            Exception? failure = null;
+            try { await service.ReapplyPictureAsync(source, CancellationToken.None); }
+            catch (Exception ex) { failure = ex; }
+
+            string[] targets = Directory.Exists(managed)
+                ? Directory.EnumerateFiles(managed, LockScreenModeRepair.RepairImagePrefix + "*").ToArray()
+                : [];
+            Require(failure is IOException && native.ImageWriteCalls == 1 && targets.Length == 1 &&
+                    File.Exists(targets[0]) && native.CurrentImagePath == targets[0] &&
+                    store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                    new LockScreenRepairProvenanceStore(managed).Load() is null,
+                "A Picture setter that may already be active must keep its target copy when later verification fails.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static LockScreenRestoreSnapshot CreateBlockedSnapshot(DateTimeOffset deadline) =>
         new(LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
             null, null, "temporary.png", new string('A', 64), deadline, true,
@@ -587,12 +777,22 @@ internal static class Program
         internal LockScreenImageOwnership Ownership { get; set; } = LockScreenImageOwnership.TemporaryImage;
         internal int TransientRestoreFailures { get; set; }
         internal Exception? TransientRestoreFailure { get; set; }
+        internal int TransientCompleteRecoveryFailures { get; set; }
+        internal Exception? CaptureFailure { get; set; }
+        internal LockScreenRestoreSnapshot? CaptureResult { get; set; }
         internal int ApplyCalls { get; private set; }
         internal bool AlreadyRestored { get; set; }
         private bool _restored;
 
         public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
-            throw new InvalidOperationException("The test must not capture a new transaction.");
+            CaptureResult ?? throw new InvalidOperationException("The test must not capture a new transaction.");
+
+        public Task<LockScreenRestoreSnapshot> CaptureSnapshotAsync(string imagePath, DateTimeOffset restoreAtUtc,
+            CancellationToken cancellationToken)
+        {
+            if (CaptureFailure is not null) throw CaptureFailure;
+            return Task.FromResult(CaptureSnapshot(imagePath, restoreAtUtc));
+        }
 
         public Task ApplyTemporaryImageAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
         {
@@ -625,8 +825,57 @@ internal static class Program
         }
 
         public bool IsRestored(LockScreenRestoreSnapshot snapshot) => AlreadyRestored || _restored;
+
+        public void CompleteRecovery(LockScreenRestoreSnapshot snapshot)
+        {
+            if (TransientCompleteRecoveryFailures > 0)
+            {
+                TransientCompleteRecoveryFailures--;
+                throw new IOException("Injected transient cache-recovery I/O failure.");
+            }
+        }
+
         public void Cleanup(LockScreenRestoreSnapshot snapshot) { }
     }
+
+    private sealed class NoOpCachePermission : ILockScreenCachePermission
+    {
+        public void EnsureAccess() { }
+    }
+
+    private sealed class RepairVerificationFailureNative : ILockScreenNativePlatform
+    {
+        private int _modeReads;
+
+        internal string? CurrentImagePath { get; private set; }
+        internal int ImageWriteCalls { get; private set; }
+
+        public bool MatchesSpotlightCreative(string sha256) => false;
+        public bool IsSupported() => true;
+
+        public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags()
+        {
+            _modeReads++;
+            if (_modeReads == 2) throw new IOException("Injected Picture verification failure.");
+            return (0, 0);
+        }
+
+        public string GetCurrentLocalImagePath() =>
+            CurrentImagePath ?? throw new FileNotFoundException("Host smoke has no current image.");
+
+        public Task SetImageAsync(string imagePath, Func<bool> canWrite, CancellationToken cancellationToken)
+        {
+            if (!canWrite()) throw new InvalidOperationException("Host smoke ownership guard rejected the write.");
+            ImageWriteCalls++;
+            CurrentImagePath = imagePath;
+            return Task.CompletedTask;
+        }
+
+        public void WriteModeFlags(int slideshowEnabled, int spotlightEnabled, Func<bool>? canWrite = null) { }
+    }
+
+    private static string HashFile(string path) =>
+        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
     private static void Require(bool condition, string message)
     {

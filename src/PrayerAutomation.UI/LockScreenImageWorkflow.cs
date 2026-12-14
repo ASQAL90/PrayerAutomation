@@ -70,6 +70,17 @@ internal sealed class LockScreenPreviousImageUnverifiedException(Exception? inne
 /// <summary>The copied bytes did not match the already verified source image.</summary>
 internal sealed class LockScreenImageIntegrityException(string message) : IOException(message);
 
+/// <summary>Classifies temporary capture failures that must be retried without changing Windows.</summary>
+internal static class LockScreenTransientCaptureFailure
+{
+    /// <summary>Returns true for temporary I/O, access, and timeout failures.</summary>
+    /// <param name="exception">The exception raised while capturing the previous state.</param>
+    /// <returns>True when the capture can be retried safely.</returns>
+    internal static bool IsTransient(Exception exception) =>
+        exception is UnauthorizedAccessException or System.Security.SecurityException or TimeoutException ||
+        exception is IOException io && io is not FileNotFoundException && io is not DirectoryNotFoundException;
+}
+
 /// <summary>One derived Windows cache file and its application-managed original backup.</summary>
 internal sealed record LockScreenCacheBackup(
     string TargetPath,
@@ -376,6 +387,12 @@ internal sealed class LockScreenImageTransaction
             {
                 return LockScreenTransactionResult.PreviousImageUnverified;
             }
+            catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+            {
+                // A file lock, ACL transition, or timeout does not prove that the
+                // previous source is absent. Retry the capture without changing Windows.
+                return LockScreenTransactionResult.PendingVerification;
+            }
             try
             {
                 if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion)
@@ -630,14 +647,14 @@ internal sealed class LockScreenImageTransaction
         pending = pending with { RestoreRequested = true };
         if (await _backend.ShowExpiryMosqueAsync(pending, _store.Save, expiryTickUtc, cancellationToken).ConfigureAwait(false))
             return LockScreenTransactionResult.PendingVerification;
-        _store.Save(pending);
-        // Restore derived cache bytes before the final native image/mode operation.
-        // This gives Windows a chance to reread the original generation instead of
-        // leaving LockApp on the temporary cached image. The journal stays in place
-        // until native verification completes, so a failure is retryable.
-        await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
         try
         {
+            _store.Save(pending);
+            // Restore derived cache bytes before the final native image/mode operation.
+            // This gives Windows a chance to reread the original generation instead of
+            // leaving LockApp on the temporary cached image. The journal stays in place
+            // until native verification completes, so a failure is retryable.
+            await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
             await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
         }
         catch (LockScreenPreviousImageUnverifiedException)

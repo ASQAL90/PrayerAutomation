@@ -16,12 +16,14 @@ internal static class LockScreenBridgeSmoke
         VerifySpotlightAssetProof(root);
         VerifySpotlightSettingsReset(root);
         VerifyRestoreVariantReconciliation(root);
+        VerifyRestoreVariantCommitBoundaryRollsBackChangedMaster(root);
         await VerifyRotationStopsWithoutCacheProofAsync(root);
         await VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(root);
         VerifyStaleMosqueVariant(root);
         VerifyMtimeAndJournalDoNotAuthorizeUserVariant(root);
         VerifyCacheCommitBoundaryRejectsChangedMaster(root);
         VerifyCacheCommitBoundaryRollsBackMasterChangedDuringReplacement(root);
+        await VerifyTransientCaptureFailureRemainsRetryableAsync(root);
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
             await VerifyMosqueCleanupOrderingAsync(root, mode);
         await VerifyStreamCaptureAndJournalAsync(root);
@@ -163,6 +165,65 @@ internal static class LockScreenBridgeSmoke
         Console.WriteLine("PASS: restored slots reconcile stale resolution variants from their own master.");
     }
 
+    private static void VerifyRestoreVariantCommitBoundaryRollsBackChangedMaster(string root)
+    {
+        string directory = NewDirectory(root, "restore-reconcile-commit-race");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        string prayer = Path.Combine(directory, "prayer.png");
+        string mosque = Path.Combine(directory, "mosque.jpg");
+        string externalMaster = Path.Combine(directory, "external-master.jpg");
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(prayer)) art.CopyTo(output);
+        using (Stream art = LockScreenBundledAssets.OpenFallbackMosque(null))
+        using (FileStream output = File.Create(mosque)) art.CopyTo(output);
+        File.WriteAllBytes(externalMaster, SyntheticJpeg);
+
+        var encoder = new WpfLockScreenCacheImageEncoder();
+        string master = Path.Combine(slot, "LockScreen.jpg");
+        string variant = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+        encoder.Encode(prayer, master, 800, 600);
+        encoder.Encode(mosque, variant, 640, 480);
+        DateTime masterWrite = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(variant, masterWrite.AddMinutes(-2));
+        File.SetLastWriteTimeUtc(master, masterWrite);
+        string masterHash = Hash(master);
+        string variantHash = Hash(variant);
+        string externalHash = Hash(externalMaster);
+        bool replacementObserved = false;
+        bool StillCurrent()
+        {
+            if (!replacementObserved && !string.Equals(Hash(variant), variantHash, StringComparison.OrdinalIgnoreCase))
+            {
+                replacementObserved = true;
+                File.WriteAllBytes(master, File.ReadAllBytes(externalMaster));
+                File.SetLastWriteTimeUtc(master, masterWrite);
+            }
+            return true;
+        }
+
+        var repair = new WindowsLockScreenCacheRepair(directory, cache, new SyntheticCachePermission(), encoder);
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, prayer, Hash(prayer), DateTimeOffset.UtcNow, true);
+        bool rejected = false;
+        try
+        {
+            repair.ReconcileVariantsForMaster(snapshot, masterHash, StillCurrent, CancellationToken.None);
+        }
+        catch (IOException)
+        {
+            rejected = true;
+        }
+
+        Require(rejected && replacementObserved && Hash(variant) == variantHash &&
+                Hash(master) == externalHash && File.GetLastWriteTimeUtc(master) == masterWrite &&
+                !Directory.EnumerateFiles(slot, "*.ayojamaah.tmp").Any() &&
+                !Directory.EnumerateFiles(slot, "*.ayojamaah-replaced.tmp").Any(),
+            "A master changed during restore-variant replacement must reject the commit and restore the exact displaced variant generation.");
+        Console.WriteLine("PASS: a cache master changed during restore-variant replacement rolls the previous variant back.");
+    }
+
     private static async Task VerifyRotationStopsWithoutCacheProofAsync(string root)
     {
         string directory = NewDirectory(root, "rotation-stops");
@@ -197,6 +258,45 @@ internal static class LockScreenBridgeSmoke
         Require(native.CurrentImagePath == image && native.ImageWriteCalls == writes,
             "A stopped rotation must not select another photo later.");
         Console.WriteLine("PASS: rotation stops when the cache cannot prove the mosque slot.");
+    }
+
+    private static async Task VerifyTransientCaptureFailureRemainsRetryableAsync(string root)
+    {
+        Exception[] transientFailures =
+        [
+            new IOException("Injected transient lock-screen capture I/O failure."),
+            new UnauthorizedAccessException("Injected transient lock-screen capture ACL failure."),
+            new System.Security.SecurityException("Injected transient lock-screen capture security failure."),
+            new TimeoutException("Injected transient lock-screen capture timeout.")
+        ];
+        foreach (Exception transientFailure in transientFailures)
+        {
+            foreach (bool spotlight in new[] { false, true })
+            {
+                string directory = NewDirectory(root,
+                    "transient-capture-" + transientFailure.GetType().Name + "-" + spotlight);
+                string prayer = Path.Combine(directory, "prayer.png");
+                File.WriteAllBytes(prayer, SyntheticJpeg);
+                var native = new IsolatedLockScreenPlatform { ModeFlags = spotlight ? (0, 1) : (0, 0) };
+                if (spotlight)
+                    native.CaptureStreamFailure = transientFailure;
+                else
+                    native.CurrentImagePathFailure = transientFailure;
+                var store = new FileLockScreenRestoreStore(directory);
+                var transaction = new LockScreenImageTransaction(
+                    new WindowsLockScreenImageBackend(directory: directory, native: native, readSessionLocked: () => false),
+                    store);
+
+                LockScreenTransactionResult result = await transaction.BeginOrExtendAsync(
+                    prayer, DateTimeOffset.UtcNow, CancellationToken.None, TimeSpan.FromMinutes(1));
+
+                Require(result == LockScreenTransactionResult.PendingVerification &&
+                        native.ImageWriteCalls == 0 && store.Load() is null,
+                    $"A transient {transientFailure.GetType().Name} failure during " +
+                    $"{spotlight switch { false => "Picture", true => "Spotlight" }} capture must remain retryable " +
+                    "without applying or journaling an image.");
+            }
+        }
     }
 
     private static async Task VerifyUnverifiedOriginalUsesMosqueWhileLockedAsync(string root)

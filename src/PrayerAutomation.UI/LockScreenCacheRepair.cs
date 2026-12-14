@@ -283,8 +283,19 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 File.GetLastWriteTimeUtc(target) >= masterWrite || ComputeSha256(target) != existing) return;
             LockScreenCacheBackup? backup = snapshot.CacheBackups.FirstOrDefault(item =>
                 string.Equals(item.TargetPath, target, StringComparison.OrdinalIgnoreCase));
+            string replacementHash = ComputeSha256(staged);
             ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
-                ComputeSha256(staged), existing, cancellationToken);
+                replacementHash, existing, cancellationToken, () =>
+                {
+                    if (!stillCurrent()) return false;
+                    bool masterStillMatches = string.Equals(
+                        ComputeSha256(master), masterSha256, StringComparison.OrdinalIgnoreCase);
+                    bool masterTimestampUnchanged = File.GetLastWriteTimeUtc(master) == masterWrite;
+                    bool targetHasReplacement = string.Equals(
+                        ComputeSha256(target), replacementHash, StringComparison.OrdinalIgnoreCase);
+                    return LockScreenCacheProofPolicy.CanCommitVariantReplacement(
+                        masterStillMatches, masterTimestampUnchanged, targetHasReplacement);
+                });
             Trace("restore-variant-reconciled",
                 $"slot={Path.GetFileName(Path.GetDirectoryName(target))} visual=unverified");
         }
