@@ -27,7 +27,7 @@
 - **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture. Tombol di jendela lalu mengembalikan mode ke Spotlight dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
 - Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir semua langkah. Jurnal `no-verified-source` hanya bisa diselesaikan lewat Picture; Slideshow, Spotlight, reset, dan reload LockApp tetap diblokir selama jurnal itu ada.
 - Bila registry kebijakan tidak bisa dibaca, status menjadi **belum dapat dipastikan**, bukan “tidak dikelola”. Aplikasi berhenti sebelum mengubah gambar atau mode dan tidak menyebut komputer dikelola organisasi. Pemicu sholat berikutnya mencoba lagi.
-- Pemicu sholat terjadwal juga berhenti sebelum snapshot, apply, atau jurnal bila status kebijakan belum terbaca. Hasilnya `PendingVerification` dan dicoba lagi pada pemicu berikutnya.
+- Pemicu sholat terjadwal tidak membuat snapshot, tidak apply, dan tidak menulis jurnal baru bila status kebijakan belum terbaca. Catatan lama yang sudah tidak cocok dengan gambar Windows dibersihkan lebih dulu. Hasilnya `PendingVerification` dan dicoba lagi pada pemicu berikutnya.
 - Panel **✓ Perbaikan selesai** dicabut saat pemeriksaan status gagal. Panel baru muncul lagi setelah bukti kategori itu terbaca ulang dan cocok.
 - Panel **✓ Perbaikan selesai** memakai bukti per kategori. Picture memerlukan foto pengguna dari luar folder aplikasi; path, hash, dan asal gambarnya harus tersimpan dan cocok. Slideshow memerlukan reload eksplisit dan satu proses LockApp yang terverifikasi. Spotlight memerlukan mode Spotlight, aset yang bisa dipakai, dan hash gambar aktif yang cocok dengan gambar creative yang terdaftar di Windows. Komputer yang dikelola organisasi tidak dimutasi dan tidak mendapat panel selesai.
 - Tindakan perbaikan yang dapat berjalan lama dipindahkan ke worker thread agar jendela tetap responsif. Apply, pemulihan, perawatan cache, perbaikan terpandu, pembatalan eksplisit, dan pemulihan paksa saat update berbagi satu kunci eksekusi di dalam proses, sehingga aksi baru menunggu transaksi sebelumnya selesai. Tautan **Buka pengaturan layar kunci Windows** baru muncul bila perpindahan mode dari aplikasi ditolak Windows.
@@ -58,6 +58,7 @@
 
 - Enumerasi slot riwayat tidak lagi menulis satu baris per slot tiap beberapa detik. Sekarang satu baris ringkasan per enumerasi plus satu baris untuk slot yang dilewati, sehingga bukti transaksi gambar tidak tenggelam.
 - Ekspor diagnostik menambah bagian **Cuplikan transaksi layar kunci** berisi maksimal 80 baris peristiwa snapshot, apply, restore, bridge, rotasi masjid, dan perbaikan mode.
+- Status kebijakan di ekspor diagnostik dan log memakai tiga keadaan. Bila pembacaan gagal, ekspor menulis **tidak dapat dipastikan** dan sumbernya **tidak dapat dibaca**, bukan “tidak terdeteksi”. Log mencatat `state=unreadable` sehingga kegagalan baca terlihat dan perubahannya tidak tertutup oleh keadaan “tidak dikelola”.
 
 ### Karantina
 
