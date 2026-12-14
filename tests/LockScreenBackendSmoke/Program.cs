@@ -54,6 +54,7 @@ try
         "The real backend must accept an isolated native platform so its Windows-operation boundaries can be tested safely.");
     await LockScreenModeValueWriteSmoke.VerifyOwnedSlideshowExpiryFromSpotlightAsync(root);
     await LockScreenBridgeSmoke.RunAsync(root);
+    await LockScreenModeRepairSmoke.RunAsync(root);
     LockScreenModeValueWriteSmoke.VerifyValidTransitionsAndGuards();
     await LockScreenModeValueWriteSmoke.VerifyRestoreSecondValueBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyConfiguredLeaseSurvivesModeDriftAsync(root);

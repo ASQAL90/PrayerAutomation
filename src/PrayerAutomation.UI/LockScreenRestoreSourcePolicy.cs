@@ -31,6 +31,15 @@ internal enum LockScreenLegacyDynamicRestoreDecision
     Blocked
 }
 
+/// <summary>How a version 1 or 2 restore journal may be restored.</summary>
+internal enum LockScreenLegacyRestoreDecision
+{
+    RestorePicture,
+    RestoreNativeBridge,
+    RestoreModeOnly,
+    Blocked
+}
+
 /// <summary>Verifies a restore candidate's current content against its journaled hash.</summary>
 internal static class LockScreenRestoreFileVerifier
 {
@@ -60,6 +69,26 @@ internal static class LockScreenRestoreFileVerifier
 /// </summary>
 internal static class LockScreenRestoreSourcePolicy
 {
+    internal static LockScreenLegacyRestoreDecision DecideLegacyRestore(
+        int version, LockScreenBackgroundMode mode,
+        bool previousVerified, bool previousIsApplicationArtwork,
+        bool bridgeVerified, bool bridgeIsApplicationArtwork,
+        LockScreenBridgeSource bridgeSource)
+    {
+        if (mode == LockScreenBackgroundMode.Picture)
+            return previousVerified && !previousIsApplicationArtwork
+                ? LockScreenLegacyRestoreDecision.RestorePicture
+                : LockScreenLegacyRestoreDecision.Blocked;
+
+        if (version < 2)
+            return LockScreenLegacyRestoreDecision.RestoreModeOnly;
+
+        return bridgeVerified && !bridgeIsApplicationArtwork &&
+               bridgeSource == LockScreenBridgeSource.NativeStream
+            ? LockScreenLegacyRestoreDecision.RestoreNativeBridge
+            : LockScreenLegacyRestoreDecision.Blocked;
+    }
+
     internal static LockScreenLegacyDynamicRestoreDecision DecideLegacyDynamicRestore(
         int version, bool hasBridgePath, LockScreenBridgeSource bridgeSource) =>
         version >= 2 && hasBridgePath

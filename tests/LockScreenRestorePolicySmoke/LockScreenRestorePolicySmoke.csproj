@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="LockScreenCacheProofPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="LockScreenCacheAtomicReplacement.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenDiagnosticFilter.cs" Link="LockScreenDiagnosticFilter.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />

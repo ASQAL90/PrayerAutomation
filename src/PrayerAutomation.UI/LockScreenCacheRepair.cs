@@ -205,8 +205,20 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 if (!stillSelected() || !LockScreenCacheProofPolicy.CanCommitVariantReplacement(
                         masterStillMatches, masterTimestampUnchanged, targetUnchanged)) return;
 
+                string replacementHash = ComputeSha256(staged);
                 ReplaceVerified(staged, target, File.GetAttributes(target), backup?.OwnerToken ?? Guid.NewGuid().ToString("N"),
-                    ComputeSha256(staged), existing, cancellationToken);
+                    replacementHash, existing, cancellationToken, () =>
+                    {
+                        if (!stillSelected()) return false;
+                        bool masterContentStillMatches = LockScreenCacheProofPolicy.IsMosqueContent(
+                            ComputeSha256(master), mosque.Sha256, mosque.RenderedSha256,
+                            WindowsLockScreenImageBackend.MatchesReencodedImage(mosque.Path, master, cancellationToken));
+                        bool masterWriteStillUnchanged = File.GetLastWriteTimeUtc(master) == masterWrite;
+                        bool targetHasReplacement = string.Equals(
+                            ComputeSha256(target), replacementHash, StringComparison.OrdinalIgnoreCase);
+                        return LockScreenCacheProofPolicy.CanCommitVariantReplacement(
+                            masterContentStillMatches, masterWriteStillUnchanged, targetHasReplacement);
+                    });
                 Trace("mosque-variant-refreshed", $"slot={Path.GetFileName(Path.GetDirectoryName(target))} visual=unverified");
             }
             finally
@@ -654,47 +666,10 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             expectedHash, expectedReplacedHash, cancellationToken);
 
     private static void ReplaceVerified(string staged, string target, FileAttributes originalAttributes, string ownerToken,
-        string expectedHash, string expectedReplacedHash, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        FileAttributes before = File.GetAttributes(target);
-        string owner = ownerToken.Length == 0 ? "unowned" : ownerToken;
-        string replaced = Path.Combine(Path.GetDirectoryName(target)!,
-            "." + Path.GetFileName(target) + "." + owner + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-replaced.tmp");
-        bool committed = false;
-        try
-        {
-            if ((before & FileAttributes.ReadOnly) != 0)
-                File.SetAttributes(target, before & ~FileAttributes.ReadOnly);
-            File.Replace(staged, target, replaced);
-            if (!string.Equals(ComputeSha256(replaced), expectedReplacedHash, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("A newer external cache generation was replaced unexpectedly; rollback is required.");
-            if (!string.Equals(ComputeSha256(target), expectedHash, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("A derived lock-screen cache replacement failed verification.");
-            committed = true;
-        }
-        finally
-        {
-            if (!committed && File.Exists(replaced))
-            {
-                // Restore the actual replaced generation only while the target still has
-                // our expected new bytes. A newer external target is never overwritten.
-                try
-                {
-                    if (File.Exists(target) &&
-                        string.Equals(ComputeSha256(target), expectedHash, StringComparison.OrdinalIgnoreCase))
-                        File.Replace(replaced, target, destinationBackupFileName: null);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
-            if (committed || !File.Exists(replaced)) TryDelete(replaced);
-            try
-            {
-                if (File.Exists(target)) File.SetAttributes(target, originalAttributes);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
+        string expectedHash, string expectedReplacedHash, CancellationToken cancellationToken,
+        Func<bool>? commitGuard = null) =>
+        LockScreenCacheAtomicReplacement.ReplaceVerified(staged, target, originalAttributes, ownerToken,
+            expectedHash, expectedReplacedHash, cancellationToken, commitGuard);
 
     /// <summary>Returns true when a hash belongs to one of the non-empty known generations.</summary>
     private static bool MatchesGeneration(string currentHash, params string[] expectedHashes) =>

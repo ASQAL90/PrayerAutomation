@@ -21,6 +21,8 @@ internal static class Task3PolicySmoke
         await VerifyExplicitCancellationWaitsForTransactionAsync();
         await VerifyExplicitCancellationWaitsForSchedulerTickAsync();
         await VerifyForcedRestoreWaitsForSchedulerTickAsync();
+        await VerifyTestApplyIsDrainedBeforeCancellationAndForcedRestoreAsync();
+        await VerifyRestoreOnlyRejectsLateSchedulerTicksAsync();
     }
 
     private static void VerifySourceProvenance()
@@ -121,6 +123,15 @@ internal static class Task3PolicySmoke
             Require(LockScreenRepairSourcePolicy.IsEligibleUserSource(
                     userPhoto, Hash(userPhoto), managed, new[] { artworkHash }),
                 "An outside user-selected photo that is not application artwork must remain eligible.");
+
+            string sourceLink = Path.Combine(root, "source-link");
+            Directory.CreateSymbolicLink(sourceLink, managed);
+            string linkedManagedFile = Path.Combine(sourceLink, Path.GetFileName(temporary));
+            bool rejected = !LockScreenRepairSourcePolicy.IsEligibleUserSource(
+                linkedManagedFile, Hash(linkedManagedFile), managed, Array.Empty<string>());
+            Directory.Delete(sourceLink);
+            Require(rejected,
+                "A managed derivative reached through an outside directory link must not be accepted as a user-owned Picture source.");
         }
         finally
         {
@@ -387,11 +398,137 @@ internal static class Task3PolicySmoke
             "Forced update restore must prevent the in-flight tick from applying a new image and leave no journal.");
     }
 
+    private static async Task VerifyTestApplyIsDrainedBeforeCancellationAndForcedRestoreAsync()
+    {
+        bool cancellationWaited = false;
+        bool forcedRestoreWaited = false;
+        bool cancellationLeftNoApply = false;
+        bool forcedRestoreLeftNoApply = false;
+
+        var cancellationProviderEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationReleaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationReleaseApply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationBackend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            cancellationReleaseApply);
+        var cancellationStore = new TransactionMemoryStore();
+        var cancellationTransaction = new LockScreenImageTransaction(cancellationBackend, cancellationStore);
+        using (var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            cancellationTransaction,
+            imagePathProvider: (_, _) =>
+            {
+                cancellationProviderEntered.TrySetResult(true);
+                cancellationReleaseProvider.Task.GetAwaiter().GetResult();
+                return "temporary.png";
+            }))
+        {
+            Task<LockScreenTransactionResult> applyTask = Task.Run(async () =>
+                await scheduler.ApplyTestAsync(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1)));
+            await cancellationProviderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Task cancellationTask = scheduler.CancelPendingRecoveryAsync();
+            await Task.Delay(200);
+            cancellationWaited = !cancellationTask.IsCompleted;
+
+            cancellationReleaseApply.TrySetResult(true);
+            cancellationReleaseProvider.TrySetResult(true);
+            await Task.WhenAll(applyTask, cancellationTask).WaitAsync(TimeSpan.FromSeconds(5));
+            cancellationLeftNoApply = cancellationBackend.ApplyCalls == 0 && !cancellationStore.HasSnapshot;
+        }
+
+        var forcedProviderEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forcedReleaseProvider = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forcedReleaseApply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forcedBackend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            forcedReleaseApply);
+        var forcedStore = new TransactionMemoryStore();
+        var forcedTransaction = new LockScreenImageTransaction(forcedBackend, forcedStore);
+        using var forcedScheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            forcedTransaction,
+            imagePathProvider: (_, _) =>
+            {
+                forcedProviderEntered.TrySetResult(true);
+                forcedReleaseProvider.Task.GetAwaiter().GetResult();
+                return "temporary.png";
+            });
+        Task<LockScreenTransactionResult> forcedApplyTask = Task.Run(async () =>
+            await forcedScheduler.ApplyTestAsync(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1)));
+        await forcedProviderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task<LockScreenTransactionResult> forcedRestoreTask = forcedScheduler.ForceRestoreForUpdateAsync();
+        await Task.Delay(200);
+        forcedRestoreWaited = !forcedRestoreTask.IsCompleted;
+
+        forcedReleaseApply.TrySetResult(true);
+        forcedReleaseProvider.TrySetResult(true);
+        await Task.WhenAll(forcedApplyTask, forcedRestoreTask).WaitAsync(TimeSpan.FromSeconds(5));
+        forcedRestoreLeftNoApply = forcedBackend.ApplyCalls == 0 && !forcedStore.HasSnapshot;
+
+        Require(cancellationWaited && forcedRestoreWaited &&
+                cancellationLeftNoApply && forcedRestoreLeftNoApply,
+            "Cancellation and forced update must drain an in-flight test apply before closing the journal, and the apply must not recreate one afterwards.");
+    }
+
+    private static async Task VerifyRestoreOnlyRejectsLateSchedulerTicksAsync()
+    {
+        var cancellationBackend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var cancellationStore = new TransactionMemoryStore();
+        using (var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            new LockScreenImageTransaction(cancellationBackend, cancellationStore),
+            imagePathProvider: (_, _) => "temporary.png"))
+        {
+            await scheduler.CancelPendingRecoveryAsync();
+            IReadOnlyList<LockScreenTransactionResult> results = await scheduler.ProcessTickAsync(
+                new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero));
+
+            Require(results.Count == 0 && cancellationBackend.ApplyCalls == 0 &&
+                    cancellationBackend.RetryInactiveHistoryCalls == 0,
+                "A scheduler tick that starts after explicit cancellation must be ignored without recovery or apply work.");
+        }
+
+        var forcedBackend = new BlockingApplyBackend(
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var forcedStore = new TransactionMemoryStore();
+        using (var scheduler = new LockScreenImageScheduler(
+            () => true,
+            _ => [new LockScreenPrayerTrigger("Dhuhr", TimeSpan.FromHours(12))],
+            () => TimeZoneInfo.Utc,
+            null,
+            new LockScreenImageTransaction(forcedBackend, forcedStore),
+            imagePathProvider: (_, _) => "temporary.png"))
+        {
+            await scheduler.ForceRestoreForUpdateAsync();
+            IReadOnlyList<LockScreenTransactionResult> results = await scheduler.ProcessTickAsync(
+                new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero));
+
+            Require(results.Count == 0 && forcedBackend.ApplyCalls == 0 &&
+                    forcedBackend.RetryInactiveHistoryCalls == 0,
+                "A scheduler tick that starts after forced update restore must be ignored without recovery or apply work.");
+        }
+    }
+
     private sealed class BlockingApplyBackend(
         TaskCompletionSource<bool> applyEntered,
         TaskCompletionSource<bool> releaseApply) : ILockScreenImageBackend
     {
         internal int ApplyCalls { get; private set; }
+        internal int RetryInactiveHistoryCalls { get; private set; }
 
         public LockScreenRestoreSnapshot CaptureSnapshot(string imagePath, DateTimeOffset restoreAtUtc) =>
             new(LockScreenRestoreSnapshot.CurrentVersion, LockScreenBackgroundMode.Picture, 0, 0,
@@ -411,6 +548,11 @@ internal static class Task3PolicySmoke
             LockScreenImageOwnership.TemporaryImage;
         public Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+        public Task RetryInactiveHistoryAsync(CancellationToken cancellationToken)
+        {
+            RetryInactiveHistoryCalls++;
+            return Task.CompletedTask;
+        }
         public bool IsRestored(LockScreenRestoreSnapshot snapshot) => false;
         public void Cleanup(LockScreenRestoreSnapshot snapshot) { }
     }
