@@ -620,12 +620,16 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal string? CurrentImagePath { get; set; }
     /// <summary>Path that models a missing previous Picture source; reading it throws like the production native platform.</summary>
     internal string? MissingImagePath { get; set; }
+    /// <summary>Optional failure returned while reading the current local image path.</summary>
+    internal Exception? CurrentImagePathFailure { get; set; }
     /// <summary>When true, Spotlight mode hides the image URI after mode writes.</summary>
     internal bool HideImageInSpotlight { get; set; }
     /// <summary>Number of restore setters that should reject before falling back to the file setter.</summary>
     internal int RestoreWriteFailures { get; set; }
     /// <summary>When true, the first Spotlight mode write throws once after restoring Spotlight.</summary>
     internal bool FailOnceAfterSpotlightModeWrite { get; set; }
+    /// <summary>When true, a mode read after an image write throws a transient I/O failure.</summary>
+    internal bool FailModeReadAfterImageWrite { get; set; }
     /// <summary>Number of confirmed mode writes.</summary>
     internal int ModeWriteCalls { get; private set; }
     /// <summary>Number of individual mode-flag value writes.</summary>
@@ -663,6 +667,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags()
     {
         ModeReadCalls++;
+        if (FailModeReadAfterImageWrite && ImageWriteCalls > 0)
+            throw new IOException("Synthetic transient mode verification failure.");
         return ModeFlags;
     }
     /// <summary>Returns the fake current image path, counting the read.</summary>
@@ -671,6 +677,7 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     public string GetCurrentLocalImagePath()
     {
         ImageReadCalls++;
+        if (CurrentImagePathFailure is not null) throw CurrentImagePathFailure;
         if (CurrentImagePath is not null) return CurrentImagePath;
         if (MissingImagePath is not null)
             throw new FileNotFoundException("Synthetic missing lock-screen image file.", MissingImagePath);
@@ -681,6 +688,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal byte[] CaptureStreamBytes { get; set; } = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
     /// <summary>When true, the synthetic stream capture fails instead of writing bytes.</summary>
     internal bool FailCaptureStream { get; set; }
+    /// <summary>Optional failure returned while capturing the synthetic lock-screen stream.</summary>
+    internal Exception? CaptureStreamFailure { get; set; }
     /// <summary>Number of synthetic stream captures attempted.</summary>
     internal int CaptureStreamCalls { get; private set; }
     internal string? RenderedHashOverride { get; set; }
@@ -701,6 +710,7 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     {
         CaptureStreamCalls++;
         cancellationToken.ThrowIfCancellationRequested();
+        if (CaptureStreamFailure is not null) throw CaptureStreamFailure;
         if (FailCaptureStream) throw new InvalidOperationException("Synthetic lock-screen stream unavailable.");
         byte[] bytes = RenderedImagePath is null ? CaptureStreamBytes : File.ReadAllBytes(RenderedImagePath);
         await File.WriteAllBytesAsync(destinationPath, bytes, cancellationToken).ConfigureAwait(false);

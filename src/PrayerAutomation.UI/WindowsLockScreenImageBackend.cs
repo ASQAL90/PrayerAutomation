@@ -121,6 +121,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                         previousImageHash = PrepareManagedImage(currentLocalImagePath, previousImagePath, currentLocalImagePath,
                             "previous lock-screen image");
                     }
+                    catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+                    {
+                        throw;
+                    }
                     catch (Exception ex) when (IsBridgeCaptureFailure(ex))
                     {
                         DeleteCaptureFile(previousImagePath, LockScreenStatePaths.RestoreImagePrefix);
@@ -134,6 +138,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 {
                     (bridgeImagePath, bridgeImageHash, bridgeSource) = await CaptureDynamicBridgeAsync(
                         mode, prayerHash, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+                {
+                    throw;
                 }
                 catch (Exception ex) when (ex is LockScreenPreviousImageUnverifiedException || IsBridgeCaptureFailure(ex))
                 {
@@ -190,6 +198,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             return (path, ComputeSha256(path));
         }
         catch (FileNotFoundException ex) { return (path ?? ex.FileName, null); }
+        catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex)) { throw; }
         catch (Exception ex) when (IsVerificationFailure(ex)) { return (path, null); }
     }
 
@@ -234,6 +243,10 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             {
                 throw;
             }
+            catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+            {
+                throw;
+            }
             catch (Exception ex) when (ex is OperationCanceledException || IsBridgeCaptureFailure(ex))
             {
                 throw PreviousImageUnverified("stream-unavailable", ex);
@@ -274,9 +287,13 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             if (mode == LockScreenBackgroundMode.Spotlight)
                 return _native.MatchesSpotlightCreative(hash);
 
-            string? path = TryGetCurrentLocalImagePath();
+            string? path = GetCurrentLocalImagePath();
             return path is not null && !IsManagedCaptureSource(path) &&
                    string.Equals(ComputeSha256(path), hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+        {
+            throw;
         }
         catch (Exception ex) when (IsBridgeCaptureFailure(ex))
         {

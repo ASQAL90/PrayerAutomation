@@ -13,6 +13,7 @@ internal static class LockScreenModeRepairSmoke
     {
         await VerifyPictureRepairRejectsUntrustedSourcesAsync(root);
         await VerifyPictureRepairAcceptsUserSourceAsync(root);
+        await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync(root);
         await VerifySpotlightCompletionRequiresCreativeMatchAsync(root);
         VerifyBlockedJournalScopesServiceMutations(root);
         VerifyManagedDeviceBlocksMutations(root);
@@ -98,6 +99,37 @@ internal static class LockScreenModeRepairSmoke
                     LockScreenBackgroundMode.Picture, LockScreenRepairSource.User,
                     LockScreenRepairRecoveryState.None),
             "A verified outside user photo must be copied and installed with exact provenance before the blocked journal is closed.");
+    }
+
+    private static async Task VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync(string root)
+    {
+        string directory = Path.Combine(root, "repair-target-after-write");
+        string managed = Path.Combine(directory, "managed");
+        string outside = Path.Combine(directory, "outside");
+        Directory.CreateDirectory(managed);
+        Directory.CreateDirectory(outside);
+        string source = WriteBitmap(Path.Combine(outside, "user-photo.bmp"));
+        var store = new FileLockScreenRestoreStore(managed);
+        store.Save(CreateBlockedJournal(managed));
+        var native = new IsolatedLockScreenPlatform
+        {
+            ModeFlags = (0, 0),
+            FailModeReadAfterImageWrite = true
+        };
+        var service = new LockScreenModeRepair(managed, native, safetyProbe: () => UnmanagedSafety);
+
+        Exception? failure = null;
+        try { await service.ReapplyPictureAsync(source, CancellationToken.None); }
+        catch (Exception ex) { failure = ex; }
+
+        string[] targets = Directory.Exists(managed)
+            ? Directory.EnumerateFiles(managed, LockScreenModeRepair.RepairImagePrefix + "*").ToArray()
+            : [];
+        Require(failure is IOException && native.ImageWriteCalls == 1 && targets.Length == 1 &&
+                File.Exists(targets[0]) && native.CurrentImagePath == targets[0] &&
+                store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                new LockScreenRepairProvenanceStore(managed).Load() is null,
+            "A Picture setter that may already be active must keep its target copy when later verification fails.");
     }
 
     private static async Task VerifySpotlightCompletionRequiresCreativeMatchAsync(string root)
