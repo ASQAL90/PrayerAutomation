@@ -78,6 +78,24 @@
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
+        <Style x:Key="RepairCheckBoxText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="14,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type CheckBox}}}" />
+        </Style>
+        <!-- The done state changes only the border and weight. Background and foreground stay
+             with the theme triggers so hover and pressed states keep visible text. -->
+        <Style x:Key="RepairCloseButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="12,4" />
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="done">
+                    <Setter Property="BorderBrush" Value="{DynamicResource SuccessTextBrush}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="DoneMark" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -108,7 +126,8 @@
                         <TextBlock Text="Perbaiki mode layar kunci" FontSize="19" FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
                     </StackPanel>
-                    <Button Grid.Column="1" x:Name="CloseButton" Content="Tutup" Padding="12,4"
+                    <Button Grid.Column="1" x:Name="CloseButton" Content="Tutup"
+                            Style="{StaticResource RepairCloseButton}"
                             IsCancel="True" Click="Close_Click"
                             AutomationProperties.AutomationId="LockScreenModeRepairClose"
                             AutomationProperties.Name="Tutup jendela perbaikan mode layar kunci" />
@@ -153,13 +172,16 @@
                         <Border Style="{StaticResource RepairPanel}" Grid.Row="0">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource RepairSectionTitle}" Text="Gambar layar kunci aktif" />
-                                <Border Height="128" CornerRadius="6" ClipToBounds="True"
+                                <Border x:Name="PreviewBox" Height="128" CornerRadius="6" ClipToBounds="True"
                                         Background="{DynamicResource SurfaceBrush}"
-                                        BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
+                                        BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                                        ToolTip="Membaca gambar aktif…">
                                     <Grid>
                                         <Image x:Name="PreviewImage" Stretch="UniformToFill" />
                                         <TextBlock x:Name="PreviewEmptyText" Text="Belum terbaca"
-                                                   FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontSize="11" TextWrapping="Wrap" TextAlignment="Center"
+                                                   MaxWidth="196" Margin="12,26,12,12"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource MutedTextBrush}" />
                                         <Border x:Name="PreviewBadge" Background="{DynamicResource SurfaceAltBrush}"
                                                 BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
@@ -169,9 +191,6 @@
                                         </Border>
                                     </Grid>
                                 </Border>
-                                <TextBlock x:Name="PreviewNoteText" Style="{StaticResource RepairHint}"
-                                           Margin="0,5,0,0" FontSize="10.5"
-                                           Text="Membaca gambar aktif…" />
                             </StackPanel>
                         </Border>
 
@@ -186,34 +205,41 @@
                                     <TextBlock Style="{StaticResource RepairSectionTitle}" Text="Kategori perbaikan" />
                                     <TextBlock Style="{StaticResource RepairHint}" Margin="0,0,0,7"
                                                Text="Pilih mode yang mau diperbaiki." />
-                                    <Button x:Name="PictureCategoryButton" Style="{StaticResource CategoryButton}"
-                                            Click="PictureCategory_Click"
-                                            AutomationProperties.AutomationId="RepairCategoryPicture">
-                                        <StackPanel>
-                                            <TextBlock Text="Picture (gambar)" FontSize="12" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="PictureCategoryState" Style="{StaticResource RepairHint}"
-                                                       FontSize="10.5" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="SlideshowCategoryButton" Style="{StaticResource CategoryButton}"
-                                            Click="SlideshowCategory_Click"
-                                            AutomationProperties.AutomationId="RepairCategorySlideshow">
-                                        <StackPanel>
-                                            <TextBlock Text="Slideshow (tayangan slide)" FontSize="12" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="SlideshowCategoryState" Style="{StaticResource RepairHint}"
-                                                       FontSize="10.5" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="SpotlightCategoryButton" Style="{StaticResource CategoryButton}"
-                                            Click="SpotlightCategory_Click"
-                                            AutomationProperties.AutomationId="RepairCategorySpotlight">
-                                        <StackPanel>
-                                            <TextBlock Text="Spotlight" FontSize="12" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="SpotlightCategoryState" Style="{StaticResource RepairHint}"
-                                                       FontSize="10.5" />
-                                        </StackPanel>
-                                    </Button>
                                 </StackPanel>
+                                <!-- The category list scrolls so the status button below never leaves the panel. -->
+                                <ScrollViewer Grid.Row="1" Focusable="False"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                              Margin="0,0,2,0">
+                                    <StackPanel>
+                                        <Button x:Name="PictureCategoryButton" Style="{StaticResource CategoryButton}"
+                                                Click="PictureCategory_Click"
+                                                AutomationProperties.AutomationId="RepairCategoryPicture">
+                                            <StackPanel>
+                                                <TextBlock Text="Picture (gambar)" FontSize="12" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="PictureCategoryState" Style="{StaticResource RepairHint}"
+                                                           FontSize="10.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SlideshowCategoryButton" Style="{StaticResource CategoryButton}"
+                                                Click="SlideshowCategory_Click"
+                                                AutomationProperties.AutomationId="RepairCategorySlideshow">
+                                            <StackPanel>
+                                                <TextBlock Text="Slideshow (tayangan slide)" FontSize="12" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="SlideshowCategoryState" Style="{StaticResource RepairHint}"
+                                                           FontSize="10.5" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SpotlightCategoryButton" Style="{StaticResource CategoryButton}"
+                                                Click="SpotlightCategory_Click"
+                                                AutomationProperties.AutomationId="RepairCategorySpotlight">
+                                            <StackPanel>
+                                                <TextBlock Text="Spotlight" FontSize="12" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="SpotlightCategoryState" Style="{StaticResource RepairHint}"
+                                                           FontSize="10.5" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </ScrollViewer>
                                 <Button Grid.Row="2" x:Name="InspectButton" Content="Periksa status sekarang"
                                         FontSize="11.5" Padding="8,4" MinHeight="28" Margin="0,6,0,0"
                                         Click="Inspect_Click" />
@@ -291,7 +317,11 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Style="{StaticResource RepairSectionTitle}" Text="Catatan langkah" />
-                                <StackPanel Grid.Row="1" x:Name="LogList" />
+                                <ScrollViewer Grid.Row="1" x:Name="LogScroll" Focusable="False"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                              Margin="0,0,2,0">
+                                    <StackPanel x:Name="LogList" />
+                                </ScrollViewer>
                             </Grid>
                         </Border>
                     </Grid>
@@ -310,8 +340,7 @@
                                   Checked="AlwaysOnTop_Changed"
                                   Unchecked="AlwaysOnTop_Changed"
                                   AutomationProperties.AutomationId="RepairAlwaysOnTop">
-                            <TextBlock Text="Selalu di atas jendela lain" FontSize="12.5"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type CheckBox}}}" />
+                            <TextBlock Style="{StaticResource RepairCheckBoxText}" Text="Selalu di atas jendela lain" />
                         </CheckBox>
                         <TextBlock Grid.Column="1" x:Name="RefreshStampText" FontSize="10.5"
                                    Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
