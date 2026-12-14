@@ -25,23 +25,26 @@
 - **Picture:** foto asli disalin ke berkas baru, hash-nya diperiksa, lalu dipasang lewat penyetel gambar yang sama dengan transaksi biasa. Berkas asli tidak diubah.
 - **Slideshow:** hanya satu `LockApp.exe` di sesi konsol ini yang dihentikan, setelah path executable, sesi, dan identitas prosesnya diperiksa. Layar yang sedang terkunci menolak tindakan ini.
 - **Spotlight:** state lokal Content Delivery Manager (`settings.dat`, `settings.dat.LOG1`, `settings.dat.LOG2`, `roaming.lock`) dipindah ke cadangan ber-hash setelah mode Windows berada di Picture. Tombol di jendela lalu mengembalikan mode ke Spotlight dan memeriksa hasilnya. Aset, album, dan gambar tidak dihapus.
-- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir langkah yang mengubah gambar atau mode. Jurnal `no-verified-source` yang sudah terblokir tetap bisa diselesaikan lewat Picture; jurnal transaksi aktif tidak pernah ditutup diam-diam.
+- Status dibaca lebih dulu dan tidak ada perubahan yang berjalan diam-diam. Transaksi pemulihan yang masih aktif memblokir semua langkah. Jurnal `no-verified-source` hanya bisa diselesaikan lewat Picture; Slideshow, Spotlight, reset, dan reload LockApp tetap diblokir selama jurnal itu ada.
+- Panel **✓ Perbaikan selesai** memakai bukti per kategori. Picture memerlukan foto pengguna dari luar folder aplikasi; path, hash, dan asal gambarnya harus tersimpan dan cocok. Slideshow memerlukan reload eksplisit dan satu proses LockApp yang terverifikasi. Spotlight memerlukan mode Spotlight, aset yang bisa dipakai, dan hash gambar aktif yang cocok dengan gambar creative yang terdaftar di Windows. Komputer yang dikelola organisasi tidak dimutasi dan tidak mendapat panel selesai.
+- Tindakan perbaikan yang dapat berjalan lama dipindahkan ke worker thread agar jendela tetap responsif. Apply, pemulihan, perawatan cache, perbaikan terpandu, pembatalan eksplisit, dan pemulihan paksa saat update berbagi satu kunci eksekusi di dalam proses, sehingga aksi baru menunggu transaksi sebelumnya selesai. Tautan **Buka pengaturan layar kunci Windows** baru muncul bila perpindahan mode dari aplikasi ditolak Windows.
 
 ### Pemulihan gambar yang benar
 
-- Tombol **Kembalikan gambar semula** sekarang memasang gambar milik pengguna ke sumber Picture **sebelum** flag mode ditulis. Sebelumnya jalur mode dinamis hanya menulis flag tanpa memasang gambar, sehingga gambar sholat tetap menetap di sumber Picture dan muncul lagi saat Picture atau Slideshow dibuka.
-- Pemulihan tidak pernah memasang artwork aplikasi. Gambar sholat, foto masjid bawaan, dan salinan perbaikan tidak boleh menjadi sumber pemulihan. Aturan ini ditegakkan satu tempat (`LockScreenRestoreSourcePolicy`) dan diuji otomatis.
-- Bila tidak ada gambar milik pengguna yang bisa dibuktikan, pemulihan berhenti fail-closed: hasilnya **Gambar sebelumnya berubah atau tidak bisa diperiksa**, jurnal tidak ditutup diam-diam, dan alasan tersimpan sebagai `no-verified-source`. Percobaan otomatis berhenti mengulang sampai pengguna menyelesaikan lewat jendela Perbaiki mode.
+- Bila gambar milik pengguna berhasil diverifikasi, tombol **Kembalikan gambar semula** memasangnya ke sumber Picture **sebelum** flag mode ditulis. Sebelumnya jalur mode dinamis hanya menulis flag tanpa memasang gambar, sehingga gambar sholat tetap menetap di sumber Picture dan muncul lagi saat Picture atau Slideshow dibuka. Tanpa sumber yang terverifikasi, pemulihan berhenti dan flag mode tidak ditulis.
+- Pemulihan hanya memakai gambar asli Picture yang hash-nya cocok atau bridge dari stream native Windows yang sumbernya terbukti. Render sholat, foto masjid bawaan, salinan perbaikan, serta cache atau riwayat Windows tanpa asal yang terbukti tidak boleh dipasang sebagai sumber pemulihan. Aturan ini ditegakkan satu tempat (`LockScreenRestoreSourcePolicy`) dan diuji otomatis.
+- Bila tidak ada gambar milik pengguna yang bisa dibuktikan, pemulihan berhenti fail-closed: hasilnya **Gambar sebelumnya berubah atau tidak bisa diperiksa**, jurnal tidak ditutup diam-diam, dan alasan tersimpan sebagai `no-verified-source`. Jurnal terblokir tetap ada setelah update, restart, atau pemicu sholat berikutnya. Catatan itu baru ditutup setelah pengguna memasang foto miliknya lewat Picture; pemeriksaan dan penghapusan dilakukan sebagai satu operasi terlindungi agar jurnal transaksi yang lebih baru tidak ikut terhapus.
+- Galat I/O sementara tetap dapat dicoba ulang sebagai `PendingVerification`. Status `no-verified-source` hanya dipakai bila memang tidak ada sumber yang bisa dibuktikan.
 - Penangkapan gambar asal mengabaikan render sholat lama dan salinan perbaikan yang tertinggal, sehingga berkas yang bukan milik pengguna tidak pernah dipakai sebagai “gambar semula”.
 - Jejak baru untuk bukti: `restore-picture-source owned=yes|no path=…` dan `restore-skip reason=…`. Keduanya masuk ke ekspor diagnostik.
 
 ### Jendela Perbaiki mode layar kunci yang ditulis ulang
 
 - Tata letak mengikuti mock yang disetujui: pratinjau gambar aktif dan daftar kategori di kolom kiri, panduan langkah di tengah, status dan catatan langkah di kanan. Jendela memakai header khusus dengan tombol **Tutup** di kanan atas dan bisa digeser, tanpa scrollbar.
-- Status dibaca otomatis tiap tiga detik. Menit peng refreshed, jam, slot cache, state Spotlight, status LockApp, dan sumber gambar Picture ikut segarkan tanpa perlu menekan tombol.
-- Pratinjau gambar layar kunci aktif memakai berkas gambar yang sama dengan pemeriksaan status, dengan penanda **Gambar aplikasi**, **Gambar pengguna**, atau **Gambar kebijakan**.
+- Status dibaca otomatis tiap tiga detik. Menit pengingat, jam, slot cache, state Spotlight, status LockApp, dan sumber gambar Picture ikut disegarkan tanpa perlu menekan tombol.
+- Pratinjau gambar layar kunci aktif memakai berkas gambar yang sama dengan pemeriksaan status. Penandanya membedakan **Gambar aplikasi**, **Gambar pengguna**, **Gambar kebijakan**, dan **belum dapat dipastikan**.
 - Mode bisa dipindah dari dalam jendela lewat flag mode Windows, dengan dialog konfirmasi dan pemeriksaan ulang flag. Bila Windows menolak, jalan lewat Pengaturan Windows ditampilkan sebagai cadangan. Mode tidak pernah diam-diam diganti.
-- Kemajuan disimpan per kategori. Menyelesaikan Picture tidak menandai Slideshow atau Spotlight selesai. Panel hijau **✓ Perbaikan selesai** muncul hanya setelah pemeriksaan benar-benar lolos, semua langkah berubah menjadi ✓, dan tombol Tutup disorot. Tombol **Mulai lagi dari awal** mengulang kategori itu saja.
+- Kemajuan disimpan per kategori. Menyelesaikan Picture tidak menandai Slideshow atau Spotlight selesai. Panel hijau **✓ Perbaikan selesai** muncul hanya setelah pemeriksaan khusus kategori itu lolos, semua langkah kategori tersebut berubah menjadi ✓, dan tombol Tutup disorot. Tombol **Mulai lagi dari awal** mengulang kategori itu saja.
 
 ### Pengaturan tambahan
 
@@ -53,13 +56,14 @@
 - Enumerasi slot riwayat tidak lagi menulis satu baris per slot tiap beberapa detik. Sekarang satu baris ringkasan per enumerasi plus satu baris untuk slot yang dilewati, sehingga bukti transaksi gambar tidak tenggelam.
 - Ekspor diagnostik menambah bagian **Cuplikan transaksi layar kunci** berisi maksimal 80 baris peristiwa snapshot, apply, restore, bridge, rotasi masjid, dan perbaikan mode.
 
-
 ### Karantina
 
 - Semua slot yang dibersihkan dipindah ke satu folder `HistoryQuarantine`. Sebelumnya tiap proses membuat folder `HistoryQuarantine-<GUID>` sendiri, sehingga salinan menumpuk lebih dari 1 GB dalam sepekan.
 - Nama entri karantina memakai jam komputer, bukan UTC. Folder induknya tetap satu, `HistoryQuarantine`; akhiran berstempel waktu hanya dipakai bila nama slot di dalamnya sudah ada.
 - Berkas dipindahkan, bukan disalin. Ruang langsung kembali dan tidak ada salinan gambar berukuran megabyte yang tersisa.
 - Isi karantina dipangkas 48 jam setelah dipindahkan dan dijaga di bawah 200 MB, dengan berkas terlama dihapus lebih dulu. Folder lama berpola `HistoryQuarantine-*` ikut dipangkas.
+- Sebelum cache masjid ditulis ulang, isi master slot dibandingkan dengan sumber masjid. Timestamp baru atau catatan jurnal saja tidak cukup untuk memberi izin tulis.
+- Folder karantina, target pemindahan, dan seluruh folder yang ada pada rantai target diperiksa sebelum berkas dipindahkan. Reparse point, termasuk junction, ditolak dan tidak pernah diikuti ke lokasi lain.
 
 ## v2.9.7
 
