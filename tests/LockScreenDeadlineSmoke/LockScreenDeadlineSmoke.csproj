@@ -23,6 +23,7 @@
     <Compile Include="../../src/PrayerAutomation.UI/WindowsLockScreenImageBackend.cs" Link="Production/WindowsLockScreenImageBackend.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBundledAssets.cs" Link="Production/LockScreenBundledAssets.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="Production/LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="Production/LockScreenCacheAtomicReplacement.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="Production/LockScreenCacheAccess.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="Production/LockScreenCacheProofPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="Production/LockScreenPathSafetyPolicy.cs" />

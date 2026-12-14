@@ -601,9 +601,18 @@ internal static class LockScreenNativeBoundarySmoke
 internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
 {
     internal bool SpotlightCreativeAvailable { get; set; } = true;
+    internal bool? SpotlightCreativeMatchOverride { get; set; }
+    internal int SpotlightCreativeMatchCalls { get; private set; }
+    internal string? LastSpotlightCreativeHash { get; private set; }
 
-    public bool MatchesSpotlightCreative(string sha256) => SpotlightCreativeAvailable &&
-        sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+    public bool MatchesSpotlightCreative(string sha256)
+    {
+        SpotlightCreativeMatchCalls++;
+        LastSpotlightCreativeHash = sha256;
+        if (SpotlightCreativeMatchOverride is { } overridden) return overridden;
+        return SpotlightCreativeAvailable &&
+            sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+    }
 
     /// <summary>Slideshow and spotlight mode flags currently reported by the fake.</summary>
     internal (int SlideshowEnabled, int SpotlightEnabled) ModeFlags { get; set; }
@@ -623,6 +632,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal int ModeValueWriteCalls { get; private set; }
     /// <summary>Number of mode-flag value writes performed by the most recent <see cref="WriteModeFlags"/> call.</summary>
     internal int LastModeValueWriteCalls { get; private set; }
+    /// <summary>Number of mode-flag reads.</summary>
+    internal int ModeReadCalls { get; private set; }
     /// <summary>Number of ownership-guard invocations.</summary>
     internal int ModeGuardCalls { get; private set; }
     /// <summary>Number of compatibility reads for mode flag values.</summary>
@@ -649,7 +660,11 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     public bool IsSupported() => true;
     /// <summary>Returns the fake mode flags.</summary>
     /// <returns>The slideshow and spotlight mode flags.</returns>
-    public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags() => ModeFlags;
+    public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags()
+    {
+        ModeReadCalls++;
+        return ModeFlags;
+    }
     /// <summary>Returns the fake current image path, counting the read.</summary>
     /// <returns>The current image path.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the synthetic image URI is unavailable.</exception>

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Xml.Linq;
 using PrayerAutomation.UI;
 
@@ -23,6 +24,8 @@ internal static class Program
         VerifyRestoreHashVerificationPreservesTransientFailure();
         VerifyUnprovenWindowsFallbacksAreBlocked();
         VerifyLegacyDynamicBridgeRequiresNativeStreamProvenance();
+        VerifyLegacyRestoreDecision();
+        VerifyAtomicReplacementRollsBackWhenCommitGuardFails();
         VerifyBlockedDecisionCarriesNoPath();
         VerifyDiagnosticTransactionFilterKeepsEvidence();
         VerifyRepairRecoveryStatesAreDistinct();
@@ -171,6 +174,82 @@ internal static class Program
         }
     }
 
+    private static void VerifyLegacyRestoreDecision()
+    {
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    1, LockScreenBackgroundMode.Picture,
+                    previousVerified: true, previousIsApplicationArtwork: false,
+                    bridgeVerified: false, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.None) == LockScreenLegacyRestoreDecision.RestorePicture,
+            "A verified legacy Picture original must remain eligible for restore.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    1, LockScreenBackgroundMode.Picture,
+                    previousVerified: true, previousIsApplicationArtwork: true,
+                    bridgeVerified: false, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.None) == LockScreenLegacyRestoreDecision.Blocked,
+            "A legacy Picture original containing application artwork must be blocked.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    2, LockScreenBackgroundMode.Picture,
+                    previousVerified: false, previousIsApplicationArtwork: false,
+                    bridgeVerified: false, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.None) == LockScreenLegacyRestoreDecision.Blocked,
+            "A missing legacy Picture original must be blocked instead of remaining an active journal.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    2, LockScreenBackgroundMode.Spotlight,
+                    previousVerified: false, previousIsApplicationArtwork: false,
+                    bridgeVerified: true, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.NativeStream) == LockScreenLegacyRestoreDecision.RestoreNativeBridge,
+            "A verified legacy NativeStream bridge must remain eligible for restore.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    2, LockScreenBackgroundMode.Spotlight,
+                    previousVerified: false, previousIsApplicationArtwork: false,
+                    bridgeVerified: true, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.EmbeddedBundle) == LockScreenLegacyRestoreDecision.Blocked,
+            "A legacy EmbeddedBundle bridge must be blocked.");
+        Require(LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+                    1, LockScreenBackgroundMode.Slideshow,
+                    previousVerified: false, previousIsApplicationArtwork: false,
+                    bridgeVerified: false, bridgeIsApplicationArtwork: false,
+                    LockScreenBridgeSource.None) == LockScreenLegacyRestoreDecision.RestoreModeOnly,
+            "A version 1 dynamic journal must remain mode-only for compatibility.");
+    }
+
+    private static void VerifyAtomicReplacementRollsBackWhenCommitGuardFails()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "lockscreen-atomic-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string target = Path.Combine(root, "target.bin");
+            string staged = Path.Combine(root, "staged.bin");
+            byte[] original = [1, 2, 3];
+            byte[] replacement = [4, 5, 6];
+            File.WriteAllBytes(target, original);
+            File.WriteAllBytes(staged, replacement);
+            string originalHash = Convert.ToHexString(SHA256.HashData(original));
+            string replacementHash = Convert.ToHexString(SHA256.HashData(replacement));
+
+            bool rejected = false;
+            try
+            {
+                LockScreenCacheAtomicReplacement.ReplaceVerified(staged, target, FileAttributes.Normal, "owner",
+                    replacementHash, originalHash, CancellationToken.None, () => false);
+            }
+            catch (IOException)
+            {
+                rejected = true;
+            }
+
+            Require(rejected && File.ReadAllBytes(target).SequenceEqual(original) &&
+                    !Directory.EnumerateFiles(root, "*.ayojamaah-replaced.tmp").Any(),
+                "A failed post-replacement commit guard must restore the exact previous target generation.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static void VerifyBlockedDecisionCarriesNoPath()
     {
         LockScreenRestoreSourceDecision decision = LockScreenRestoreSourcePolicy.Choose(
@@ -226,7 +305,6 @@ internal static class Program
     private static void VerifyRepairWindowUsesRecoveryPolicy()
     {
         string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
-        string serviceSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepair.cs"));
 
         Require(windowSource.Contains(
                 "LockScreenRepairRecoveryPolicy.Resolve(pending, status.RestoreBlocked)", StringComparison.Ordinal) &&
@@ -242,25 +320,9 @@ internal static class Program
                     "                    _recoveryState, isPictureRecoveryPath, managedByPolicy)\n" +
                     "                : LockScreenRepairRecoveryPolicy.AllowsVerification(_recoveryState);",
                     StringComparison.Ordinal) &&
+                windowSource.Contains("status.SpotlightImageVerified", StringComparison.Ordinal) &&
                 !windowSource.Contains("Album slide dapat dibaca", StringComparison.Ordinal),
-            "The repair window must distinguish active from blocked recovery, scope mutations per action, run slow work off the dispatcher, and avoid unverified album claims.");
-        Require(serviceSource.Contains(
-                "CanRunRepairAction(out string recoveryMessage", StringComparison.Ordinal) &&
-                serviceSource.Contains(
-                    "snapshot?.RestoreBlockedReason is { Length: > 0 }", StringComparison.Ordinal) &&
-                serviceSource.Contains(
-                    "internal LockScreenRepairOutcome ReloadLockApp()\n    {\n        if (_safetyProbe().ManagedByPolicy)",
-                    StringComparison.Ordinal),
-            "Every state-changing repair service entry point must re-check the journal and managed-policy state before modifying Windows.");
-
-        int eligibilityIndex = serviceSource.IndexOf(
-            "LockScreenRepairSourcePolicy.IsEligibleUserSource(", StringComparison.Ordinal);
-        int copyIndex = serviceSource.IndexOf("CopyVerify(source, target", StringComparison.Ordinal);
-        Require(eligibilityIndex >= 0 && copyIndex > eligibilityIndex,
-            "Picture repair must reject managed and known application artwork before copying or installing it.");
-        Require(serviceSource.Contains("MatchesSpotlightCreative(currentHash)", StringComparison.Ordinal) &&
-                windowSource.Contains("status.SpotlightImageVerified", StringComparison.Ordinal),
-            "Spotlight completion must consume fresh native creative-match evidence and keep that evidence in the repair status.");
+            "The repair window must distinguish active from blocked recovery, scope mutations per action, run slow work off the dispatcher, consume fresh Spotlight evidence, and avoid unverified album claims.");
     }
 
     private static void VerifyGuidedRepairXamlConstraints()

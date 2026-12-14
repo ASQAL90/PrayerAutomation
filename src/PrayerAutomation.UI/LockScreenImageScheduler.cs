@@ -49,9 +49,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
     private DispatcherTimer? _timer;
     private DateTime? _trackedLocalDate;
     private DateTimeOffset _nextRecoveryCheckAtUtc = DateTimeOffset.MinValue;
+    private readonly object _processingSync = new();
     private bool _isProcessing;
     private bool _recoveryPending;
-    private bool _restoreOnly;
+    private volatile bool _restoreOnly;
     private TaskCompletionSource? _processingCompleted;
     private volatile bool _disposed;
 
@@ -158,10 +159,8 @@ internal sealed class LockScreenImageScheduler : IDisposable
         DateTimeOffset nowUtc, bool refreshActiveAfterResume = false)
     {
         ThrowIfDisposed();
-        if (_isProcessing) return Array.Empty<LockScreenTransactionResult>();
-        var processingCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _processingCompleted = processingCompleted;
-        _isProcessing = true;
+        if (!TryBeginProcessing(out TaskCompletionSource? processingCompleted))
+            return Array.Empty<LockScreenTransactionResult>();
         try
         {
             if (_lastTickUtc.HasValue && nowUtc - _lastTickUtc.Value >= TriggerWindow)
@@ -234,8 +233,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
         }
         finally
         {
-            _isProcessing = false;
-            processingCompleted.TrySetResult();
+            EndProcessing(processingCompleted);
         }
     }
 
@@ -256,7 +254,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task ResumeSchedulingAsync(DateTimeOffset nowUtc)
     {
         ThrowIfDisposed();
-        _restoreOnly = false;
+        lock (_processingSync)
+        {
+            _restoreOnly = false;
+        }
         _nextRecoveryCheckAtUtc = DateTimeOffset.MinValue;
         ResetScheduleCache();
         StartTimer();
@@ -268,10 +269,10 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task<LockScreenTransactionResult> StopAndRestoreAsync()
     {
         ThrowIfDisposed();
-        _restoreOnly = true;
+        Task? processing = EnterRestoreOnly();
         ClearExecutionRequest();
         StopTimer();
-        if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
+        if (processing is not null) await processing.ConfigureAwait(false);
         _recoveryPending = true;
         try
         {
@@ -309,7 +310,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task HandleSessionUnlockAsync(DateTimeOffset nowUtc)
     {
         if (_disposed || _restoreOnly || !HasPendingRecovery) return;
-        if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
+        await WaitForProcessingAsync().ConfigureAwait(false);
         if (_disposed || _restoreOnly) return;
         _nextRecoveryCheckAtUtc = DateTimeOffset.MinValue;
         await ProcessTickAsync(nowUtc);
@@ -320,14 +321,15 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task CancelPendingRecoveryAsync()
     {
         ThrowIfDisposed();
-        // Enter restore-only mode before taking the shared gate. A tick that is already
-        // running must be drained before the journal is cleared, otherwise it can apply
-        // a new image and recreate the journal after the explicit cancellation.
-        _restoreOnly = true;
+        // Enter restore-only mode before taking the shared gate. A scheduler tick or
+        // one-minute test apply that is already running must be drained before the
+        // journal is cleared, otherwise it can apply a new image and recreate the
+        // journal after the explicit cancellation.
+        Task? processing = EnterRestoreOnly();
         StopTimer();
         ClearExecutionRequest();
-        if (_isProcessing && _processingCompleted is not null)
-            await _processingCompleted.Task.ConfigureAwait(false);
+        if (processing is not null)
+            await processing.ConfigureAwait(false);
         await _transaction.ClearPendingAsync(CancellationToken.None).ConfigureAwait(false);
         _recoveryPending = false;
     }
@@ -337,7 +339,7 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task<LockScreenTransactionResult> RequestRestoreNowAsync()
     {
         ThrowIfDisposed();
-        if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
+        await WaitForProcessingAsync().ConfigureAwait(false);
         _recoveryPending = true;
         try
         {
@@ -358,13 +360,14 @@ internal sealed class LockScreenImageScheduler : IDisposable
     internal async Task<LockScreenTransactionResult> ForceRestoreForUpdateAsync()
     {
         ThrowIfDisposed();
-        _restoreOnly = true;
+        Task? processing = EnterRestoreOnly();
         StopTimer();
         ClearExecutionRequest();
-        // Match the shutdown path: drain a tick that already entered the scheduler
-        // before forcing the journal closed, so it cannot apply again afterward.
-        if (_isProcessing && _processingCompleted is not null)
-            await _processingCompleted.Task.ConfigureAwait(false);
+        // Match the shutdown path: drain a tick or one-minute test apply that already
+        // entered the scheduler before forcing the journal closed, so it cannot apply
+        // again afterward.
+        if (processing is not null)
+            await processing.ConfigureAwait(false);
         try
         {
             Trace("force-restore-start", DateTimeOffset.UtcNow, "visual=unverified");
@@ -432,23 +435,105 @@ internal sealed class LockScreenImageScheduler : IDisposable
         ThrowIfDisposed();
         if (!_isEnabled())
             throw new InvalidOperationException("Aktifkan dan setujui gambar lock screen sebelum menguji.");
-        if (_isProcessing && _processingCompleted is not null) await _processingCompleted.Task;
-        LockScreenPrayerTrigger trigger = ResolveTestTrigger(nowUtc);
-        string imagePath = ResolveImagePath(trigger.Key, trigger.Time);
-        Trace("test-apply-start", nowUtc, $"scheduled={trigger.Key}@{trigger.Time:hh\\:mm} {DescribeImage(imagePath)}");
-        LockScreenTransactionResult result = await _transaction.BeginOrExtendAsync(
-            imagePath, nowUtc, CancellationToken.None, duration);
-        SynchronizeExecutionRequest(result);
-        if (result is LockScreenTransactionResult.Applied or LockScreenTransactionResult.Extended)
+
+        TaskCompletionSource? processingCompleted = null;
+        while (processingCompleted is null)
         {
-            _nextRecoveryCheckAtUtc = nowUtc.Add(ActiveImagePollInterval);
-            StartTimer();
+            Task? active = GetProcessingTask();
+            if (active is not null)
+            {
+                await active.ConfigureAwait(false);
+                continue;
+            }
+            if (TryBeginProcessing(out processingCompleted)) break;
+            if (_restoreOnly || _disposed) return LockScreenTransactionResult.NoActiveTransaction;
+            await Task.Yield();
         }
-        Trace("test-apply-result", nowUtc, $"result={result} deadlineUtc={ReadDiagnosticDeadline():O}");
-        if (result == LockScreenTransactionResult.ManagedByPolicy)
-            Trace("policy-managed", nowUtc, "managed=yes source=policy visual=unverified");
-        PublishTransactionStatus(result);
-        return result;
+
+        try
+        {
+            if (_restoreOnly || _disposed || !_isEnabled())
+                return LockScreenTransactionResult.NoActiveTransaction;
+            LockScreenPrayerTrigger trigger = ResolveTestTrigger(nowUtc);
+            string imagePath = ResolveImagePath(trigger.Key, trigger.Time);
+            // Cancellation or forced update can begin while the preview image is
+            // rendering. Recheck before the native apply so a restore-only transition
+            // cannot recreate a journal after it has drained this operation.
+            if (_restoreOnly || _disposed || !_isEnabled())
+                return LockScreenTransactionResult.NoActiveTransaction;
+            Trace("test-apply-start", nowUtc, $"scheduled={trigger.Key}@{trigger.Time:hh\\:mm} {DescribeImage(imagePath)}");
+            LockScreenTransactionResult result = await _transaction.BeginOrExtendAsync(
+                imagePath, nowUtc, CancellationToken.None, duration);
+            SynchronizeExecutionRequest(result);
+            if (result is LockScreenTransactionResult.Applied or LockScreenTransactionResult.Extended)
+            {
+                _nextRecoveryCheckAtUtc = nowUtc.Add(ActiveImagePollInterval);
+                StartTimer();
+            }
+            Trace("test-apply-result", nowUtc, $"result={result} deadlineUtc={ReadDiagnosticDeadline():O}");
+            if (result == LockScreenTransactionResult.ManagedByPolicy)
+                Trace("policy-managed", nowUtc, "managed=yes source=policy visual=unverified");
+            PublishTransactionStatus(result);
+            return result;
+        }
+        finally
+        {
+            EndProcessing(processingCompleted);
+        }
+    }
+
+    private bool TryBeginProcessing(out TaskCompletionSource? processingCompleted)
+    {
+        lock (_processingSync)
+        {
+            processingCompleted = null;
+            if (_restoreOnly || _disposed || _isProcessing) return false;
+            processingCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _processingCompleted = processingCompleted;
+            _isProcessing = true;
+            return true;
+        }
+    }
+
+    private void EndProcessing(TaskCompletionSource? processingCompleted)
+    {
+        if (processingCompleted is null) return;
+        lock (_processingSync)
+        {
+            if (ReferenceEquals(_processingCompleted, processingCompleted))
+            {
+                _isProcessing = false;
+                _processingCompleted = null;
+            }
+        }
+        processingCompleted.TrySetResult();
+    }
+
+    private Task? GetProcessingTask()
+    {
+        lock (_processingSync)
+        {
+            return _processingCompleted?.Task;
+        }
+    }
+
+    private Task? EnterRestoreOnly()
+    {
+        lock (_processingSync)
+        {
+            _restoreOnly = true;
+            return _processingCompleted?.Task;
+        }
+    }
+
+    private async Task WaitForProcessingAsync()
+    {
+        while (true)
+        {
+            Task? active = GetProcessingTask();
+            if (active is null) return;
+            await active.ConfigureAwait(false);
+        }
     }
 
     /// <summary>Chooses the next essential prayer today for a preview image, with a stable fallback.</summary>

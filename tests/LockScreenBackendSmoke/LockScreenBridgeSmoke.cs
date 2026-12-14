@@ -21,6 +21,7 @@ internal static class LockScreenBridgeSmoke
         VerifyStaleMosqueVariant(root);
         VerifyMtimeAndJournalDoNotAuthorizeUserVariant(root);
         VerifyCacheCommitBoundaryRejectsChangedMaster(root);
+        VerifyCacheCommitBoundaryRollsBackMasterChangedDuringReplacement(root);
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
             await VerifyMosqueCleanupOrderingAsync(root, mode);
         await VerifyStreamCaptureAndJournalAsync(root);
@@ -31,7 +32,11 @@ internal static class LockScreenBridgeSmoke
         await VerifyCreativeChangeAtApplySkipsAsync(root);
         await VerifyVersionOneRestoresModeOnlyAsync(root);
         await VerifyBridgeRestoreSelectsBeforeFlagsAsync(root);
-        await VerifyCrashAfterBridgeSkipsSecondSelectionAsync(root);
+        await VerifyEmbeddedBundleBridgeBlocksRestoreAsync(root);
+        await VerifyLegacyPictureRestoreRefusesApplicationArtworkAsync(root);
+        await VerifyLegacyMissingBridgeBlocksRestoreAsync(root);
+        await VerifyLegacyTransientBridgeFailureRemainsRetryableAsync(root);
+        await VerifyForcedUpdateQuarantinesBlockedLegacyRestoreAsync(root);
         VerifyRestoredVerificationRules(root);
         VerifyCleanupFailsClosed(root);
         await VerifyOrphanCleanupIncludesBridgeAsync(root);
@@ -392,6 +397,68 @@ internal static class LockScreenBridgeSmoke
                 !Directory.EnumerateFiles(slot, "*.ayojamaah.tmp").Any(),
             "A master changed after encoding must be rejected by content proof at the replacement boundary.");
         Console.WriteLine("PASS: a cache master changed after encode is rejected before variant replacement.");
+    }
+
+    private static void VerifyCacheCommitBoundaryRollsBackMasterChangedDuringReplacement(string root)
+    {
+        string directory = NewDirectory(root, "cache-commit-race");
+        string cache = Path.Combine(directory, "ReadOnly");
+        string slot = Path.Combine(cache, "LockScreen_A");
+        Directory.CreateDirectory(slot);
+        string prayer = Path.Combine(directory, "prayer.png");
+        string mosque = Path.Combine(directory, "mosque.jpg");
+        string userImage = Path.Combine(directory, "user.jpg");
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(prayer))
+        {
+            art.CopyTo(output);
+        }
+        using (Stream art = LockScreenBundledAssets.OpenFallbackMosque(null))
+        using (FileStream output = File.Create(mosque))
+        {
+            art.CopyTo(output);
+        }
+        using (Stream art = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(userImage))
+        {
+            art.CopyTo(output);
+        }
+
+        var encoder = new WpfLockScreenCacheImageEncoder();
+        string master = Path.Combine(slot, "LockScreen.jpg");
+        string variant = Path.Combine(slot, "LockScreen___640_480_notdimmed.jpg");
+        File.Copy(mosque, master);
+        encoder.Encode(prayer, variant, 640, 480);
+        DateTime masterWrite = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(variant, masterWrite.AddMinutes(-2));
+        File.SetLastWriteTimeUtc(master, masterWrite);
+        string variantHash = Hash(variant);
+        string userHash = Hash(userImage);
+        bool replacementObserved = false;
+        bool StillSelected()
+        {
+            if (!replacementObserved && !string.Equals(Hash(variant), variantHash, StringComparison.OrdinalIgnoreCase))
+            {
+                replacementObserved = true;
+                File.WriteAllBytes(master, File.ReadAllBytes(userImage));
+                File.SetLastWriteTimeUtc(master, masterWrite);
+            }
+            return true;
+        }
+
+        var repair = new WindowsLockScreenCacheRepair(directory, cache, new SyntheticCachePermission(), encoder);
+        var snapshot = new LockScreenRestoreSnapshot(3, LockScreenBackgroundMode.Picture, 0, 0,
+            null, null, prayer, Hash(prayer), DateTimeOffset.UtcNow, true);
+        var mosqueImage = new LockScreenMosqueImage(mosque, Hash(mosque), null, Hash(master));
+
+        repair.RefreshMosqueVariants(snapshot, mosqueImage, StillSelected, CancellationToken.None,
+            new[] { "LockScreen_A" });
+
+        Require(replacementObserved && Hash(variant) == variantHash && Hash(master) == userHash &&
+                File.GetLastWriteTimeUtc(master) == masterWrite &&
+                !Directory.EnumerateFiles(slot, "*.ayojamaah.tmp").Any(),
+            "A master changed during variant replacement must roll the old variant back instead of leaving mosque artwork over a user-image slot.");
+        Console.WriteLine("PASS: a cache master changed during replacement rolls the previous variant back.");
     }
 
     private sealed class MutateMasterAfterEncode(
@@ -763,9 +830,9 @@ internal static class LockScreenBridgeSmoke
             "Both the captured bridge and its fresh repaint copy must remain until cleanup.");
     }
 
-    private static async Task VerifyCrashAfterBridgeSkipsSecondSelectionAsync(string root)
+    private static async Task VerifyEmbeddedBundleBridgeBlocksRestoreAsync(string root)
     {
-        string directory = NewDirectory(root, "bridge-crash-after-selection");
+        string directory = NewDirectory(root, "bridge-embedded-bundle-blocked");
         string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [61, 62]);
         string bridge = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
         var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Spotlight, 0, 1,
@@ -777,11 +844,154 @@ internal static class LockScreenBridgeSmoke
             ModeFlags = (0, 0),
             CurrentImagePath = bridge
         };
-        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native);
-        await backend.RestoreAsync(snapshot, CancellationToken.None);
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        store.Save(snapshot);
 
-        Require(native.ImageWriteCalls == 0 && native.ModeFlags == (0, 1),
-            "A crash after selecting the bridge must resume with flags only, without a second image write.");
+        bool blocked = false;
+        try
+        {
+            await backend.RestoreAsync(snapshot, CancellationToken.None);
+        }
+        catch (LockScreenPreviousImageUnverifiedException)
+        {
+            blocked = true;
+        }
+
+        Require(blocked && native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 &&
+                native.ModeFlags == (0, 0) && File.Exists(bridge),
+            "An EmbeddedBundle v2 bridge must block restore without any native image or mode write.");
+
+        var transaction = new LockScreenImageTransaction(backend, store);
+        LockScreenTransactionResult result = await transaction.RestoreAsync(CancellationToken.None);
+        Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource },
+            "A blocked EmbeddedBundle restore must keep a journal that the explicit Picture repair can resolve.");
+    }
+
+    private static async Task VerifyLegacyPictureRestoreRefusesApplicationArtworkAsync(string root)
+    {
+        foreach (int version in new[] { 1, 2 })
+        {
+            string directory = NewDirectory(root, $"legacy-picture-artwork-v{version}");
+            string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png",
+                [(byte)version, 71, 72]);
+            string previous = Path.Combine(directory,
+                LockScreenStatePaths.RestoreImagePrefix + $"legacy-v{version}.png");
+            using (Stream artwork = LockScreenBundledAssets.OpenPrayerArtwork())
+            using (FileStream output = File.Create(previous))
+            {
+                artwork.CopyTo(output);
+            }
+            var snapshot = new LockScreenRestoreSnapshot(version, LockScreenBackgroundMode.Picture, 0, 0,
+                previous, Hash(previous), temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+                RestoreRequested: true);
+            var store = new FileLockScreenRestoreStore(directory);
+            var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = temporary };
+            var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+                persistSnapshot: store.Save);
+            store.Save(snapshot);
+            var transaction = new LockScreenImageTransaction(backend, store);
+
+            LockScreenTransactionResult result = await transaction.RestoreAsync(CancellationToken.None);
+
+            Require(result == LockScreenTransactionResult.PreviousImageUnverified &&
+                    native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 &&
+                    native.ModeFlags == (0, 0) &&
+                    store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource },
+                $"A version {version} Picture journal containing application artwork must block restore without any native write.");
+        }
+    }
+
+    private static async Task VerifyLegacyMissingBridgeBlocksRestoreAsync(string root)
+    {
+        string directory = NewDirectory(root, "legacy-missing-native-bridge");
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [81, 82]);
+        string bridge = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
+        var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: Hash(bridge),
+            BridgeImageSource: LockScreenBridgeSource.NativeStream);
+        var store = new FileLockScreenRestoreStore(directory);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = temporary };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        store.Save(snapshot);
+        File.Delete(bridge);
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult? result = null;
+        Exception? failure = null;
+        try { result = await transaction.RestoreAsync(CancellationToken.None); }
+        catch (Exception ex) { failure = ex; }
+
+        Require(failure is null && result == LockScreenTransactionResult.PreviousImageUnverified &&
+                native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 &&
+                store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource },
+            "A missing legacy NativeStream source must become a blocked journal, not an active journal that blocks every repair.");
+    }
+
+    private static async Task VerifyLegacyTransientBridgeFailureRemainsRetryableAsync(string root)
+    {
+        string directory = NewDirectory(root, "legacy-transient-native-bridge");
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [91, 92]);
+        string bridge = WriteManaged(directory, LockScreenStatePaths.BridgeImagePrefix, ".jpg", SyntheticJpeg);
+        var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Spotlight, 0, 1,
+            null, null, temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true, BridgeImagePath: bridge, BridgeImageSha256: Hash(bridge),
+            BridgeImageSource: LockScreenBridgeSource.NativeStream);
+        var store = new FileLockScreenRestoreStore(directory);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = temporary };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        store.Save(snapshot);
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        using (FileStream exclusive = new(bridge, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            LockScreenTransactionResult pending = await transaction.RestoreAsync(CancellationToken.None);
+            Require(pending == LockScreenTransactionResult.PendingVerification &&
+                    store.Load() is { RestoreBlockedReason: null },
+                "A transient file lock on a legacy restore source must remain retryable instead of becoming no-verified-source.");
+        }
+
+        LockScreenTransactionResult retry = await transaction.RestoreAsync(CancellationToken.None);
+        Require(retry == LockScreenTransactionResult.Restored && store.Load() is null &&
+                native.ImageWriteCalls == 1 && native.ModeFlags == (0, 1),
+            "A legacy restore must succeed after the transient source lock is released.");
+    }
+
+    private static async Task VerifyForcedUpdateQuarantinesBlockedLegacyRestoreAsync(string root)
+    {
+        string directory = NewDirectory(root, "legacy-forced-update-artwork");
+        string temporary = WriteManaged(directory, LockScreenStatePaths.TemporaryImagePrefix, ".png", [101, 102]);
+        string previous = Path.Combine(directory, LockScreenStatePaths.RestoreImagePrefix + "legacy-artwork.png");
+        using (Stream artwork = LockScreenBundledAssets.OpenPrayerArtwork())
+        using (FileStream output = File.Create(previous))
+        {
+            artwork.CopyTo(output);
+        }
+        var snapshot = new LockScreenRestoreSnapshot(2, LockScreenBackgroundMode.Picture, 0, 0,
+            previous, Hash(previous), temporary, Hash(temporary), DateTimeOffset.UtcNow.AddMinutes(5), true,
+            RestoreRequested: true);
+        var store = new FileLockScreenRestoreStore(directory);
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = temporary };
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
+            persistSnapshot: store.Save);
+        store.Save(snapshot);
+        var transaction = new LockScreenImageTransaction(backend, store);
+
+        LockScreenTransactionResult result = await transaction.ForceRestoreForUpdateAsync(CancellationToken.None);
+        string liveJournal = Path.Combine(directory, LockScreenStatePaths.JournalFileName);
+        string updateJournal = Path.Combine(directory, LockScreenStatePaths.UpdateRecoveryFileName);
+
+        Require(result == LockScreenTransactionResult.ForcedRestored &&
+                native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 &&
+                !File.Exists(liveJournal) && File.Exists(updateJournal),
+            "Forced update must quarantine a blocked legacy journal instead of installing application artwork or deleting the evidence.");
+        Require(store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource },
+            "The quarantined legacy journal must retain its no-verified-source reason for the next startup.");
     }
 
     private static void VerifyRestoredVerificationRules(string root)

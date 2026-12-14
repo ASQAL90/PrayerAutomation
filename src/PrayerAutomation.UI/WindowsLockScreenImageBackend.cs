@@ -517,19 +517,26 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             return;
         }
 
-        LockScreenLegacyDynamicRestoreDecision legacyDecision =
-            LockScreenRestoreSourcePolicy.DecideLegacyDynamicRestore(
-                snapshot.Version, snapshot.BridgeImagePath is not null, snapshot.BridgeImageSource);
-        LockScreenRestoreSnapshot finalSnapshot = snapshot.PreviousMode switch
+        bool previousVerified = FileMatchesForRestore(snapshot.PreviousImagePath, snapshot.PreviousImageSha256);
+        bool previousIsApplicationArtwork = previousVerified && snapshot.PreviousImageSha256 is { } previousHash &&
+            IsKnownApplicationArtwork(previousHash, snapshot.TemporaryImageSha256);
+        bool bridgeVerified = FileMatchesForRestore(snapshot.BridgeImagePath, snapshot.BridgeImageSha256);
+        bool bridgeIsApplicationArtwork = bridgeVerified && snapshot.BridgeImageSha256 is { } bridgeHash &&
+            IsKnownApplicationArtwork(bridgeHash, snapshot.TemporaryImageSha256);
+        LockScreenLegacyRestoreDecision legacyDecision = LockScreenRestoreSourcePolicy.DecideLegacyRestore(
+            snapshot.Version, snapshot.PreviousMode,
+            previousVerified, previousIsApplicationArtwork,
+            bridgeVerified, bridgeIsApplicationArtwork,
+            snapshot.BridgeImageSource);
+        LockScreenRestoreSnapshot finalSnapshot = legacyDecision switch
         {
-            LockScreenBackgroundMode.Picture =>
-                await RestorePictureAsync(snapshot, cancellationToken).ConfigureAwait(false),
-            _ when legacyDecision == LockScreenLegacyDynamicRestoreDecision.ProvenBridge =>
-                await RestoreDynamicBridgeAsync(snapshot, cancellationToken).ConfigureAwait(false),
-            _ when legacyDecision == LockScreenLegacyDynamicRestoreDecision.Blocked =>
-                throw new LockScreenPreviousImageUnverifiedException(),
-            // Version 1 dynamic journals stay mode-only; they cannot invent a bridge.
-            _ => RestoreLegacyDynamicMode(snapshot)
+            LockScreenLegacyRestoreDecision.RestorePicture =>
+                await RestorePictureAsync(snapshot, persist, cancellationToken).ConfigureAwait(false),
+            LockScreenLegacyRestoreDecision.RestoreNativeBridge =>
+                await RestoreDynamicBridgeAsync(snapshot, persist, cancellationToken).ConfigureAwait(false),
+            LockScreenLegacyRestoreDecision.RestoreModeOnly =>
+                RestoreLegacyDynamicMode(snapshot),
+            _ => throw new LockScreenPreviousImageUnverifiedException()
         };
 
         if (!IsRestored(finalSnapshot))
@@ -1054,7 +1061,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The snapshot with the active restore path recorded.</returns>
     private async Task<LockScreenRestoreSnapshot> RestorePictureAsync(LockScreenRestoreSnapshot snapshot,
-        CancellationToken cancellationToken)
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
     {
         string previousImagePath = snapshot.PreviousImagePath ??
             throw new InvalidDataException("The previous Picture-mode image backup is missing.");
@@ -1078,7 +1085,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         if (CheckTemporaryImage(snapshot) is not
             (LockScreenImageOwnership.TemporaryImage or LockScreenImageOwnership.RestorationImage))
             throw new InvalidOperationException("The lock-screen source changed before the fresh restore copy was prepared.");
-        LockScreenRestoreSnapshot finalSnapshot = PrepareRepaintCopy(snapshot);
+        LockScreenRestoreSnapshot finalSnapshot = PrepareRepaintCopy(snapshot, persist);
         try
         {
             await _native.SetImageForRestoreAsync(finalSnapshot.PreviousImagePath!,
@@ -1117,7 +1124,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The snapshot with the active bridge path recorded.</returns>
     private async Task<LockScreenRestoreSnapshot> RestoreDynamicBridgeAsync(LockScreenRestoreSnapshot snapshot,
-        CancellationToken cancellationToken)
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken)
     {
         string bridgePath = snapshot.BridgeImagePath!;
         if (!File.Exists(bridgePath) ||
@@ -1132,7 +1139,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         }
         else if (ownership == LockScreenImageOwnership.TemporaryImage)
         {
-            working = PrepareBridgeRepaintCopy(working);
+            working = PrepareBridgeRepaintCopy(working, persist);
             try
             {
                 await _native.SetImageForRestoreAsync(working.ActiveBridgeImagePath!,
@@ -1164,17 +1171,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <inheritdoc/>
     public async Task ForceRestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken)
     {
-        ValidateSnapshotPaths(snapshot);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (snapshot.PreviousMode == LockScreenBackgroundMode.Picture &&
-            snapshot.PreviousImagePath is not null && File.Exists(snapshot.PreviousImagePath) &&
-            string.Equals(ComputeSha256(snapshot.PreviousImagePath), snapshot.PreviousImageSha256,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            await _native.SetImageAsync(snapshot.PreviousImagePath, () => true, cancellationToken).ConfigureAwait(false);
-        }
-        _native.WriteModeFlags(snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled);
+        await RestoreJournaledAsync(snapshot, _persistSnapshot ?? (_ => { }), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -1301,7 +1298,8 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     /// <summary>Copies the Picture backup to a fresh managed name and journals that identity.</summary>
     /// <param name="snapshot">The restore snapshot being invalidated.</param>
     /// <returns>A snapshot whose active restore image has a new file name.</returns>
-    private LockScreenRestoreSnapshot PrepareRepaintCopy(LockScreenRestoreSnapshot snapshot)
+    private LockScreenRestoreSnapshot PrepareRepaintCopy(LockScreenRestoreSnapshot snapshot,
+        Action<LockScreenRestoreSnapshot> persist)
     {
         string source = snapshot.PreviousImagePath ??
             throw new InvalidDataException("The previous Picture-mode image backup is missing.");
@@ -1317,14 +1315,15 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             throw new InvalidDataException("The fresh restore image does not match the transaction hash.");
         }
         LockScreenRestoreSnapshot updated = snapshot with { PreviousImagePath = fresh };
-        _persistSnapshot?.Invoke(updated);
+        persist(updated);
         return updated;
     }
 
     /// <summary>Copies the captured bridge to a fresh managed name and journals that identity.</summary>
     /// <param name="snapshot">The snapshot being restored.</param>
     /// <returns>A snapshot whose active bridge path is the fresh copy.</returns>
-    private LockScreenRestoreSnapshot PrepareBridgeRepaintCopy(LockScreenRestoreSnapshot snapshot)
+    private LockScreenRestoreSnapshot PrepareBridgeRepaintCopy(LockScreenRestoreSnapshot snapshot,
+        Action<LockScreenRestoreSnapshot> persist)
     {
         string source = snapshot.BridgeImagePath ??
             throw new InvalidDataException("The captured lock-screen bridge image is missing.");
@@ -1339,7 +1338,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
             throw new InvalidDataException("The fresh bridge image does not match the captured hash.");
         }
         LockScreenRestoreSnapshot updated = snapshot with { ActiveBridgeImagePath = fresh };
-        _persistSnapshot?.Invoke(updated);
+        persist(updated);
         return updated;
     }
 

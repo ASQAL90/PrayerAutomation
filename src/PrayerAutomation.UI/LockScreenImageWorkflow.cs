@@ -493,7 +493,7 @@ internal sealed class LockScreenImageTransaction
                 pending = null;
                 preserveForNextStartup = true;
             }
-            if (pending is { Version: LockScreenRestoreSnapshot.CurrentVersion })
+            if (pending is not null)
             {
                 try
                 {
@@ -501,13 +501,6 @@ internal sealed class LockScreenImageTransaction
                         LockScreenTransactionResult.PendingVerification or
                         LockScreenTransactionResult.PreviousImageUnverified;
                 }
-                catch (Exception) { preserveForNextStartup = true; }
-            }
-            else if (pending is not null)
-            {
-                try { await _backend.ForceRestoreAsync(pending, cancellationToken).ConfigureAwait(false); }
-                catch (Exception) { }
-                try { ClearPending(pending); }
                 catch (Exception) { preserveForNextStartup = true; }
             }
             if (preserveForNextStartup)

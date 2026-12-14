@@ -65,6 +65,16 @@ internal static class LockScreenRepairSourcePolicy
 
         try
         {
+            LockScreenPathSafetyPolicy.RejectReparseChain(fullSource);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or
+            UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+
+        try
+        {
             foreach (string knownHash in knownApplicationSha256)
             {
                 if (string.Equals(sourceSha256, knownHash, StringComparison.OrdinalIgnoreCase))

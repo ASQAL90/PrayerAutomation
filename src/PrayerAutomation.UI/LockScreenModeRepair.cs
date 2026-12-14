@@ -53,6 +53,7 @@ internal sealed class LockScreenModeRepair
     private readonly string _directory;
     private readonly Action<string, string>? _trace;
     private readonly Func<LockScreenSafetyInfo> _safetyProbe;
+    private readonly Func<(int Assets, int Staged)>? _spotlightAssetCounter;
 
     // Auto-refresh runs every few seconds; hashing a multi-megabyte photo each time is
     // wasted I/O, so the last (path, size, mtime) result is reused.
@@ -63,13 +64,20 @@ internal sealed class LockScreenModeRepair
     private string? _hashValue;
 
     /// <summary>Initializes the repair service with the real Windows platform by default.</summary>
+    /// <param name="directory">Managed state directory used for journals, provenance, and repair copies.</param>
+    /// <param name="native">Native platform boundary; the real Windows implementation is used by default.</param>
+    /// <param name="trace">Optional diagnostic trace sink.</param>
+    /// <param name="safetyProbe">Optional managed-policy safety probe.</param>
+    /// <param name="spotlightAssetCounter">Optional Spotlight asset-count provider for isolated verification.</param>
     internal LockScreenModeRepair(string? directory = null, ILockScreenNativePlatform? native = null,
-        Action<string, string>? trace = null, Func<LockScreenSafetyInfo>? safetyProbe = null)
+        Action<string, string>? trace = null, Func<LockScreenSafetyInfo>? safetyProbe = null,
+        Func<(int Assets, int Staged)>? spotlightAssetCounter = null)
     {
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _native = native ?? new WindowsLockScreenNativePlatform();
         _trace = trace;
         _safetyProbe = safetyProbe ?? LockScreenSafetyProbe.Inspect;
+        _spotlightAssetCounter = spotlightAssetCounter;
     }
 
     /// <summary>Reads mode, policy, current image, cache-slot counts, and consumer state without changing anything.</summary>
@@ -119,7 +127,7 @@ internal sealed class LockScreenModeRepair
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string settings = Path.Combine(local, "Packages", ContentDeliveryManagerPackage, "Settings");
         bool settingsPresent = File.Exists(Path.Combine(settings, "settings.dat"));
-        (int assets, int staged) = CountSpotlightAssets(local);
+        (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
         int userSlots = CountSlotDirectories(LockScreenCacheAccess.CurrentUserCacheRoot());
         int machineSlots = CountSlotDirectories(LockScreenCacheAccess.MachineCacheRoot());
 
@@ -385,7 +393,7 @@ internal sealed class LockScreenModeRepair
                 "lalu periksa lagi.", LockScreenRepairFailureReason.VerificationFailed);
 
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        (int assets, int staged) = CountSpotlightAssets(local);
+        (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
         string currentPath;
         string currentHash;
         try
