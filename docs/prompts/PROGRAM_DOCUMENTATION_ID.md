@@ -65,7 +65,9 @@ Koreksi waktu menggunakan menit bertanda `−30` sampai `+30`. Tombol koreksi pe
 
 **Terbit dan Duha tidak memicu reminder, auto-lock, atau gambar sementara.** Ketiga scheduler memakai Subuh, Dzuhur, Ashar, Maghrib, dan Isya.
 
-**Coba pengingat** menampilkan popup contoh dari pesan dan menit di form tanpa menyimpan pengaturan. Pengingat sholat yang jatuh tempo saat Windows terkunci ditampilkan setelah buka kunci dengan jam sholat aslinya, walaupun waktunya sudah lewat. Antrean itu hanya ada di memori dan hilang bila aplikasi ditutup sebelum buka kunci.
+Pengaturan dikelompokkan menurut penggunaannya. **Tema dan widget** terbagi menjadi tiga kolom: **Tema warna**, **Widget desktop**, dan **Opsi widget**. **Pengingat waktu sholat** memakai dua kolom, dengan pengaturan di kiri dan kotak **Diagnostik popup pengingat** di kanan.
+
+**Tampilkan contoh popup** menampilkan popup contoh dari pesan dan menit di form tanpa menyimpan pengaturan. Pengingat sholat yang jatuh tempo saat Windows terkunci ditampilkan setelah buka kunci dengan jam sholat aslinya, walaupun waktunya sudah lewat. Antrean itu hanya ada di memori dan hilang bila aplikasi ditutup sebelum buka kunci.
 
 ### Membaca pengaturan lanjutan
 

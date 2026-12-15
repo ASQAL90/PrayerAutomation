@@ -2,6 +2,11 @@
 
 ## v2.9.8
 
+### Pengaturan yang lebih rapi
+
+- Bagian **Tema dan widget** memakai tiga kolom dengan lebar sama: **Tema warna**, **Widget desktop**, dan **Opsi widget**. Opsi **Tampilkan jadwal di taskbar** kini berada di kolom **Opsi widget**.
+- Pengingat dipindahkan ke bagian baru **Pengingat waktu sholat**. Pengaturannya berada di kiri, sedangkan kotak **Diagnostik popup pengingat** berada di kanan. Kotak itu hanya berisi penjelasan statis dan tombol **Tampilkan contoh popup**.
+
 ### Riwayat gambar layar kunci
 
 - Dialog **Bersihkan riwayat gambar layar kunci** memakai sepuluh sel tetap: A sampai G pada satu baris, lalu O, P, dan Z pada satu baris kartu sendiri. Sel yang belum berisi gambar tetap tampil dengan tulisan “Kosong”, jadi terlihat slot mana yang belum terpakai.
@@ -86,7 +91,7 @@
 
 - Menutup jendela ke tray atau meminimalkannya dengan draft yang belum disimpan kembali menampilkan **Simpan**, **Buang perubahan**, dan **Kembali mengedit**. Sejak 2.6.0, draft yang valid tersimpan diam-diam pada dua tindakan itu. Pilihan sumber kalender yang sudah disimpan saat dipilih tetap berlaku bila draft lain dibuang.
 - Pengingat sholat yang jatuh tempo saat Windows terkunci ditampilkan setelah buka kunci dengan pesan dan jam sholat aslinya, termasuk bila waktu sholatnya sudah lewat. Timer tutup otomatis 12 detik baru berjalan saat popup benar-benar tampil. Antrean hanya tersimpan di memori dan hilang bila aplikasi ditutup sebelum buka kunci.
-- Tombol **Coba pengingat** menampilkan popup contoh dari pesan dan menit yang sedang diisi di form, tanpa menyimpan pengaturan atau mengubah jadwal.
+- Tombol **Tampilkan contoh popup** menampilkan popup contoh dari pesan dan menit yang sedang diisi di form, tanpa menyimpan pengaturan atau mengubah jadwal.
 
 ### Log dan diagnostik
 

@@ -794,6 +794,15 @@ dotnet run --project tests/UnsavedChangesSmoke/UnsavedChangesSmoke.csproj -c Rel
 dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 11 — 16 Desember 2026 (redesign Pengaturan)
+
+- Cakupan kode: commit `26c6319` mengganti susunan Pengaturan menjadi bagian **Tema dan widget** dengan tiga kolom, memisahkan **Pengingat waktu sholat** ke bagian tersendiri, serta mengganti tombol contoh menjadi **Tampilkan contoh popup**. Kotak **Diagnostik popup pengingat** hanya berisi penjelasan statis dan tombol contoh.
+- Regresi baru: `WidgetLayoutSmoke` memeriksa nama container, lebar tiga kolom, penempatan kontrol, isi callout, dan klik preview yang tidak menyimpan pengaturan atau mengubah jadwal. `AdditionalReminderSmoke` memeriksa label tombol baru dan perilaku preview.
+- Build WPF Release x64 PASS dan x86 PASS. Lima proyek smoke yang relevan, yaitu `AdditionalReminderSmoke`, `PrayerUiLogicSmoke`, `WidgetLayoutSmoke`, `FormTypographySmoke`, dan `UnsavedChangesSmoke`, berhasil dikompilasi. `AdditionalReminderSmoke` dan `PrayerUiLogicSmoke` juga berhasil dijalankan sebagai smoke host.
+- Pemeriksaan XML `MainWindow.xaml`, pemeriksaan statis hierarki Pengaturan, pemeriksaan tautan lokal pada delapan berkas dokumentasi yang berubah, parse HTML, dan `git diff --check` PASS.
+- **Tidak dijalankan:** runtime WPF, visual pada Windows, berbagai DPI dan lebar layar, serta pengujian langsung popup di desktop. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: buka kedua bagian Pengaturan pada DPI dan ukuran layar yang dipakai, periksa ketiga kolom dan callout, tekan **Tampilkan contoh popup**, lalu pastikan pengaturan dan jadwal tidak berubah.
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
