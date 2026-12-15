@@ -61,7 +61,6 @@ internal partial class LockScreenModeRepairWindow : Window
     private bool _spotlightResetDone;
     private bool _spotlightVerified;
     private bool _slideshowReloaded;
-    private bool _pictureReapplied;
     private bool _settingsFallbackAvailable;
     private bool _logDirty;
     private bool _inspecting;
@@ -71,6 +70,7 @@ internal partial class LockScreenModeRepairWindow : Window
     private string? _renderedStepsKey;
     private readonly List<TextBlock> _statusLabels = [];
     private readonly List<TextBlock> _statusValues = [];
+    private readonly List<Grid> _statusRows = [];
     private readonly List<TextBlock> _logRows = [];
     private Action? _themeChanged;
 
@@ -111,6 +111,7 @@ internal partial class LockScreenModeRepairWindow : Window
                 StatusList.Children.Clear();
                 _statusLabels.Clear();
                 _statusValues.Clear();
+                _statusRows.Clear();
                 LogList.Children.Clear();
                 _logRows.Clear();
                 if (_status is { } status)
@@ -211,16 +212,18 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private bool CategorySatisfied(RepairCategory category, LockScreenRepairStatus status) => category switch
     {
-        RepairCategory.Picture => _pictureReapplied &&
-            LockScreenRepairCompletionPolicy.IsPictureComplete(
-                status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
-                status.PolicyStatusReadable),
+        // The installed image and its provenance are on disk, so a restart of the app or
+        // of this window does not lose the proof. Windows may report a cache copy, which
+        // is why the provenance match is based on content.
+        RepairCategory.Picture => LockScreenRepairCompletionPolicy.IsPictureComplete(
+            status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
+            status.PolicyStatusReadable),
         RepairCategory.Slideshow => LockScreenRepairCompletionPolicy.IsSlideshowComplete(
-            status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy,
+            status.Mode, _recoveryState, status.ManagedByPolicy, status.SlideshowRingVerified,
             status.PolicyStatusReadable),
         _ => _spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
-            status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-            _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified, status.PolicyStatusReadable)
+            status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
+            status.SpotlightImageVerified, status.PolicyStatusReadable)
     };
 
     private void PromoteVerifiedCompletion(LockScreenRepairStatus status)
@@ -409,8 +412,8 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderStatusList(LockScreenRepairStatus status)
     {
-        string[] values =
-        [
+        var values = new List<string>
+        {
             LockScreenModeNames.Describe(status.Mode),
             !status.PolicyStatusReadable
                 ? "status kebijakan belum terbaca"
@@ -432,16 +435,26 @@ internal partial class LockScreenModeRepairWindow : Window
             (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
                 " · Assets " + status.SpotlightAssetCount + " · Staged " + status.SpotlightStagedCount,
             status.LockApp.Detail
-        ];
+        };
+        var labels = new List<string>
+        {
+            "Mode Windows", "Sumber gambar tersimpan", "Kebijakan",
+            "Slot cache", "Spotlight", "LockApp"
+        };
+        // The evidence line is the difference between "Spotlight is on" and "the image on
+        // screen is Windows' Spotlight image", so it belongs in the status panel.
+        string? evidence = status.Mode switch
+        {
+            LockScreenBackgroundMode.Spotlight => status.SpotlightEvidence,
+            LockScreenBackgroundMode.Slideshow => status.SlideshowEvidence,
+            _ => null
+        };
+        values.Add(evidence ?? "");
+        labels.Add("Bukti mode");
 
         if (_statusValues.Count == 0)
         {
-            string[] labels =
-            [
-                "Mode Windows", "Sumber gambar tersimpan", "Kebijakan",
-                "Slot cache", "Spotlight", "LockApp"
-            ];
-            for (int index = 0; index < values.Length; index++)
+            for (int index = 0; index < values.Count; index++)
             {
                 var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
@@ -465,13 +478,19 @@ internal partial class LockScreenModeRepairWindow : Window
                 StatusList.Children.Add(grid);
                 _statusLabels.Add(key);
                 _statusValues.Add(text);
+                _statusRows.Add(grid);
             }
         }
 
         // Update text in place. Clearing and rebuilding the rows on every status change
         // is what made the right-hand panel flash while the automatic refresh ran.
-        for (int index = 0; index < values.Length; index++)
+        for (int index = 0; index < values.Count; index++)
+        {
             _statusValues[index].Text = values[index];
+            // Keep the row count stable across mode switches; hide only the empty one.
+            _statusRows[index].Visibility =
+                values[index].Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     private void RenderGuide(LockScreenRepairStatus status)
@@ -575,8 +594,8 @@ internal partial class LockScreenModeRepairWindow : Window
             // Waiting on the lock screen is the expected next act, not a failure.
             string? reloadReason = !live
                 ? "Menunggu mode Slideshow."
-                : _slideshowReloaded && status.LockApp.ProcessId is null
-                    ? "LockApp sudah diperiksa dan berhenti. Kunci layar sekali (Win+L), lalu kembali; " +
+                : !status.SlideshowRingVerified && _slideshowReloaded
+                    ? "Gambar album belum tampil di cache Windows. Kunci layar sekali (Win+L), lalu kembali; " +
                       "status selesai muncul otomatis."
                     : null;
             steps.Add(new RepairStep("Muat ulang LockApp",
@@ -585,9 +604,9 @@ internal partial class LockScreenModeRepairWindow : Window
                 reloadReason,
                 "Muat ulang LockApp", RepairActionKind.ReloadLockApp,
                 categoryDone || LockScreenRepairCompletionPolicy.IsSlideshowComplete(
-                    status.Mode, status.LockApp, _slideshowReloaded, _recoveryState, status.ManagedByPolicy,
+                    status.Mode, _recoveryState, status.ManagedByPolicy, status.SlideshowRingVerified,
                     status.PolicyStatusReadable),
-                "LockApp diperiksa; Windows memuatnya saat layar dikunci", live));
+                "Windows menampilkan gambar dari album", live));
             return steps;
         }
 
@@ -619,16 +638,15 @@ internal partial class LockScreenModeRepairWindow : Window
             status.Mode == LockScreenBackgroundMode.Spotlight ? null : RepairActionKind.SwitchSpotlight,
             status.Mode == LockScreenBackgroundMode.Spotlight, "Windows sudah Spotlight"));
         steps.Add(new RepairStep("Tahap 2 · Selesaikan reset",
-            "Memeriksa mode, aset Spotlight, dan sumber gambar. Bila lolos, jendela menandai selesai dan " +
+            "Memeriksa mode, gambar aktif, dan sumber gambar. Bila lolos, jendela menandai selesai dan " +
             "menyorot tombol Tutup.",
             status.Mode == LockScreenBackgroundMode.Spotlight
                 ? null
                 : "Butuh mode Spotlight.",
             "Selesaikan reset", RepairActionKind.SpotlightVerify,
             categoryDone || (_spotlightVerified && LockScreenRepairCompletionPolicy.IsSpotlightComplete(
-                status.Mode, status.PreviousSource, status.SpotlightAssetCount, status.SpotlightStagedCount,
-                _recoveryState, status.ManagedByPolicy, status.SpotlightImageVerified,
-                status.PolicyStatusReadable)),
+                status.Mode, status.PreviousSource, _recoveryState, status.ManagedByPolicy,
+                status.SpotlightImageVerified, status.PolicyStatusReadable)),
             "Spotlight sudah diperiksa", status.Mode == LockScreenBackgroundMode.Spotlight));
         return steps;
     }
@@ -840,7 +858,6 @@ internal partial class LockScreenModeRepairWindow : Window
             _spotlightVerified = false;
         }
         if (_selected == RepairCategory.Slideshow) _slideshowReloaded = false;
-        if (_selected == RepairCategory.Picture) _pictureReapplied = false;
         AppendLog("Kategori " + CategoryName(_selected) + " dimulai lagi dari awal.");
         if (_status is { } status) Render(status);
     }
@@ -962,7 +979,6 @@ internal partial class LockScreenModeRepairWindow : Window
         await RunAsync(() => _repair.ReapplyPictureAsync(picker.FileName, CancellationToken.None), outcome =>
         {
             if (!outcome.Ok) return;
-            _pictureReapplied = true;
             _completionState.MarkDone(LockScreenBackgroundMode.Picture);
         });
     }
