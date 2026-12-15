@@ -612,83 +612,104 @@
                                 </GroupBox>
                             </Grid>
 
-                             <GroupBox Header="Tema, pengingat, dan widget" Style="{StaticResource CardGroup}">
-                                <Grid>
+                            <GroupBox x:Name="ThemeWidgetGroup" Header="Tema dan widget" Style="{StaticResource CardGroup}">
+                                <Grid x:Name="ThemeWidgetColumns">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                        <TextBlock Text="Tema warna" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox Name="ThemeBox" AutomationProperties.AutomationId="ThemeBox" Margin="3,4,3,4" SelectedIndex="0" SelectionChanged="ThemeBox_SelectionChanged">
-                                            <ComboBoxItem Content="Light" Tag="light" />
-                                            <ComboBoxItem Content="Dark" Tag="dark" />
-                                            <ComboBoxItem Content="Windows Classic" Tag="classic" />
-                                            <ComboBoxItem Content="Windows XP Luna" Tag="xp" />
-                                            <ComboBoxItem Content="macOS" Tag="macos" />
-                                            <ComboBoxItem Content="Linux Adwaita" Tag="adwaita" />
-                                            <ComboBoxItem Content="Nord" Tag="nord" />
-                                            <ComboBoxItem Content="Dracula" Tag="dracula" />
-                                        </ComboBox>
-                                        <TextBlock Style="{StaticResource FormHelpText}" Name="ThemeApplyHint" Text="Tema langsung terlihat. Pilih Simpan pengaturan untuk memakainya, atau Batalkan perubahan untuk kembali ke tema sebelumnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
-                                        <TextBlock Text="Pengingat teks" Style="{StaticResource FieldLabel}" Margin="0,12,0,2" />
-                                        <CheckBox Name="ReminderEnabledCheckBox" Margin="3,2,3,2" >
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Aktifkan pengingat teks (tanpa suara)" />
-                                        </CheckBox>
-                                        <StackPanel Orientation="Horizontal" Margin="3,5">
-                                            <TextBlock Text="Menit sebelum waktu sholat" Width="185" VerticalAlignment="Center" />
-                                            <ComboBox Name="ReminderMinutesBox" MinWidth="96" SelectedValuePath="Tag">
-                                                <ComboBoxItem Content="0 menit" Tag="0" /><ComboBoxItem Content="1 menit" Tag="1" /><ComboBoxItem Content="2 menit" Tag="2" />
-                                                <ComboBoxItem Content="3 menit" Tag="3" /><ComboBoxItem Content="5 menit" Tag="5" />
-                                                <ComboBoxItem Content="10 menit" Tag="10" /><ComboBoxItem Content="15 menit" Tag="15" />
-                                                <ComboBoxItem Content="20 menit" Tag="20" /><ComboBoxItem Content="30 menit" Tag="30" />
+                                    <Grid x:Name="ThemeColumn" Grid.Column="0">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="Tema warna" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox Name="ThemeBox" AutomationProperties.AutomationId="ThemeBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="ThemeBox_SelectionChanged">
+                                                <ComboBoxItem Content="Light" Tag="light" />
+                                                <ComboBoxItem Content="Dark" Tag="dark" />
+                                                <ComboBoxItem Content="Windows Classic" Tag="classic" />
+                                                <ComboBoxItem Content="Windows XP Luna" Tag="xp" />
+                                                <ComboBoxItem Content="macOS" Tag="macos" />
+                                                <ComboBoxItem Content="Linux Adwaita" Tag="adwaita" />
+                                                <ComboBoxItem Content="Nord" Tag="nord" />
+                                                <ComboBoxItem Content="Dracula" Tag="dracula" />
                                             </ComboBox>
+                                            <TextBlock Style="{StaticResource FormHelpText}" Name="ThemeApplyHint" Text="Tema langsung terlihat. Pilih Simpan pengaturan untuk memakainya, atau Batalkan perubahan untuk kembali ke tema sebelumnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <TextBlock Style="{StaticResource FormHelpText}" Text="Gunakan {prayer} untuk nama sholat, {time} untuk jam, {minutes_before} untuk sisa menit, dan {location} untuk lokasi. {prayer_key} menampilkan kode sholat." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
-                                        <TextBox Name="ReminderMessageBox" Height="62" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="3" MaxLength="200" ToolTip="Maksimal 200 karakter." />
-                                        <TextBlock Style="{StaticResource FormHelpText}" Name="ReminderMessageLimitLabel" AutomationProperties.AutomationId="ReminderMessageLimitLabel" Text="Maksimal 200 karakter." Foreground="{DynamicResource MutedTextBrush}" />
-                                        <Button Name="TryReminderButton" AutomationProperties.AutomationId="TryReminderButton" Content="Coba pengingat" Click="TryReminder_Click" HorizontalAlignment="Left" Margin="3,6,3,0" ToolTip="Tampilkan contoh popup tanpa menyimpan pengaturan." />
-                                        <TextBlock Style="{StaticResource FormHelpText}" Text="Pengingat sholat yang jatuh tempo saat Windows terkunci tampil setelah buka kunci dengan jam sholat aslinya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                        <TextBlock Text="Widget desktop" Style="{StaticResource FieldLabel}" />
-                                        <CheckBox Name="WidgetEnabledCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,2" >
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan widget jadwal di desktop" />
-                                        </CheckBox>
-                                        <TextBlock Text="Mode widget" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox Name="WidgetModeBox" AutomationProperties.AutomationId="WidgetModeBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetModeBox_SelectionChanged">
-                                            <ComboBoxItem Content="Lengkap — lima waktu, satu baris" Tag="essential" />
-                                            <ComboBoxItem Content="Ringkas — sholat berikutnya" Tag="minimalist" />
-                                            <ComboBoxItem Content="Rinci — jadwal lengkap" Tag="detail" />
-                                        </ComboBox>
-                                        <TextBlock Name="WidgetMotionLabel" Text="Gerakan tampilan Lengkap" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox Name="WidgetMotionBox" AutomationProperties.AutomationId="WidgetMotionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
-                                            <ComboBoxItem Content="Diam — lima waktu tetap" Tag="static" />
-                                            <ComboBoxItem Content="Berjalan — bergerak halus" Tag="marquee" />
-                                        </ComboBox>
-                                        <TextBlock Name="WidgetPositionLabel" Text="Posisi widget (semua tampilan)" Style="{StaticResource FieldLabel}" />
-                                        <ComboBox Name="WidgetPositionBox" AutomationProperties.AutomationId="WidgetPositionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
-                                            <ComboBoxItem Content="Tengah atas" Tag="tc" />
-                                            <ComboBoxItem Content="Sudut kiri atas" Tag="tl" />
-                                            <ComboBoxItem Content="Sudut kanan atas" Tag="tr" />
-                                            <ComboBoxItem Content="Sudut kiri bawah" Tag="bl" />
-                                            <ComboBoxItem Content="Sudut kanan bawah" Tag="br" />
-                                        </ComboBox>
-                                        <TextBlock Style="{StaticResource FormHelpText}" Text="Posisi yang dipilih berlaku untuk semua tampilan widget desktop." Foreground="{DynamicResource MutedTextBrush}" />
-                                        <CheckBox Name="TaskbarWidgetEnabledCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" AutomationProperties.AutomationId="TaskbarWidgetEnabledCheckBox" AutomationProperties.Name="Tampilkan jadwal di bilah tugas Windows" IsChecked="False" Margin="3,8,3,3">
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan jadwal di bilah tugas Windows" />
-                                        </CheckBox>
-                                        <TextBlock Style="{StaticResource FormHelpText}" Text="Buka jadwal rinci dari tampilan ringkas di bilah tugas. Tersedia di Windows 11 dan Windows 10 versi 2004 atau yang lebih baru." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Top">
-                                        <TextBlock Text="Opsi widget" Style="{StaticResource FieldLabel}" Margin="3,0,3,2" />
-                                        <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Berlaku untuk Lengkap dan Ringkas. Tampilan Rinci tidak selalu di atas karena ukurannya besar.">
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Selalu di atas jendela lain" />
-                                        </CheckBox>
-                                        <CheckBox Name="WidgetClickThroughCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget tetap terlihat saat Anda mengeklik jendela di belakangnya. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Izinkan klik pada jendela di belakang widget" />
-                                        </CheckBox>
-                                        <CheckBox Name="WidgetAutoHideCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget Lengkap dan Ringkas muncul lagi saat penunjuk menjauh. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
-                                            <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Sembunyikan saat kursor mendekat" />
-                                        </CheckBox>
-                                    </StackPanel>
+                                    </Grid>
+                                    <Grid x:Name="DesktopWidgetColumn" Grid.Column="1">
+                                        <StackPanel Margin="8,0,8,0" VerticalAlignment="Top">
+                                            <TextBlock Text="Widget desktop" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox Name="WidgetEnabledCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,2">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan widget jadwal di desktop" />
+                                            </CheckBox>
+                                            <TextBlock Text="Mode widget" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox Name="WidgetModeBox" AutomationProperties.AutomationId="WidgetModeBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetModeBox_SelectionChanged">
+                                                <ComboBoxItem Content="Lengkap — lima waktu, satu baris" Tag="essential" />
+                                                <ComboBoxItem Content="Ringkas — sholat berikutnya" Tag="minimalist" />
+                                                <ComboBoxItem Content="Rinci — jadwal lengkap" Tag="detail" />
+                                            </ComboBox>
+                                            <TextBlock Name="WidgetMotionLabel" Text="Gerakan tampilan Lengkap" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox Name="WidgetMotionBox" AutomationProperties.AutomationId="WidgetMotionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
+                                                <ComboBoxItem Content="Diam — lima waktu tetap" Tag="static" />
+                                                <ComboBoxItem Content="Berjalan — bergerak halus" Tag="marquee" />
+                                            </ComboBox>
+                                            <TextBlock Name="WidgetPositionLabel" Text="Posisi widget (semua tampilan)" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox Name="WidgetPositionBox" AutomationProperties.AutomationId="WidgetPositionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
+                                                <ComboBoxItem Content="Tengah atas" Tag="tc" />
+                                                <ComboBoxItem Content="Sudut kiri atas" Tag="tl" />
+                                                <ComboBoxItem Content="Sudut kanan atas" Tag="tr" />
+                                                <ComboBoxItem Content="Sudut kiri bawah" Tag="bl" />
+                                                <ComboBoxItem Content="Sudut kanan bawah" Tag="br" />
+                                            </ComboBox>
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Posisi yang dipilih berlaku untuk semua tampilan widget desktop." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid x:Name="WidgetOptionsColumn" Grid.Column="2">
+                                        <StackPanel Margin="8,0,0,0" VerticalAlignment="Top">
+                                            <TextBlock Text="Opsi widget" Style="{StaticResource FieldLabel}" Margin="3,0,3,2" />
+                                            <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Berlaku untuk Lengkap dan Ringkas. Tampilan Rinci tidak selalu di atas karena ukurannya besar.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Selalu di atas jendela lain" />
+                                            </CheckBox>
+                                            <CheckBox Name="WidgetClickThroughCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget tetap terlihat saat Anda mengeklik jendela di belakangnya. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Izinkan klik pada jendela di belakang widget" />
+                                            </CheckBox>
+                                            <CheckBox Name="WidgetAutoHideCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget Lengkap dan Ringkas muncul lagi saat penunjuk menjauh. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Sembunyikan saat kursor mendekat" />
+                                            </CheckBox>
+                                            <CheckBox Name="TaskbarWidgetEnabledCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" AutomationProperties.AutomationId="TaskbarWidgetEnabledCheckBox" AutomationProperties.Name="Tampilkan jadwal di taskbar" IsChecked="False" Margin="3,8,3,3">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan jadwal di taskbar" />
+                                            </CheckBox>
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap. Tersedia di Windows 11 dan Windows 10 versi 2004 atau yang lebih baru." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </GroupBox>
+
+                            <GroupBox x:Name="ReminderSettingsGroup" Header="Pengingat waktu sholat" Style="{StaticResource CardGroup}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <Grid x:Name="ReminderSettingsColumn" Grid.Column="0">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <CheckBox Name="ReminderEnabledCheckBox" Margin="3,2,3,2">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Aktifkan pengingat waktu sholat (tanpa suara)" />
+                                            </CheckBox>
+                                            <StackPanel Orientation="Horizontal" Margin="3,5">
+                                                <TextBlock Text="Menit sebelum waktu sholat" Width="185" VerticalAlignment="Center" />
+                                                <ComboBox Name="ReminderMinutesBox" MinWidth="96" SelectedValuePath="Tag">
+                                                    <ComboBoxItem Content="0 menit" Tag="0" /><ComboBoxItem Content="1 menit" Tag="1" /><ComboBoxItem Content="2 menit" Tag="2" />
+                                                    <ComboBoxItem Content="3 menit" Tag="3" /><ComboBoxItem Content="5 menit" Tag="5" />
+                                                    <ComboBoxItem Content="10 menit" Tag="10" /><ComboBoxItem Content="15 menit" Tag="15" />
+                                                    <ComboBoxItem Content="20 menit" Tag="20" /><ComboBoxItem Content="30 menit" Tag="30" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Gunakan {prayer} untuk nama sholat, {time} untuk jam, {minutes_before} untuk sisa menit, dan {location} untuk lokasi. {prayer_key} menampilkan kode sholat." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                            <TextBox Name="ReminderMessageBox" Height="62" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="3" MaxLength="200" ToolTip="Maksimal 200 karakter." />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Name="ReminderMessageLimitLabel" AutomationProperties.AutomationId="ReminderMessageLimitLabel" Text="Maksimal 200 karakter." Foreground="{DynamicResource MutedTextBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border x:Name="ReminderPreviewCallout" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="12">
+                                        <StackPanel>
+                                            <TextBlock Text="Diagnostik popup pengingat" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Contoh popup muncul di pojok kanan bawah dan memakai pesan dari form di sebelah kiri. Pengaturan tidak disimpan dan jadwal waktu sholat tidak berubah." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Saat Windows terkunci, pengingat ditunda. Setelah Anda membuka kunci, popup tampil dengan jam waktu sholat aslinya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                            <Button Name="TryReminderButton" AutomationProperties.AutomationId="TryReminderButton" Content="Tampilkan contoh popup" Click="TryReminder_Click" HorizontalAlignment="Left" Margin="3,10,3,0" ToolTip="Tampilkan contoh popup tanpa menyimpan pengaturan." />
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
                             </GroupBox>
 
