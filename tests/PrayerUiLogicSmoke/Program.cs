@@ -297,7 +297,7 @@ string[] settingsSections = settingsStack?.Elements().Select(element =>
 Assert(settingsSections.SequenceEqual(new[]
        {
            "Estimasi waktu sholat hari ini", "Lokasi dan standar perhitungan", "CorrectionsRow",
-            "Tema, pengingat, dan widget", "Pengingat tambahan",
+            "Tema dan widget", "Pengingat waktu sholat", "Pengingat tambahan",
        "Pengaturan tambahan", "Penyimpanan & diagnostik"
        }),
     "Settings sections must be grouped in the requested order.");

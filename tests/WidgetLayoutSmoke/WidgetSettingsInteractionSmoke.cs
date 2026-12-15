@@ -35,6 +35,8 @@ internal static class WidgetSettingsInteractionSmoke
             VerifyHelperButtonConsistency(fixture);
         }
         using (var fixture = new Fixture(application, isolateSave: true))
+            VerifyReminderPreviewDoesNotSaveOrChangeSchedule(fixture);
+        using (var fixture = new Fixture(application, isolateSave: true))
             VerifySaveRetainsTabAndEstablishesBaseline(fixture);
     }
 
@@ -418,6 +420,67 @@ internal static class WidgetSettingsInteractionSmoke
         static Color BrushColor(Brush brush) => ((SolidColorBrush)brush).Color;
     }
 
+    /// <summary>Verifies the real reminder preview opens a popup without saving settings or changing the rendered schedule.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    private static void VerifyReminderPreviewDoesNotSaveOrChangeSchedule(Fixture fixture)
+    {
+        string settingsBefore = JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType);
+        byte[]? fileBefore = File.Exists(fixture.SavePath) ? File.ReadAllBytes(fixture.SavePath) : null;
+        string scheduleBefore = ReadVisualText(fixture.Field<Grid>("SettingsSchedulePreviewGrid"));
+        fixture.Field<TextBox>("ReminderMessageBox").Text = "Contoh popup {prayer} pukul {time} di {location}";
+        string location = fixture.Field<TextBox>("LocationNameBox").Text;
+
+        Type popupType = typeof(ProductUi::PrayerAutomation.UI.App).Assembly
+            .GetType("PrayerAutomation.UI.ReminderPopup", true)!;
+        System.Collections.IList activePopups = (System.Collections.IList)popupType
+            .GetField("ActivePopups", I | BindingFlags.Static)!
+            .GetValue(null)!;
+        int popupCountBefore = activePopups.Count;
+        fixture.Field<Button>("TryReminderButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+
+        Assert(activePopups.Count == popupCountBefore + 1,
+            "The real preview action must open exactly one reminder popup.");
+        Window popup = (Window)activePopups[popupCountBefore]!;
+        try
+        {
+            string popupText = ReadVisualText(popup);
+            Assert(popupText.Contains("Contoh popup Dzuhur pukul", StringComparison.Ordinal) &&
+                   popupText.Contains(location, StringComparison.Ordinal) &&
+                   !popupText.Contains("{prayer}", StringComparison.Ordinal) &&
+                   !popupText.Contains("{time}", StringComparison.Ordinal) &&
+                   !popupText.Contains("{location}", StringComparison.Ordinal),
+                "The real preview popup must use the current form message with prayer placeholders resolved.");
+            Rect workArea = SystemParameters.WorkArea;
+            Assert(popup.Left + popup.ActualWidth >= workArea.Right - 20d &&
+                   popup.Top + popup.ActualHeight >= workArea.Bottom - 20d,
+                "The real preview popup must appear at the bottom-right of the work area.");
+            Assert(fixture.SaveCalls == 0,
+                "The real preview action must not call the isolated save boundary.");
+            Assert(JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType) == settingsBefore,
+                "The real preview action must not mutate the active settings object.");
+            byte[]? fileAfter = File.Exists(fixture.SavePath) ? File.ReadAllBytes(fixture.SavePath) : null;
+            Assert(fileBefore is null ? fileAfter is null : fileAfter is not null && fileBefore.SequenceEqual(fileAfter),
+                "The real preview action must not create or change the saved settings file.");
+            Assert(ReadVisualText(fixture.Field<Grid>("SettingsSchedulePreviewGrid")) == scheduleBefore,
+                "The real preview action must not mutate the rendered prayer schedule.");
+        }
+        finally
+        {
+            popup.Close();
+            Pump();
+        }
+        Assert(activePopups.Count == popupCountBefore,
+            "The preview popup must close cleanly after the interaction check.");
+        Console.WriteLine("REMINDER_PREVIEW_ISOLATION PASS: real popup, save isolation, settings isolation, and schedule retention.");
+    }
+
+    /// <summary>Reads visible text from a WPF visual tree in deterministic depth-first order.</summary>
+    /// <param name="root">Visual root.</param>
+    /// <returns>Concatenated text content.</returns>
+    private static string ReadVisualText(DependencyObject root) => string.Join("\n",
+        VisualDescendants(root).OfType<TextBlock>().Select(text => text.Text));
+
     /// <summary>Verifies the real Save handler persists through the isolated boundary, keeps the Settings tab, and establishes a new baseline.</summary>
     /// <param name="fixture">Fixture under test.</param>
     private static void VerifySaveRetainsTabAndEstablishesBaseline(Fixture fixture)
@@ -575,6 +638,8 @@ internal static class WidgetSettingsInteractionSmoke
         public string? SavePath { get; }
         /// <summary>Gets how many times the isolated startup boundary was called.</summary>
         public int StartupWrites { get; private set; }
+        /// <summary>Gets how many times the isolated save boundary was called.</summary>
+        public int SaveCalls { get; private set; }
         /// <summary>Gets the last value passed to the isolated startup boundary.</summary>
         public bool StartupValue { get; private set; }
         /// <summary>Gets the real main window under test.</summary>
@@ -653,7 +718,11 @@ internal static class WidgetSettingsInteractionSmoke
         private void InvokeTheme(string theme) => _appType.GetMethod("ApplyThemePreview", I)!.Invoke(_application, [theme]);
         /// <summary>Serializes the candidate settings and writes them to the scratch save path.</summary>
         /// <param name="candidate">Settings candidate produced by the isolated saver.</param>
-        private void CaptureSave(object candidate) => File.WriteAllText(SavePath!, JsonSerializer.Serialize(candidate, SettingsType));
+        private void CaptureSave(object candidate)
+        {
+            SaveCalls++;
+            File.WriteAllText(SavePath!, JsonSerializer.Serialize(candidate, SettingsType));
+        }
         /// <summary>Makes a window inert for test purposes (hidden, non-interactive).</summary>
         /// <param name="window">Window to prepare.</param>
         private static void Prepare(Window window)
