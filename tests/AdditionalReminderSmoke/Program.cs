@@ -301,7 +301,7 @@ Assert(!mainSource.Contains("if (!TrySaveSettings() && !ConfirmUnsavedSettingsCh
     "Tutup ke tray dan minimize menanyakan draft sebelum menyimpan; picker jam dipasang saat jendela dibuat.");
 Assert(mainSource.Contains("TryReminder_Click", StringComparison.Ordinal) &&
        mainSource.Contains("ReminderDeliveryLogic.FormatMessage", StringComparison.Ordinal),
-    "Tombol Coba pengingat memakai pesan form tanpa menjalankan penyimpanan pengaturan.");
+    "Tombol Tampilkan contoh popup memakai pesan form tanpa menjalankan penyimpanan pengaturan.");
 Assert(mainSource.Contains("candidate.NoFastReminderEnabled", StringComparison.Ordinal) &&
        mainSource.Contains("candidate.NoFastReminderTime", StringComparison.Ordinal) &&
        mainSource.Contains("destination.NoFastReminderTime", StringComparison.Ordinal) &&
@@ -317,8 +317,9 @@ Assert(mainSource.Contains("_hasHijriSelection", StringComparison.Ordinal) &&
 
 string mainXaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml"));
 Assert(mainXaml.Contains("AutomationProperties.AutomationId=\"TryReminderButton\"", StringComparison.Ordinal) &&
+       mainXaml.Contains("Content=\"Tampilkan contoh popup\"", StringComparison.Ordinal) &&
        mainXaml.Contains("Click=\"TryReminder_Click\"", StringComparison.Ordinal),
-    "Tombol Coba pengingat tersedia di pengaturan dan terhubung ke handler.");
+    "Tombol Tampilkan contoh popup tersedia di pengaturan dan terhubung ke handler.");
 string[] hourIds = ["SunnahFastingTimeBox", "PublicHolidayTimeBox", "IslamicHolidayTimeBox",
     "LaranganPuasaTimeBox", "MorningDzikirTimeBox", "EveningDzikirTimeBox"];
 string[] minuteIds = ["SunnahFastingMinuteBox", "PublicHolidayMinuteBox", "IslamicHolidayMinuteBox",
