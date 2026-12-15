@@ -748,6 +748,31 @@ dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj 
 dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 9 — 15 Desember 2026 (alur perbaikan, izin uji, dan sumber pemulihan slot)
+
+- Cakupan kode: kategori jendela perbaikan diambil sekali dari mode Windows pertama yang terbaca dan tidak lagi diubah oleh penyegaran tiga detik. Pilihan pengguna di panel kiri mengunci kategori itu. Tombol **Periksa status sekarang** tidak lagi dinyalakan dan dimatikan saat refresh, sehingga kursor tidak berkedip di sekitarnya.
+- Bukti Spotlight menerima tiga sumber: berkas sah di slot O, creative yang terdaftar, dan hash stream yang dirender Windows. Keputusan dipisah menjadi selesai, menunggu, dan tanpa bukti. Status **Menunggu** dipakai saat Windows belum punya gambar yang bisa dicocokkan; **Belum berhasil** hanya untuk penolakan yang nyata.
+- Sumber pemulihan mode dinamis tidak lagi memakai stream yang berisi gambar bawaan Windows. `img100.jpg` ditolak berdasarkan hash dan path, lalu salinan diambil dari slot cache sesuai urutan Windows: Spotlight memakai O, Z, lalu A–G; Slideshow memakai Z lalu A–G. Salinan dibaca tanpa hak tulis, disimpan sebagai berkas ber-hash, dan ditolak bila cocok dengan artwork aplikasi. Jenis jembatan baru `CacheSlot` diterima oleh `LockScreenRestoreSourcePolicy` dan `LockScreenRestoreStore.ValidateCurrentImages`.
+- Tombol **Coba gambar sholat (1 menit)** hanya berjalan dengan izin yang sudah tersimpan. Bila kotak izin dicentang tetapi belum disimpan, handler menulis `lock-screen.test.gate result=skipped reason=unsaved-consent`, menampilkan dialog dengan pilihan **Simpan pengaturan** dan **Batalkan perubahan**, lalu berhenti. Tombol **Bersihkan riwayat gambar layar kunci** sekarang hanya bergantung pada pekerjaannya sendiri.
+- Ekspor diagnostik menambah path gambar aktif (disanitasi), hash berkas, hash stream, jumlah berkas di slot O, dan teks bukti Spotlight.
+- Regresi baru di `LockScreenRestorePolicySmoke` lewat `Fix6PolicySmoke`: kategori tidak berpindah setelah mode berganti, gerbang uji dan riwayat, urutan slot prioritas, salinan slot yang benar-benar dibaca dari disk (slot O lebih dulu, berkas slot tetap di tempat, Z dipakai bila O ditolak, Slideshow tidak memakai O), penerimaan `CacheSlot` dan penolakan artwork, tabel keputusan bukti Spotlight, serta wiring jendela dan Pengaturan.
+- Matriks serial (`matrix-fix6.sh`): WPF Release x64 PASS, WPF Release x86 PASS, dan 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build, `MATRIX_RESULT=0`).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` dan `PrayerScheduleSmoke` hanya dikompilasi; keduanya memuat target Windows atau `prayer_core.dll` Windows sehingga tidak bisa dieksekusi di Linux.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`. Kesetaraan byte antara `GetImageStream` dan berkas slot O, serta apakah Windows tetap menampilkan layar biru setelah salinan slot dipakai, belum dibuktikan.
+- Bukti yang masih diminta dari PC: screenshot kategori yang tetap di Spotlight setelah **Jadikan Picture sekarang**, rekaman kursor di sekitar tombol Periksa status, dialog izin belum tersimpan, tombol riwayat setelah **Reset pengaturan awal**, ekspor diagnostik berisi hash stream dan slot O, serta hasil layar kunci setelah uji satu menit di mode Spotlight.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/LockScreenDeadlineSmoke/LockScreenDeadlineSmoke.csproj -c Release
+```
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
