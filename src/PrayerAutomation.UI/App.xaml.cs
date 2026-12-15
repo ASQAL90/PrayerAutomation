@@ -685,7 +685,10 @@ public partial class App : Application
         if (context.Length > 0 && _lockScreenScheduler?.HasActiveImage == true)
             AppLogger.WriteInfo(context, "transaction=active visual=unverified");
         if (e.Reason == SessionSwitchReason.SessionUnlock)
+        {
+            Dispatcher.InvokeAsync(() => _reminders?.FlushDeferred());
             Dispatcher.InvokeAsync(RecoverOnUnlockAsync);
+        }
     }
 
     private async Task RecoverOnUnlockAsync()
