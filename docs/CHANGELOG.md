@@ -43,6 +43,8 @@
 - Galat I/O sementara tetap dapat dicoba ulang sebagai `PendingVerification`. Status `no-verified-source` hanya dipakai bila memang tidak ada sumber yang bisa dibuktikan.
 - Penangkapan gambar asal mengabaikan render sholat lama dan salinan perbaikan yang tertinggal, sehingga berkas yang bukan milik pengguna tidak pernah dipakai sebagai “gambar semula”.
 - Pada Windows 11 23H2, `LandscapeAssetPath` dan `PortraitAssetPath` di registry Creative kosong. Aplikasi mencocokkan stream dengan berkas di folder `Assets` Content Delivery Manager. Bila tidak ada berkas yang cocok, stream tetap dipakai sebagai bridge selama isinya bukan gambar aplikasi, dengan catatan `bridge-uncorroborated`; byte stream tetap bisa berbeda dari yang tampil di layar, jadi hasilnya `visual=unverified`.
+- Blok **Mode Windows saat ini** di jendela perbaikan memakai nama pendek, yaitu Picture, Slideshow, Spotlight, atau “tidak dapat dipastikan”. Kotaknya berukuran tetap dengan dua baris rata kiri, jadi lebarnya tidak lagi berubah mengikuti panjang teks. Label pemandu “Pilih mode yang bermasalah di panel kiri…” rata dengan panel kategori.
+- Bila Windows belum pernah mengunduh gambar Spotlight di profil ini, yaitu `Assets` dan `StagedAssets` sama-sama kosong, pemeriksaan penyelesaian tidak lagi menulis **Belum berhasil**. Catatan langkah berbunyi **Menunggu** dan meminta koneksi internet lalu kunci layar sekali. Reset tetap dianggap selesai, panel **✓ Perbaikan selesai** tetap tidak muncul, dan aplikasi tidak menulis mode atau gambar.
 - Jejak baru untuk bukti: `restore-picture-source owned=yes|no path=…` dan `restore-skip reason=…`. Keduanya masuk ke ekspor diagnostik.
 
 ### Jendela Perbaiki mode layar kunci yang ditulis ulang
@@ -66,7 +68,7 @@
 
 ### Pengaturan tambahan
 
-- Area gambar layar kunci memakai dua kolom. Empat tombol uji tersusun dua baris dua tombol di kolom kiri: **Coba gambar sholat (1 menit)** dan **Kembalikan gambar semula** di baris pertama, **Hentikan pemulihan otomatis** dan **Matikan fitur ini di PC ini** di baris kedua. Kotak status setinggi tetap dan isinya bisa digulir, jadi tombol tidak bergeser ketika pesan status berubah panjang.
+- Area gambar layar kunci memakai dua kolom. Empat tombol uji tersusun dua baris dua tombol di kolom kiri: **Coba gambar sholat (1 menit)** dan **Kembalikan gambar semula** di baris pertama, **Hentikan pemulihan otomatis** dan **Matikan fitur ini di PC ini** di baris kedua. Kotak status setinggi tetap dan isinya bisa digulir, jadi tombol tidak bergeser ketika pesan status berubah panjang. Kedua kolom berakhir pada satu garis bawah: kotak **Layar kunci tidak sesuai mode?** memanjang mengisi sisa ruang di bawah kotak status, sehingga tepi bawahnya sejajar dengan tepi bawah deretan tombol.
 - Kotak **Layar kunci tidak sesuai mode?** memuat penjelasan singkat untuk Picture, Slideshow, dan Spotlight yang tidak berjalan normal, dan tombol **Perbaiki mode layar kunci…** sekarang ada di dalam kotak itu.
 - Tombol **Coba gambar sholat (1 menit)** tetap bisa dipakai setelah pembatalan eksplisit, shutdown, atau update yang dibatalkan. Mode “pemulihan saja” sebelumnya menjawab setiap uji dengan `NoActiveTransaction`, yang tampil sebagai “status layar kunci belum dapat diverifikasi”.
 - Label **gambar sholat aktif** hanya muncul bila Windows benar-benar memakai mode Picture dan catatan pemulihan yang masih aktif menunjuk berkas yang sama. URI gambar lama yang masih dilaporkan Windows di mode Spotlight atau Slideshow tidak lagi dianggap gambar aktif.

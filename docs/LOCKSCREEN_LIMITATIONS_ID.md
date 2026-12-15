@@ -230,6 +230,8 @@ Uji pada PC menemukan tiga penyebab gambar sholat tertinggal dan jendela Perbaik
 - Uji **Coba gambar sholat (1 menit)** menerima salinan perbaikan sebagai gambar sebelumnya hanya bila catatan asalnya menyebut sumber pengguna, path yang sama, dan hash yang sama. Tanpa catatan itu, uji tetap berhenti dengan pesan gambar sebelumnya tidak terbukti.
 - **Muat ulang LockApp** pada jendela perbaikan menjawab dengan panduan Win+L bila LockApp belum berjalan. Itu hasil normal, bukan kegagalan, dan tidak ada proses yang dihentikan.
 - **Cadangkan & reset** tidak berhenti bila folder pengaturan lokal Spotlight belum ada. Pesannya menyebut bahwa tidak ada state lokal yang perlu dicadangkan dan alur lanjut ke Tahap 2.
+- Bila profil belum punya satu pun aset Spotlight (folder `Assets` dan `StagedAssets` kosong), verifikasi penyelesaian berhenti sebagai **Menunggu**, bukan **Belum berhasil**. Catatan langkah meminta koneksi internet lalu kunci layar sekali. Panel selesai tetap tidak muncul sampai ada aset yang bisa dicocokkan, dan aplikasi tidak mengunduh aset sendiri maupun menulis mode atau gambar.
+- Blok **Mode Windows saat ini** di jendela perbaikan memakai nama pendek di kotak berukuran tetap, sehingga lebarnya tidak berubah mengikuti teks. Label pemandu di panel kiri rata dengan daftar kategori.
 - Path gambar aktif ada di tooltip kotak pratinjau, bukan di bawahnya. Daftar kategori dan catatan langkah bisa digulir, jadi tombol **Periksa status sekarang** dan catatan tetap terlihat.
 - Dialog riwayat memuat ulang sendiri tiap tiga detik dan memakai ulang kartu yang isinya tidak berubah.
 

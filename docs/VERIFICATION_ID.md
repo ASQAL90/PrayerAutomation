@@ -702,6 +702,29 @@ dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogS
 dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 7 — 15 Desember 2026 (perataan blok layar kunci dan catatan Menunggu Spotlight)
+
+- Cakupan kode: area gambar layar kunci tetap dua kolom, tetapi kedua kolom kini duduk di satu baris grid induk tanpa `RowSpan`. Kolom kanan memakai baris terakhir bertinggi `*` untuk kotak **Layar kunci tidak sesuai mode?**, jadi tepi bawah kotak itu mengikuti tepi bawah deretan tombol di kolom kiri. Pratinjau di kolom kiri memakai baris `*` supaya tingginya menyesuaikan sisa ruang. Tinggi tombol tidak diubah.
+- Jendela perbaikan: label **Pilih mode yang bermasalah…** memakai `HorizontalAlignment="Left"`, blok **Mode Windows saat ini** menjadi kotak 258×44 dengan dua baris rata kiri tanpa wrapping, dan nama mode memakai `LockScreenModeNames.Short` (Picture, Slideshow, Spotlight, atau “tidak dapat dipastikan”). `Describe` tetap dipakai di daftar kategori dan teks status.
+- Spotlight tanpa aset: `VerifySpotlightRestored` mengembalikan alasan baru `PendingSpotlightAssets` bila `Assets` dan `StagedAssets` sama-sama kosong. Pemeriksaan itu berjalan setelah jurnal, mode, gambar aktif, dan status kebijakan dibaca, tetapi sebelum pencocokan creative. `LockScreenRepairLogText.For` menulis awalan **Menunggu:** untuk keadaan itu, **OK:** untuk hasil benar, dan **Belum berhasil:** untuk kegagalan lain. Tidak ada penulisan mode atau gambar, dan panel **✓ Perbaikan selesai** tetap butuh bukti aset.
+- Seam uji: konstruktor `LockScreenModeRepair` menerima `spotlightAssetCounter` opsional, dipakai baik oleh `Inspect()` maupun `VerifySpotlightRestored()`. Regresi baru: `VerifyLockScreenColumnsShareTheBottomLine` dan `VerifySpotlightPendingAssetsMessage` di `LockScreenRestorePolicySmoke`, serta `VerifySpotlightPendingAssetsAsync` di `LockScreenBackendSmoke`.
+- Matriks serial (`matrix-fix4.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build). Setelah penyederhanaan XAML terakhir, x64 dan x86 dibangun ulang dan keduanya PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` hanya dikompilasi; target `net10.0-windows10.0.26100.0` tidak bisa dieksekusi di Linux.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: screenshot tata letak Pengaturan tambahan sesudah callout digeser, screenshot jendela perbaikan pada tema terang dan gelap, hasil perintah PowerShell pemeriksa aset Spotlight, serta ekspor diagnostik bila catatan langkah masih tidak sesuai.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
