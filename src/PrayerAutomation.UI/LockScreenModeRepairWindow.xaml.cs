@@ -165,7 +165,7 @@ internal partial class LockScreenModeRepairWindow : Window
             _completionState.InvalidateAfterInspectionFailure();
             _recoveryState = LockScreenRepairRecoveryState.Active;
             _pending = true;
-            ModeNameText.Text = "tidak dapat dipastikan";
+            ModeNameText.Text = LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown);
             WarnText.Text = "Status layar kunci tidak bisa dibaca sekarang. " + ex.Message;
             WarnBox.Visibility = Visibility.Visible;
             StatusList.Children.Clear();
@@ -262,8 +262,8 @@ internal partial class LockScreenModeRepairWindow : Window
     private void Render(LockScreenRepairStatus status)
     {
         ModeNameText.Text = status.FlagsReadable
-            ? LockScreenModeNames.Describe(status.Mode)
-            : "tidak dapat dipastikan";
+            ? LockScreenModeNames.Short(status.Mode)
+            : LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown);
         RefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") + " · otomatis tiap 3 detik";
 
         RenderPreview(status);
@@ -1042,7 +1042,7 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             LockScreenRepairOutcome outcome = await LockScreenRepairActionRunner.RunAsync(action);
             ResultMessage = outcome.Message;
-            AppendLog((outcome.Ok ? "OK: " : "Belum berhasil: ") + outcome.Message);
+            AppendLog(LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) + outcome.Message);
             if (outcome.Ok) onSuccess?.Invoke(outcome);
         }
         catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))

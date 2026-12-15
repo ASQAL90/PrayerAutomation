@@ -474,7 +474,6 @@ internal sealed class LockScreenModeRepair
                 LockScreenRepairFailureReason.VerificationFailed);
         }
 
-        bool spotlightImageVerified = MatchesSpotlightCreative(currentHash);
         LockScreenRestoreSnapshot? snapshot;
         try { snapshot = new FileLockScreenRestoreStore(_directory).Load(); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -490,6 +489,13 @@ internal sealed class LockScreenModeRepair
         if (!TryReadRepairSafety(out LockScreenSafetyInfo safety, out string policyError))
             return new(false, policyError, LockScreenRepairFailureReason.VerificationFailed);
         bool managedByPolicy = safety.ManagedByPolicy;
+        // A profile where Windows never downloaded a Spotlight image has nothing to match.
+        // That is a wait for Windows, not a failed reset, and it must not claim completion.
+        if (assets + staged == 0)
+            return new(false, "Spotlight aktif, tetapi Windows belum mengunduh gambar Spotlight di profil ini, " +
+                "jadi belum ada gambar yang bisa diperiksa. Sambungkan internet, kunci layar sekali (Win+L), " +
+                "lalu tekan Periksa status sekarang.", LockScreenRepairFailureReason.PendingSpotlightAssets);
+        bool spotlightImageVerified = MatchesSpotlightCreative(currentHash);
         if (!LockScreenRepairCompletionPolicy.IsSpotlightComplete(mode, source, assets, staged,
                 LockScreenRepairRecoveryState.None, managedByPolicy, spotlightImageVerified,
                 safety.PolicyStatusReadable))

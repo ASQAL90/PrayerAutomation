@@ -139,16 +139,18 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Style="{StaticResource RepairHint}" VerticalAlignment="Center"
-                               Margin="0,0,16,0" MaxWidth="560"
+                               HorizontalAlignment="Left" Margin="0,0,16,0" MaxWidth="560"
                                Text="Pilih mode yang bermasalah di panel kiri. Aplikasi memandu langkahnya, memeriksa hasilnya sendiri, dan tidak mengubah apa pun yang tidak perlu." />
-                    <Border Grid.Column="1" x:Name="ModePill" CornerRadius="6" Padding="9,5"
+                    <Border Grid.Column="1" x:Name="ModePill" Width="258" Height="44" CornerRadius="6" Padding="9,5"
+                            VerticalAlignment="Center"
                             Background="{DynamicResource CalloutBackgroundBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Mode Windows saat ini:" FontSize="11.5"
-                                       Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ModeNameText" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0"
-                                       VerticalAlignment="Center" AutomationProperties.AutomationId="ModeHeadline" />
+                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock Text="Mode Windows saat ini:" FontSize="11.5" HorizontalAlignment="Left"
+                                       TextWrapping="NoWrap" Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock x:Name="ModeNameText" FontSize="13" FontWeight="SemiBold" Margin="0,1,0,0"
+                                       HorizontalAlignment="Left" TextWrapping="NoWrap"
+                                       AutomationProperties.AutomationId="ModeHeadline" />
                         </StackPanel>
                     </Border>
                 </Grid>
