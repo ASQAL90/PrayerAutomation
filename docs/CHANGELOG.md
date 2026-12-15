@@ -82,8 +82,16 @@
 - Salinan perbaikan Picture yang punya catatan asal pengguna (path dan hash cocok, sumber pengguna) dihitung sebagai foto pengguna saat uji berikutnya, sehingga **Coba gambar sholat (1 menit)** tidak lagi berhenti dengan pesan gambar sebelumnya tidak terbukti. Salinan tanpa catatan, salinan yang hash-nya berubah, dan render aplikasi tetap ditolak.
 - Status mode Windows dibuat menonjol sebagai pil: **Mode Windows saat ini: Picture (gambar)**. Saat gambar sholat sedang aktif, pil itu memakai penanda **gambar sholat aktif**. Ringkasan mode memakai satu nama yang sama di Pengaturan, jendela perbaikan, dan ekspor diagnostik.
 
+### Pengingat dan perubahan belum disimpan
+
+- Menutup jendela ke tray atau meminimalkannya dengan draft yang belum disimpan kembali menampilkan **Simpan**, **Buang perubahan**, dan **Kembali mengedit**. Sejak 2.6.0, draft yang valid tersimpan diam-diam pada dua tindakan itu. Pilihan sumber kalender yang sudah disimpan saat dipilih tetap berlaku bila draft lain dibuang.
+- Pengingat sholat yang jatuh tempo saat Windows terkunci ditampilkan setelah buka kunci dengan pesan dan jam sholat aslinya, termasuk bila waktu sholatnya sudah lewat. Timer tutup otomatis 12 detik baru berjalan saat popup benar-benar tampil. Antrean hanya tersimpan di memori dan hilang bila aplikasi ditutup sebelum buka kunci.
+- Tombol **Coba pengingat** menampilkan popup contoh dari pesan dan menit yang sedang diisi di form, tanpa menyimpan pengaturan atau mengubah jadwal.
+
 ### Log dan diagnostik
 
+- Log mencatat `reminder.show`, `reminder.deferred`, dan `reminder.additional.show` saat popup tampil atau ditunda. Status pengingat nonaktif dicatat sekali setiap perubahan status, bukan pada setiap pemeriksaan 15 detik.
+- Ekspor diagnostik memuat menit pengingat sholat dan keenam saklar pengingat tambahan.
 - Enumerasi slot riwayat tidak lagi menulis satu baris per slot tiap beberapa detik. Sekarang satu baris ringkasan per enumerasi plus satu baris untuk slot yang dilewati, sehingga bukti transaksi gambar tidak tenggelam.
 - Ekspor diagnostik menambah bagian **Cuplikan transaksi layar kunci** berisi maksimal 80 baris peristiwa snapshot, apply, restore, bridge, rotasi masjid, dan perbaikan mode.
 - Status kebijakan di ekspor diagnostik dan log memakai tiga keadaan. Bila pembacaan gagal, ekspor menulis **tidak dapat dipastikan** dan sumbernya **tidak dapat dibaca**, bukan “tidak terdeteksi”. Log mencatat `state=unreadable` sehingga kegagalan baca terlihat dan perubahannya tidak tertutup oleh keadaan “tidak dikelola”.
