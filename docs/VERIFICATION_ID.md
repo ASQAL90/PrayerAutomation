@@ -773,6 +773,27 @@ dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj 
 dotnet run --project tests/LockScreenDeadlineSmoke/LockScreenDeadlineSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 10 — 15 Desember 2026 (dialog perubahan dan pengingat saat sesi terkunci)
+
+- Cakupan kode: handler X dan minimize memakai `ConfirmUnsavedSettingsChanges()` sebelum menyembunyikan jendela. `TrySaveSettings()` tidak lagi dipanggil diam-diam pada dua jalur itu; penyimpanan setelah konfirmasi Keluar tetap dipertahankan. Tombol **Coba pengingat** memakai templat dan menit di form tanpa menyimpan pengaturan.
+- `ReminderDeliveryLogic.Decide` memisahkan pengingat yang belum jatuh tempo, dapat tampil, dan harus ditunda. Sesi yang terkunci menunda pengingat sholat; status kunci yang tidak terbaca tidak menahan popup. `SessionUnlock` memanggil `FlushDeferred()`, yang menampilkan pesan dan jam aslinya walaupun waktu sholat sudah lewat. Menonaktifkan pengingat membersihkan antrean. Antrean tidak dipersistenkan.
+- `ReminderPopup` menerima callback `onShown` yang dipanggil dari `Place()` setelah `Opacity = 1`. Log `reminder.show` dan `reminder.additional.show` karena itu baru ditulis saat popup benar-benar terlihat, bukan saat masih dalam antrean. `reminder.deferred` dicatat saat penundaan, sedangkan status nonaktif hanya dicatat ketika berubah.
+- Regresi baru: `UnsavedChangesSmoke` menambah `minimize-prompt` untuk draft valid dan memastikan Cancel tidak menulis pengaturan. `AdditionalReminderSmoke` menguji batas jendela waktu, sesi terkunci/tidak diketahui, format templat bersama, callback setelah popup terlihat, wiring buka kunci, tombol Coba pengingat, dan isi diagnostik. Uji `minimize-prompt` hanya dikompilasi karena memerlukan WPF Windows.
+- Matriks serial final (`matrix-fix7.sh`): WPF Release x64 PASS, WPF Release x86 PASS, dan 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build, `MATRIX_RESULT=0`).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** dialog WPF, popup pada desktop dan setelah buka kunci, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: dialog Simpan/Buang/Kembali pada X dan minimize, skenario tema bersama sumber kalender, popup dari **Coba pengingat**, popup tertunda setelah Win+L beserta log `reminder.deferred`/`reminder.show`, dan pengingat tambahan beserta `reminder.additional.show`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/UnsavedChangesSmoke/UnsavedChangesSmoke.csproj -c Release -- all "$env:LOCALAPPDATA\PrayerAutomationSmoke\scratch\unsaved"
+dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
+```
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
