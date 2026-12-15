@@ -44,8 +44,8 @@ Tangkapan layar dari build 2.6.0; pemilih peta 2.7.0 belum termasuk:
 |---|---|
 | ![Halaman utama Ayo Jama'ah!](site/screenshot.webp) | ![Pengaturan ringkasan, standar perhitungan, dan lokasi](site/screenshot-main.png) |
 | Halaman utama | Ringkasan, standar perhitungan, dan lokasi |
-| ![Tema, pengingat, dan widget](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
-| Tema, pengingat, dan widget | Pengaturan tambahan |
+| ![Pengaturan](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
+| Pengaturan | Pengaturan tambahan |
 | ![Kalender Masehi](site/screenshot-calendar-masehi.webp) | ![Kalender Hijriyah](site/screenshot-calendar-hijriyah.webp) |
 | Kalender Masehi | Kalender Hijriyah |
 | ![Berbagai widget di desktop](site/screenshot-desktop.webp) | ![Pengingat sebelum waktu sholat](site/screenshot-reminder.webp) |
