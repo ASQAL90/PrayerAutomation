@@ -37,12 +37,17 @@ internal static class Program
         VerifyRepairCopyRequiresUserProvenance();
         VerifyLockAppReloadWithoutProcessIsNotAFailure();
         VerifySpotlightResetWithoutLocalStateIsNotAFailure();
-        VerifySpotlightWithoutDownloadedAssetsWaits();
+        VerifySpotlightWithoutImageEvidenceWaits();
+        VerifySpotlightSlotEvidenceCompletes();
+        VerifySlotEvidenceRejectsApplicationArtwork();
+        VerifySlideshowRingEvidenceCompletesWithoutLockApp();
+        VerifyPictureProvenanceMatchesByContentHash();
+        VerifySlotMatchRejectsReparsePoints();
         VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
         VerifyLockScreenColumnsShareTheBottomLine();
-        VerifySpotlightPendingAssetsMessage();
+        VerifySpotlightWaitingMessage();
         VerifyHistoryDialogRefreshesItself();
         VerifyCacheProofRequiresPositiveContent();
         VerifyReconcileVariantRollsBackWhenMasterChangesDuringReplacement();
@@ -595,10 +600,11 @@ internal static class Program
     }
 
     /// <summary>
-    /// Spotlight can be active while Windows has not downloaded a single image yet. The
-    /// reset then waits for Windows instead of reporting a failure or a completion.
+    /// Spotlight can be active with no downloaded Content Delivery Manager asset. Without
+    /// any positive image evidence the reset waits for Windows instead of failing or
+    /// claiming completion.
     /// </summary>
-    private static void VerifySpotlightWithoutDownloadedAssetsWaits()
+    private static void VerifySpotlightWithoutImageEvidenceWaits()
     {
         string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-spotlight-pending-" + Guid.NewGuid().ToString("N"));
         string managed = Path.Combine(root, "managed");
@@ -622,13 +628,219 @@ internal static class Program
             LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
 
             Require(!outcome.Ok &&
-                    outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightAssets &&
-                    outcome.Message.Contains("belum mengunduh", StringComparison.Ordinal) &&
+                    outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightEvidence &&
+                    outcome.Message.Contains("slot O", StringComparison.Ordinal) &&
                     outcome.Message.Contains("Periksa status sekarang", StringComparison.Ordinal) &&
                     LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) == "Menunggu: " &&
                     native.ModeWriteCalls == 0 && native.ImageWriteCalls == 0 &&
                     new FileLockScreenRestoreStore(managed).Load() is null,
-                "Spotlight without a downloaded asset must wait for Windows, keep the log on Menunggu, and never touch the mode, the image, or the journal.");
+                "Spotlight without any image evidence must wait for Windows, keep the log on Menunggu, and never touch the mode, the image, or the journal.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// The Windows binary reads the Spotlight image from <c>LockScreen_O</c>. A stream or
+    /// source hash that matches a supported file in that slot is positive evidence even
+    /// when the Content Delivery Manager asset folder is empty.
+    /// </summary>
+    private static void VerifySpotlightSlotEvidenceCompletes()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-spotlight-slot-o-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        string userCache = Path.Combine(root, "user-cache");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string slotDirectory = Path.Combine(userCache, "LockScreen_O");
+            Directory.CreateDirectory(slotDirectory);
+            string slotFile = Path.Combine(slotDirectory, "LockScreen___1920_1200_notdimmed.jpg");
+            File.WriteAllBytes(slotFile, new byte[4096]);
+            var native = new MutationCountingNative();
+            native.Configure(slideshowEnabled: 0, spotlightEnabled: 1, currentImagePath: slotFile);
+            LockScreenSafetyInfo Safety() => new(
+                true, LockScreenBackgroundMode.Spotlight, false, false, true, "Host smoke safety probe.");
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: Safety,
+                currentUserCacheRoot: () => userCache,
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false),
+                contentDeliveryManagerSettings: () => Path.Combine(root, "profile", "Settings"),
+                spotlightAssetCounter: () => (0, 0));
+
+            LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
+            LockScreenRepairStatus status = service.Inspect(CancellationToken.None);
+
+            Require(outcome.Ok && outcome.Message.Contains("slot O", StringComparison.Ordinal),
+                "Spotlight must complete when the active image matches a supported file in LockScreen_O, even with zero CDM assets.");
+            Require(status.SpotlightImageVerified &&
+                    status.SpotlightEvidence?.Contains("slot O:", StringComparison.Ordinal) == true &&
+                    status.SpotlightEvidence.Contains(
+                        "LockScreen___1920_1200_notdimmed.jpg", StringComparison.Ordinal),
+                "Status must report the concrete slot O file, not only an asset count.");
+            Require(native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0,
+                "Spotlight verification must stay read-only.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Application artwork and journaled transaction bytes must never count as Spotlight
+    /// or Slideshow proof, even when Windows copied them into its own cache slot.
+    /// </summary>
+    private static void VerifySlotEvidenceRejectsApplicationArtwork()
+    {
+        var journal = new LockScreenRestoreSnapshot(
+            Version: 3,
+            PreviousMode: LockScreenBackgroundMode.Picture,
+            PreviousSlideshowEnabled: 0,
+            PreviousSpotlightEnabled: 0,
+            PreviousImagePath: null,
+            PreviousImageSha256: null,
+            TemporaryImagePath: @"C:\data\PrayerAutomation-Temporary-1.jpg",
+            TemporaryImageSha256: "BBBB",
+            RestoreAtUtc: DateTimeOffset.UnixEpoch,
+            IsApplied: true,
+            BridgeImageSha256: "CCCC",
+            BridgeImageSource: LockScreenBridgeSource.EmbeddedBundle);
+
+        Require(LockScreenRepairSourcePolicy.IsApplicationImageHash("AAAA", ["AAAA"], null) &&
+                LockScreenRepairSourcePolicy.IsApplicationImageHash("BBBB", [], journal) &&
+                LockScreenRepairSourcePolicy.IsApplicationImageHash("CCCC", [], journal),
+            "Bundled artwork, the temporary prayer render, and an embedded mosque bridge must count as application images.");
+        Require(!LockScreenRepairSourcePolicy.IsApplicationImageHash("DDDD", ["AAAA"], journal) &&
+                !LockScreenRepairSourcePolicy.IsApplicationImageHash("CCCC", [],
+                    journal with { BridgeImageSource = LockScreenBridgeSource.NativeStream }),
+            "A user image, and a native-stream bridge of the user's own image, must stay eligible evidence.");
+    }
+
+    /// <summary>
+    /// Slideshow completion must rest on Windows rendering an image from the A-G ring,
+    /// not on a LockApp process that may never exist while the window is open.
+    /// </summary>
+    private static void VerifySlideshowRingEvidenceCompletesWithoutLockApp()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-slideshow-ring-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        string userCache = Path.Combine(root, "user-cache");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string slotDirectory = Path.Combine(userCache, "LockScreen_A");
+            Directory.CreateDirectory(slotDirectory);
+            string slotFile = Path.Combine(slotDirectory, LockScreenCacheAccess.MainImageFileName);
+            File.WriteAllBytes(slotFile, new byte[4096]);
+            var native = new MutationCountingNative();
+            native.Configure(slideshowEnabled: 1, spotlightEnabled: 0, currentImagePath: slotFile);
+            LockScreenSafetyInfo Safety() => new(
+                true, LockScreenBackgroundMode.Slideshow, false, false, true, "Host smoke safety probe.");
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: Safety,
+                currentUserCacheRoot: () => userCache,
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0,
+                    "tidak berjalan di sesi ini; Windows membukanya saat Win+L", IsVerified: false),
+                contentDeliveryManagerSettings: () => Path.Combine(root, "profile", "Settings"),
+                spotlightAssetCounter: () => (0, 0));
+
+            LockScreenRepairStatus status = service.Inspect(CancellationToken.None);
+
+            Require(status.SlideshowRingVerified &&
+                    status.SlideshowEvidence?.Contains("slot A:", StringComparison.Ordinal) == true &&
+                    status.LockApp.ProcessId is null,
+                "Slideshow status must report the matching A-G ring image even while LockApp is not running.");
+            Require(LockScreenRepairCompletionPolicy.IsSlideshowComplete(
+                    LockScreenBackgroundMode.Slideshow, LockScreenRepairRecoveryState.None,
+                    managedByPolicy: false, slideshowRingVerified: status.SlideshowRingVerified,
+                    policyStatusReadable: true),
+                "Slideshow completion must follow the ring image evidence, not a LockApp process.");
+            Require(!LockScreenRepairCompletionPolicy.IsSlideshowComplete(
+                    LockScreenBackgroundMode.Slideshow, LockScreenRepairRecoveryState.None,
+                    managedByPolicy: false, slideshowRingVerified: false, policyStatusReadable: true),
+                "Slideshow without a verified ring image must not complete.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Windows may report the same user image from a cache copy. Provenance therefore has
+    /// to match on content, not only on the path recorded when the copy was installed.
+    /// </summary>
+    private static void VerifyPictureProvenanceMatchesByContentHash()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-picture-provenance-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string active = Path.Combine(root, "active-copy.jpg");
+            File.WriteAllBytes(active, [1, 2, 3, 4, 5, 6]);
+            string hash = HashFile(active);
+            var provenance = new LockScreenRepairImageProvenance(
+                Path.Combine(root, "installed-copy.jpg"), hash, LockScreenRepairSource.User);
+
+            Require(LockScreenRepairSourcePolicy.Classify(active, hash, managed, null, provenance) ==
+                LockScreenRepairSource.User,
+                "A user provenance record must still match when Windows reports a different path with identical bytes.");
+            Require(LockScreenRepairSourcePolicy.Classify(active, hash, managed, null,
+                    provenance with { Sha256 = new string('0', 64) }) == LockScreenRepairSource.Unknown,
+                "A provenance record must not match merely because the path is remembered.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Slot scanning must accept the master image and reject a derived variant that is a
+    /// reparse point, so a linked file can never stand in for a Windows-rendered image.
+    /// </summary>
+    private static void VerifySlotMatchRejectsReparsePoints()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-slot-reparse-" + Guid.NewGuid().ToString("N"));
+        string userCache = Path.Combine(root, "user-cache");
+        try
+        {
+            string slotDirectory = Path.Combine(userCache, "LockScreen_O");
+            Directory.CreateDirectory(slotDirectory);
+            string master = Path.Combine(slotDirectory, LockScreenCacheAccess.MainImageFileName);
+            File.WriteAllBytes(master, new byte[4096]);
+            string outside = Path.Combine(root, "outside.jpg");
+            File.WriteAllBytes(outside, new byte[4097]);
+            string link = Path.Combine(slotDirectory, "LockScreen___1920_1200.jpg");
+            bool linked;
+            try
+            {
+                File.CreateSymbolicLink(link, outside);
+                linked = true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                // Windows without Developer Mode refuses to create a link for a
+                // non-elevated process. The reparse check is still exercised on hosts
+                // that allow it, and the master match below runs everywhere.
+                linked = false;
+                Console.WriteLine("SKIP: this host cannot create a symbolic link; " +
+                    "the reparse-point rejection is covered on hosts that can.");
+            }
+
+            Require(LockScreenCacheAccess.MatchSlotImage(userCache, "LockScreen_O", HashFile(master)) == master,
+                "A supported master image in the slot must match by content.");
+            if (linked)
+            {
+                Require(LockScreenCacheAccess.MatchSlotImage(userCache, "LockScreen_O", HashFile(outside)) is null,
+                    "A reparse-point variant must never supply slot evidence.");
+            }
         }
         finally
         {
@@ -764,9 +976,9 @@ internal static class Program
     /// <summary>
     /// The settings lock-screen block has two columns. The left column ends with the four
     /// action buttons and the right column ends with the mode callout. Both columns have to
-    /// share one bottom line, and the callout has to grow into the slack under the status
-    /// box so no empty band is left behind. Only fixed-size boxes inside the callout may
-    /// wrap; the mode pill in the repair window must stay one line.
+    /// share one bottom line, and the callout has to sit at its content height with the
+    /// slack kept above it so no empty band is left inside the box. Only fixed-size boxes
+    /// inside the callout may wrap; the mode pill in the repair window must stay one line.
     /// </summary>
     private static void VerifyLockScreenColumnsShareTheBottomLine()
     {
@@ -784,11 +996,14 @@ internal static class Program
                 (string?)calloutColumn.Attribute("Grid.Column") == "1" &&
                 calloutColumn.Attribute("Grid.RowSpan") is null,
             "The callout must live in its own second column container, not span rows of its own.");
-        Require((string?)callout.Attribute("VerticalAlignment") == "Stretch" &&
+        Require((string?)callout.Attribute("VerticalAlignment") == "Bottom" &&
+                (string?)callout.Attribute("Grid.Row") == "6" &&
                 calloutColumn.Element(presentation + "Grid.RowDefinitions")!
-                    .Elements(presentation + "RowDefinition").Last().Attribute("Height")?.Value == "*" &&
+                    .Elements(presentation + "RowDefinition").Last().Attribute("Height")?.Value == "Auto" &&
+                calloutColumn.Element(presentation + "Grid.RowDefinitions")!
+                    .Elements(presentation + "RowDefinition").ElementAt(5).Attribute("Height")?.Value == "*" &&
                 callout.Parent == calloutColumn,
-            "The callout must fill the flexible last row of its column so it ends on the shared bottom line.");
+            "The callout must sit at its content height on the shared bottom line, with the slack kept above it.");
 
         XElement buttonGrid = main.Descendants(presentation + "Grid").Single(element =>
             element.Elements(presentation + "Button").Any(button =>
@@ -822,9 +1037,9 @@ internal static class Program
         XElement pill = repair.Descendants(presentation + "Border")
             .Single(element => (string?)element.Attribute(xaml + "Name") == "ModePill");
         Require((string?)pill.Attribute("Width") == "258" &&
-                (string?)pill.Attribute("Height") == "44" &&
+                (string?)pill.Attribute("Height") == "52" &&
                 (string?)pill.Attribute("VerticalAlignment") == "Center",
-            "The mode block must keep a fixed size so it cannot widen or shrink with its text.");
+            "The mode block must keep a fixed size tall enough for the descender in Spotlight.");
         Require(pill.Descendants(presentation + "StackPanel").First().Attribute("Orientation") is null,
             "The mode block must stack its label and value on two fixed lines.");
         XElement modeName = repair.Descendants(presentation + "TextBlock")
@@ -841,10 +1056,10 @@ internal static class Program
     }
 
     /// <summary>
-    /// A profile where Windows never downloaded a Spotlight image has no asset to verify.
-    /// That state waits for Windows instead of failing the reset or claiming completion.
+    /// A Spotlight check without positive image evidence reads Menunggu and never counts
+    /// as complete, while the compact mode names keep their fixed wording.
     /// </summary>
-    private static void VerifySpotlightPendingAssetsMessage()
+    private static void VerifySpotlightWaitingMessage()
     {
         Require(LockScreenModeNames.Short(LockScreenBackgroundMode.Picture) == "Picture" &&
                 LockScreenModeNames.Short(LockScreenBackgroundMode.Slideshow) == "Slideshow" &&
@@ -855,15 +1070,15 @@ internal static class Program
             "The full mode description must stay available for the category list.");
 
         Require(LockScreenRepairLogText.For(true, LockScreenRepairFailureReason.None) == "OK: " &&
-                LockScreenRepairLogText.For(false, LockScreenRepairFailureReason.PendingSpotlightAssets) == "Menunggu: " &&
+                LockScreenRepairLogText.For(false, LockScreenRepairFailureReason.PendingSpotlightEvidence) == "Menunggu: " &&
                 LockScreenRepairLogText.For(false, LockScreenRepairFailureReason.VerificationFailed) == "Belum berhasil: ",
-            "A Spotlight check that only waits for Windows assets must read Menunggu, not Belum berhasil.");
+            "A Spotlight check that only waits for Windows image evidence must read Menunggu, not Belum berhasil.");
 
         Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
-                LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.Unknown, 0, 0,
+                LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.Unknown,
                 LockScreenRepairRecoveryState.None, managedByPolicy: false, spotlightImageVerified: false,
                 policyStatusReadable: true),
-            "Spotlight without any downloaded asset must never count as complete.");
+            "Spotlight without any verified image must never count as complete.");
     }
 
     private static void VerifyHistoryDialogRefreshesItself()

@@ -297,13 +297,14 @@ Assert(mainXaml.Contains("DzikirDoaLink", StringComparison.Ordinal) &&
        mainXaml.Contains("FontSize=\"20\"", StringComparison.Ordinal) &&
        mainXaml.Contains("SelectionChanged=\"DzikirDoaTabs_SelectionChanged\"", StringComparison.Ordinal),
     "Hyperlink mengikuti tema, judul doa terikat dan diperbesar, dan sub-tab dzikir tercatat.");
-Assert(mainXaml.Contains("Pengingat puasa untuk esok hari.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Pengingat larangan berpuasa untuk esok hari.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Batas waktu dzikir pagi.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Pengingat peringatan Islam hari ini.", StringComparison.Ordinal) &&
+Assert(!mainXaml.Contains("Pengingat puasa untuk esok hari.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Pengingat larangan berpuasa untuk esok hari.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Batas waktu dzikir pagi.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Pengingat peringatan Islam hari ini.", StringComparison.Ordinal) &&
+       mainXaml.Split("Maksimal tiga jendela pengingat tampil sekaligus.", StringSplitOptions.None).Length - 1 == 1 &&
        !mainXaml.Contains("10 menit setelah jam masuk kantor", StringComparison.Ordinal) &&
        !mainXaml.Contains("selepas Ashar sebelum menjelang malam", StringComparison.Ordinal),
-    "Teks bantuan Pengaturan ringkas tanpa detail jam kantor atau jam default.");
+    "Baris bantuan per pengingat tidak diulang; catatan jadwal pengingat tampil sekali tanpa detail jam kantor atau jam default.");
 string legend = "Larangan puasa / Tasyrik";
 string islamicLegend = "Peringatan Islam";
 Assert(mainXaml.Split(legend, StringSplitOptions.None).Length - 1 == 2 &&

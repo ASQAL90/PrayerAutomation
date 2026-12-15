@@ -30,7 +30,7 @@ internal enum LockScreenRepairFailureReason
     ManagedPolicy,
     RecoveryBlocked,
     VerificationFailed,
-    PendingSpotlightAssets
+    PendingSpotlightEvidence
 }
 
 /// <summary>Wording of the guided-repair log lines, shared by the window and its tests.</summary>
@@ -43,7 +43,7 @@ internal static class LockScreenRepairLogText
     internal static string For(bool ok, LockScreenRepairFailureReason reason) =>
         ok
             ? "OK: "
-            : reason == LockScreenRepairFailureReason.PendingSpotlightAssets
+            : reason == LockScreenRepairFailureReason.PendingSpotlightEvidence
                 ? "Menunggu: "
                 : "Belum berhasil: ";
 }
@@ -106,6 +106,40 @@ internal static class LockScreenRepairSourcePolicy
         return true;
     }
 
+    /// <summary>
+    /// Returns true when the hash belongs to application-produced bytes: bundled artwork,
+    /// the prayer render, a mosque derivative, or an embedded-bundle bridge. Windows can
+    /// copy those bytes into its own cache slot, so a slot match alone is not proof.
+    /// </summary>
+    /// <param name="sha256">Hash of the image Windows is displaying.</param>
+    /// <param name="knownApplicationSha256">Bundled application artwork hashes.</param>
+    /// <param name="snapshot">Pending restore journal, when one exists.</param>
+    /// <returns>True when the bytes belong to the application and must not count as evidence.</returns>
+    internal static bool IsApplicationImageHash(string? sha256, IEnumerable<string> knownApplicationSha256,
+        LockScreenRestoreSnapshot? snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(sha256)) return true;
+        try
+        {
+            foreach (string known in knownApplicationSha256)
+                if (string.Equals(sha256, known, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // The artwork catalog is the exclusion list; failing to read it must refuse
+            // the evidence rather than accept bytes that might be application artwork.
+            return true;
+        }
+        if (snapshot is null) return false;
+        if (SameHash(sha256, snapshot.TemporaryImageSha256)) return true;
+        if (snapshot.MosqueImage is { } mosque &&
+            (SameHash(sha256, mosque.Sha256) || SameHash(sha256, mosque.RenderedSha256))) return true;
+        if (snapshot.PendingMosqueImage is { } pending &&
+            (SameHash(sha256, pending.Sha256) || SameHash(sha256, pending.RenderedSha256))) return true;
+        return snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream &&
+            SameHash(sha256, snapshot.BridgeImageSha256);
+    }
+
     /// <summary>Classifies the current image without treating an arbitrary path as user-owned.</summary>
     internal static LockScreenRepairSource Classify(string? currentPath, string managedDirectory,
         LockScreenRestoreSnapshot? snapshot, LockScreenRepairImageProvenance? provenance = null) =>
@@ -135,8 +169,11 @@ internal static class LockScreenRepairSourcePolicy
             return LockScreenRepairSource.Unknown;
         }
 
+        // Windows may report a cache copy with the same bytes instead of the path the copy
+        // was installed from. Content identity is the durable part of provenance; a
+        // different hash is never accepted just because the path is still remembered.
         if (provenance is not null && provenance.Source == LockScreenRepairSource.User &&
-            Matches(fullPath, currentHash, provenance.Path, provenance.Sha256))
+            SameHash(currentHash, provenance.Sha256))
             return LockScreenRepairSource.User;
 
         if (snapshot is not null)
@@ -211,33 +248,34 @@ internal static class LockScreenRepairCompletionPolicy
         mode == LockScreenBackgroundMode.Picture &&
         source == LockScreenRepairSource.User;
 
-    internal static bool IsSlideshowComplete(LockScreenBackgroundMode mode, LockAppProcessStatus lockApp,
-        bool processReloadVerified, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy, bool policyStatusReadable)
-    {
-        // ProcessCount is observational only. ProcessCount == 0 may mean the process
-        // never ran. After a verified reload, completion additionally requires one
-        // verified LockApp instance to exist in the interactive session.
-        return policyStatusReadable &&
-            !managedByPolicy &&
-            recoveryState == LockScreenRepairRecoveryState.None &&
-            mode == LockScreenBackgroundMode.Slideshow &&
-            processReloadVerified &&
-            lockApp.ProcessId is not null &&
-            lockApp.ProcessCount == 1 &&
-            lockApp.IsVerified;
-    }
+    /// <summary>
+    /// Slideshow completion requires Windows to render an image from the A-G ring. The
+    /// LockApp process is only the consumer and may not exist while the window is open,
+    /// so it is never used as completion evidence.
+    /// </summary>
+    internal static bool IsSlideshowComplete(LockScreenBackgroundMode mode,
+        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy,
+        bool slideshowRingVerified, bool policyStatusReadable) =>
+        policyStatusReadable &&
+        !managedByPolicy &&
+        recoveryState == LockScreenRepairRecoveryState.None &&
+        mode == LockScreenBackgroundMode.Slideshow &&
+        slideshowRingVerified;
 
+    /// <summary>
+    /// Spotlight completion requires the active image to match Windows' own Spotlight
+    /// cache (slot O) or a registered creative. The Content Delivery Manager asset count
+    /// is diagnostic only: build 26200 leaves the registry paths empty while Spotlight
+    /// still renders from slot O.
+    /// </summary>
     internal static bool IsSpotlightComplete(LockScreenBackgroundMode mode, LockScreenRepairSource source,
-        int assetCount, int stagedCount, LockScreenRepairRecoveryState recoveryState,
-        bool managedByPolicy, bool spotlightImageVerified,
-        bool policyStatusReadable) =>
+        LockScreenRepairRecoveryState recoveryState, bool managedByPolicy,
+        bool spotlightImageVerified, bool policyStatusReadable) =>
         policyStatusReadable &&
         !managedByPolicy &&
         recoveryState == LockScreenRepairRecoveryState.None &&
         mode == LockScreenBackgroundMode.Spotlight &&
         source != LockScreenRepairSource.Application &&
-        assetCount + stagedCount > 0 &&
         spotlightImageVerified;
 }
 

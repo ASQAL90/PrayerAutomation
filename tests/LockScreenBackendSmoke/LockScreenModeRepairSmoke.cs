@@ -15,7 +15,7 @@ internal static class LockScreenModeRepairSmoke
         await VerifyPictureRepairAcceptsUserSourceAsync(root);
         await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync(root);
         await VerifySpotlightCompletionRequiresCreativeMatchAsync(root);
-        await VerifySpotlightPendingAssetsAsync(root);
+        await VerifySpotlightPendingEvidenceAsync(root);
         VerifyBlockedJournalScopesServiceMutations(root);
         VerifyManagedDeviceBlocksMutations(root);
         await VerifyPictureJunctionSourceRejectedAsync(root);
@@ -159,14 +159,14 @@ internal static class LockScreenModeRepairSmoke
 
             LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
 
-            Require((outcome.Ok == creativeMatch) &&
+            Require(outcome.Ok == creativeMatch &&
                     (creativeMatch
                         ? outcome.Reason == LockScreenRepairFailureReason.None
-                        : outcome.Reason == LockScreenRepairFailureReason.VerificationFailed) &&
+                        : outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightEvidence) &&
                     native.SpotlightCreativeMatchCalls == 1 && native.LastSpotlightCreativeHash == Hash(current) &&
                     native.ModeReadCalls == 1 && native.ImageReadCalls == 1 &&
                     native.ImageWriteCalls == 0 && native.ModeWriteCalls == 0 &&
-                    assetCountCalls == 1 && new FileLockScreenRestoreStore(managed).Load() is null,
+                    assetCountCalls == 0 && new FileLockScreenRestoreStore(managed).Load() is null,
                 $"Spotlight completion must follow native creative-match evidence (match={creativeMatch}).");
 
             var inspectNative = new IsolatedLockScreenPlatform
@@ -193,9 +193,9 @@ internal static class LockScreenModeRepairSmoke
         }
     }
 
-    private static Task VerifySpotlightPendingAssetsAsync(string root)
+    private static Task VerifySpotlightPendingEvidenceAsync(string root)
     {
-        string directory = Path.Combine(root, "spotlight-pending-assets");
+        string directory = Path.Combine(root, "spotlight-pending-evidence");
         string managed = Path.Combine(directory, "managed");
         string outside = Path.Combine(directory, "outside");
         Directory.CreateDirectory(managed);
@@ -208,6 +208,8 @@ internal static class LockScreenModeRepairSmoke
         };
         int assetCountCalls = 0;
         var service = new LockScreenModeRepair(managed, native, safetyProbe: () => UnmanagedSafety,
+            currentUserCacheRoot: () => Path.Combine(directory, "user-cache"),
+            machineCacheRoot: () => Path.Combine(directory, "machine-cache"),
             spotlightAssetCounter: () =>
             {
                 assetCountCalls++;
@@ -216,14 +218,14 @@ internal static class LockScreenModeRepairSmoke
 
         LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
 
-        Require(!outcome.Ok && outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightAssets &&
-                outcome.Message.Contains("belum mengunduh", StringComparison.Ordinal) &&
+        Require(!outcome.Ok && outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightEvidence &&
+                outcome.Message.Contains("slot O", StringComparison.Ordinal) &&
                 LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) == "Menunggu: " &&
                 native.ModeReadCalls == 1 && native.ModeWriteCalls == 0 &&
                 native.ImageWriteCalls == 0 && native.ImageReadCalls == 1 &&
-                native.SpotlightCreativeMatchCalls == 0 && assetCountCalls == 1 &&
+                native.SpotlightCreativeMatchCalls == 1 && assetCountCalls == 0 &&
                 new FileLockScreenRestoreStore(managed).Load() is null,
-            "Spotlight without a downloaded Windows asset must wait for Windows instead of failing and must not touch the mode, the image, or the journal.");
+            "Spotlight without slot O, a creative, or a downloaded asset must wait for Windows instead of failing and must not touch the mode, the image, or the journal.");
         return Task.CompletedTask;
     }
 

@@ -141,7 +141,7 @@
                     <TextBlock Style="{StaticResource RepairHint}" VerticalAlignment="Center"
                                HorizontalAlignment="Left" Margin="0,0,16,0" MaxWidth="560"
                                Text="Pilih mode yang bermasalah di panel kiri. Aplikasi memandu langkahnya, memeriksa hasilnya sendiri, dan tidak mengubah apa pun yang tidak perlu." />
-                    <Border Grid.Column="1" x:Name="ModePill" Width="258" Height="44" CornerRadius="6" Padding="9,5"
+                    <Border Grid.Column="1" x:Name="ModePill" Width="258" Height="52" CornerRadius="6" Padding="9,5"
                             VerticalAlignment="Center"
                             Background="{DynamicResource CalloutBackgroundBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
