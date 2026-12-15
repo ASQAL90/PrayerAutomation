@@ -8,6 +8,7 @@ using Expression = System.Linq.Expressions.Expression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -24,6 +25,7 @@ internal static class WidgetSettingsInteractionSmoke
     {
         using (var fixture = new Fixture(application))
         {
+            VerifySettingsSectionLayout(fixture);
             VerifyAppearanceChangesOnActualWidget(fixture);
             VerifyDetailWidgetStaysFixedSize(fixture);
             VerifyClickThroughToggle(fixture);
@@ -34,6 +36,171 @@ internal static class WidgetSettingsInteractionSmoke
         }
         using (var fixture = new Fixture(application, isolateSave: true))
             VerifySaveRetainsTabAndEstablishesBaseline(fixture);
+    }
+
+    /// <summary>Verifies the approved Settings groups, column ownership, and preview callout in the real WPF visual tree.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    private static void VerifySettingsSectionLayout(Fixture fixture)
+    {
+        fixture.MainWindow.UpdateLayout();
+        Pump();
+
+        GroupBox themeGroup = fixture.Field<GroupBox>("ThemeWidgetGroup");
+        Grid themeColumns = fixture.Field<Grid>("ThemeWidgetColumns");
+        FrameworkElement themeColumn = fixture.Field<FrameworkElement>("ThemeColumn");
+        FrameworkElement desktopColumn = fixture.Field<FrameworkElement>("DesktopWidgetColumn");
+        FrameworkElement optionsColumn = fixture.Field<FrameworkElement>("WidgetOptionsColumn");
+
+        Assert(themeGroup.Header as string == "Tema dan widget",
+            "The main appearance group must be titled \"Tema dan widget\".");
+        Assert(themeColumns.ColumnDefinitions.Count == 3,
+            "The theme and widget group must contain exactly three columns.");
+        Assert(ReferenceEquals(VisualTreeHelper.GetParent(themeColumn), themeColumns) &&
+               ReferenceEquals(VisualTreeHelper.GetParent(desktopColumn), themeColumns) &&
+               ReferenceEquals(VisualTreeHelper.GetParent(optionsColumn), themeColumns),
+            "The three named appearance columns must be direct children of the approved three-column grid.");
+        Assert(themeColumn.ActualWidth > 0 && desktopColumn.ActualWidth > 0 && optionsColumn.ActualWidth > 0,
+            "All three appearance columns must be measured by the real WPF layout.");
+        double widest = new[] { themeColumn, desktopColumn, optionsColumn }.Max(column => column.ActualWidth);
+        double narrowest = new[] { themeColumn, desktopColumn, optionsColumn }.Min(column => column.ActualWidth);
+        Assert(widest - narrowest <= 1d,
+            $"The three appearance columns must have equal realized widths within 1 DIP: {themeColumn.ActualWidth:0.###}, {desktopColumn.ActualWidth:0.###}, {optionsColumn.ActualWidth:0.###}.");
+
+        AssertControlInColumn(fixture, "ThemeBox", themeColumn);
+        AssertControlInColumn(fixture, "WidgetEnabledCheckBox", desktopColumn);
+        AssertControlInColumn(fixture, "WidgetModeBox", desktopColumn);
+        AssertControlInColumn(fixture, "WidgetMotionBox", desktopColumn);
+        AssertControlInColumn(fixture, "WidgetPositionBox", desktopColumn);
+        AssertControlInColumn(fixture, "WidgetAlwaysOnTopCheckBox", optionsColumn);
+        AssertControlInColumn(fixture, "WidgetClickThroughCheckBox", optionsColumn);
+        AssertControlInColumn(fixture, "WidgetAutoHideCheckBox", optionsColumn);
+        AssertControlInColumn(fixture, "TaskbarWidgetEnabledCheckBox", optionsColumn);
+        Assert(!ContainsVisual(themeColumn, fixture.Field<FrameworkElement>("TaskbarWidgetEnabledCheckBox")),
+            "The taskbar option must move out of the theme column.");
+        Assert(!ContainsVisual(desktopColumn, fixture.Field<FrameworkElement>("TaskbarWidgetEnabledCheckBox")),
+            "The taskbar option must belong to the widget-options column, not the desktop-widget column.");
+
+        GroupBox reminderGroup = fixture.Field<GroupBox>("ReminderSettingsGroup");
+        FrameworkElement reminderColumn = fixture.Field<FrameworkElement>("ReminderSettingsColumn");
+        FrameworkElement callout = fixture.Field<FrameworkElement>("ReminderPreviewCallout");
+        Button previewButton = fixture.Field<Button>("TryReminderButton");
+        Assert(reminderGroup.Header as string == "Pengingat waktu sholat",
+            "Reminder settings must have their own group titled \"Pengingat waktu sholat\".");
+        Assert(ContainsVisual(reminderColumn, fixture.Field<FrameworkElement>("ReminderEnabledCheckBox")) &&
+               ContainsVisual(reminderColumn, fixture.Field<FrameworkElement>("ReminderMinutesBox")) &&
+               ContainsVisual(reminderColumn, fixture.Field<FrameworkElement>("ReminderMessageBox")) &&
+               ContainsVisual(reminderColumn, fixture.Field<FrameworkElement>("ReminderMessageLimitLabel")),
+            "Reminder controls and the character counter must stay in the left reminder column.");
+        Assert(ContainsVisual(callout, previewButton) && !ContainsVisual(reminderColumn, previewButton),
+            "The preview button must move from reminder settings into the reminder callout.");
+        Assert(previewButton.Content as string == "Tampilkan contoh popup",
+            "The preview action must use the approved label \"Tampilkan contoh popup\".");
+        Assert(Grid.GetColumn(reminderColumn) == 0 && Grid.GetColumn(callout) == 1,
+            "Reminder settings must occupy the left column and the callout the right column.");
+        DependencyObject? reminderParent = VisualTreeHelper.GetParent(reminderColumn);
+        Assert(reminderParent is Grid reminderGrid &&
+               ReferenceEquals(VisualTreeHelper.GetParent(callout), reminderGrid) &&
+               reminderGrid.ColumnDefinitions.Count == 2,
+            "The reminder group must use exactly two columns for settings and the callout.");
+
+        string[] calloutParagraphs =
+        [
+            "Contoh popup muncul di pojok kanan bawah dan memakai pesan dari form di sebelah kiri. Pengaturan tidak disimpan dan jadwal waktu sholat tidak berubah.",
+            "Saat Windows terkunci, pengingat ditunda. Setelah Anda membuka kunci, popup tampil dengan jam waktu sholat aslinya."
+        ];
+        TextBlock[] staticCalloutText = VisualDescendants(callout)
+            .OfType<TextBlock>()
+            .Where(text => !HasVisualAncestor<Button>(text))
+            .ToArray();
+        Assert(staticCalloutText.Any(text => text.Text == "Diagnostik popup pengingat"),
+            "The callout must be titled \"Diagnostik popup pengingat\".");
+        Assert(calloutParagraphs.All(expected => staticCalloutText.Any(text => text.Text == expected)),
+            "The callout must contain both approved explanations about the example popup and locked reminders.");
+        Assert(staticCalloutText.All(text => AutomationProperties.GetLiveSetting(text) == AutomationLiveSetting.Off),
+            "The reminder callout must contain static explanations only, not a live runtime status.");
+
+        AssertControlFitsColumn(fixture, "ThemeBox", themeColumn);
+        AssertControlFitsColumn(fixture, "WidgetEnabledCheckBox", desktopColumn);
+        AssertControlFitsColumn(fixture, "WidgetModeBox", desktopColumn);
+        AssertControlFitsColumn(fixture, "WidgetMotionBox", desktopColumn);
+        AssertControlFitsColumn(fixture, "WidgetPositionBox", desktopColumn);
+        AssertControlFitsColumn(fixture, "WidgetAlwaysOnTopCheckBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "WidgetClickThroughCheckBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "WidgetAutoHideCheckBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "TaskbarWidgetEnabledCheckBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "ReminderEnabledCheckBox", reminderColumn);
+        AssertControlFitsColumn(fixture, "ReminderMinutesBox", reminderColumn);
+        AssertControlFitsColumn(fixture, "ReminderMessageBox", reminderColumn);
+
+        Console.WriteLine("SETTINGS_SECTION_LAYOUT PASS: three balanced columns, reminder callout, ownership, and clipping checks.");
+    }
+
+    /// <summary>Asserts that a named control is a visual descendant of the expected column.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    /// <param name="controlName">Generated field name of the control.</param>
+    /// <param name="column">Expected visual ancestor.</param>
+    private static void AssertControlInColumn(Fixture fixture, string controlName, FrameworkElement column)
+    {
+        FrameworkElement control = fixture.Field<FrameworkElement>(controlName);
+        Assert(ContainsVisual(column, control),
+            $"{controlName} must belong to the approved Settings column.");
+    }
+
+    /// <summary>Asserts that a named control is measured inside its column without horizontal clipping.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    /// <param name="controlName">Generated field name of the control.</param>
+    /// <param name="column">Visual ancestor that bounds the control.</param>
+    private static void AssertControlFitsColumn(Fixture fixture, string controlName, FrameworkElement column)
+    {
+        FrameworkElement control = fixture.Field<FrameworkElement>(controlName);
+        Assert(control.ActualWidth > 0 && control.ActualHeight > 0,
+            $"{controlName} must be measured by the real WPF layout.");
+        Point origin = control.TransformToAncestor(column).Transform(new Point(0, 0));
+        double right = origin.X + control.ActualWidth;
+        Assert(origin.X >= -0.5 && right <= column.ActualWidth + 0.5,
+            $"{controlName} must not be clipped horizontally: bounds={origin.X:0.###}..{right:0.###}, column=0..{column.ActualWidth:0.###}.");
+    }
+
+    /// <summary>Returns whether a dependency object is the root or one of its visual descendants.</summary>
+    /// <param name="root">Visual root.</param>
+    /// <param name="candidate">Candidate descendant.</param>
+    /// <returns>True when the candidate belongs to the root.</returns>
+    private static bool ContainsVisual(DependencyObject root, DependencyObject candidate)
+    {
+        for (DependencyObject? current = candidate; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (ReferenceEquals(current, root)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Enumerates visual descendants in depth-first order.</summary>
+    /// <param name="root">Visual root.</param>
+    /// <returns>All visual descendants.</returns>
+    private static IEnumerable<DependencyObject> VisualDescendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < count; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (DependencyObject descendant in VisualDescendants(child)) yield return descendant;
+        }
+    }
+
+    /// <summary>Returns whether a dependency object has an ancestor of the requested type.</summary>
+    /// <typeparam name="T">Ancestor type.</typeparam>
+    /// <param name="element">Element to inspect.</param>
+    /// <returns>True when a matching ancestor exists.</returns>
+    private static bool HasVisualAncestor<T>(DependencyObject element) where T : DependencyObject
+    {
+        for (DependencyObject? current = VisualTreeHelper.GetParent(element);
+             current is not null;
+             current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is T) return true;
+        }
+        return false;
     }
 
     /// <summary>Verifies changing mode/position updates the actual widget live without mutating saved settings.</summary>
@@ -459,7 +626,15 @@ internal static class WidgetSettingsInteractionSmoke
         /// <typeparam name="T">Expected field value type.</typeparam>
         /// <param name="name">Field name.</param>
         /// <returns>The field value.</returns>
-        public T Field<T>(string name) => (T)MainWindow.GetType().GetField(name, I)!.GetValue(MainWindow)!;
+        public T Field<T>(string name)
+        {
+            FieldInfo? field = MainWindow.GetType().GetField(name, I);
+            Assert(field is not null, $"The real MainWindow must expose the named field {name}.");
+            object? value = field!.GetValue(MainWindow);
+            Assert(value is T,
+                $"The real MainWindow field {name} must be {typeof(T).Name}, but was {value?.GetType().Name ?? "null"}.");
+            return (T)value!;
+        }
         /// <summary>Sets a property on the synthetic settings instance.</summary>
         /// <param name="name">Property name.</param>
         /// <param name="value">Value to set.</param>
