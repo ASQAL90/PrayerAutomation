@@ -136,7 +136,11 @@ internal static class LockScreenRepairSourcePolicy
             (SameHash(sha256, mosque.Sha256) || SameHash(sha256, mosque.RenderedSha256))) return true;
         if (snapshot.PendingMosqueImage is { } pending &&
             (SameHash(sha256, pending.Sha256) || SameHash(sha256, pending.RenderedSha256))) return true;
-        return snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream &&
+        // A native-stream or cache-slot bridge copies bytes Windows was already showing;
+        // those are never application artwork. Embedded bundles and the unverified
+        // fallbacks still are.
+        return snapshot.BridgeImageSource is not (LockScreenBridgeSource.NativeStream or
+                LockScreenBridgeSource.CacheSlot) &&
             SameHash(sha256, snapshot.BridgeImageSha256);
     }
 
@@ -188,7 +192,8 @@ internal static class LockScreenRepairSourcePolicy
             if (Matches(fullPath, currentHash, snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256))
             {
                 bool copiedFromOriginal = SameHash(currentHash, snapshot.PreviousImageSha256);
-                bool copiedFromNativeBridge = snapshot.BridgeImageSource == LockScreenBridgeSource.NativeStream &&
+                bool copiedFromNativeBridge =
+                    snapshot.BridgeImageSource is LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.CacheSlot &&
                     SameHash(currentHash, snapshot.BridgeImageSha256);
                 return copiedFromOriginal || copiedFromNativeBridge
                     ? LockScreenRepairSource.User
@@ -200,6 +205,7 @@ internal static class LockScreenRepairSourcePolicy
                 return snapshot.BridgeImageSource switch
                 {
                     LockScreenBridgeSource.NativeStream => LockScreenRepairSource.User,
+                    LockScreenBridgeSource.CacheSlot => LockScreenRepairSource.User,
                     LockScreenBridgeSource.EmbeddedBundle => LockScreenRepairSource.Application,
                     _ => LockScreenRepairSource.Unknown
                 };
@@ -233,6 +239,102 @@ internal static class LockScreenRepairSourcePolicy
     {
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         return Convert.ToHexString(SHA256.HashData(stream));
+    }
+}
+
+/// <summary>Three-state result of the read-only Spotlight evidence check.</summary>
+internal enum LockScreenSpotlightEvidenceState
+{
+    /// <summary>Nothing proves that Windows renders its own Spotlight image.</summary>
+    NoProof,
+    /// <summary>Slot O or the asset folders are populated, but the active image is not proven.</summary>
+    ReadyWaiting,
+    /// <summary>The active or rendered image is proven to be Windows' Spotlight image.</summary>
+    Complete
+}
+
+/// <summary>Facts collected during one read-only inspection of the Spotlight state.</summary>
+/// <param name="Mode">Mode Windows reports.</param>
+/// <param name="ActiveHashReadable">True when the active image could be hashed.</param>
+/// <param name="ActiveIsApplicationImage">True when the active bytes belong to the application.</param>
+/// <param name="ActiveSlotFileName">Slot O file name when the active path itself lives there.</param>
+/// <param name="MatchingSlotFileName">Slot O file whose bytes match the active image.</param>
+/// <param name="StreamSlotFileName">Slot O file whose bytes match the Windows image stream.</param>
+/// <param name="ActiveMatchesCreative">True when the active bytes match a registered creative.</param>
+/// <param name="StreamMatchesCreative">True when the rendered stream matches a registered creative.</param>
+/// <param name="ActiveIsWindowsDefault">True when the stock Windows lock-screen image is displayed.</param>
+/// <param name="SpotlightSlotImageCount">Number of supported images found in slot O.</param>
+/// <param name="SpotlightAssetCount">Number of downloaded Spotlight assets.</param>
+internal sealed record LockScreenSpotlightFacts(
+    LockScreenBackgroundMode Mode,
+    bool ActiveHashReadable,
+    bool ActiveIsApplicationImage,
+    string? ActiveSlotFileName,
+    string? MatchingSlotFileName,
+    string? StreamSlotFileName,
+    bool ActiveMatchesCreative,
+    bool StreamMatchesCreative,
+    bool ActiveIsWindowsDefault,
+    int SpotlightSlotImageCount,
+    int SpotlightAssetCount);
+
+/// <summary>Decision the guided repair window shows for a Spotlight check.</summary>
+/// <param name="State">Complete, waiting for Windows, or no proof at all.</param>
+/// <param name="Verified">True only for <see cref="LockScreenSpotlightEvidenceState.Complete"/>.</param>
+/// <param name="Description">Concrete evidence text, including the matched file name.</param>
+internal sealed record LockScreenSpotlightDecision(
+    LockScreenSpotlightEvidenceState State, bool Verified, string Description);
+
+/// <summary>
+/// Decides whether Windows is really showing its Spotlight image. A slot that merely
+/// contains files is not proof: probe v5 kept slot O populated across mode switches, so
+/// the active image (or the rendered stream) has to match slot O or a registered
+/// creative. Application artwork never counts.
+/// </summary>
+internal static class LockScreenSpotlightEvidence
+{
+    /// <summary>Classifies the collected facts.</summary>
+    /// <param name="facts">Read-only facts from one inspection.</param>
+    /// <returns>The state, whether it is complete, and the text shown to the user.</returns>
+    internal static LockScreenSpotlightDecision Decide(LockScreenSpotlightFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        if (facts.Mode != LockScreenBackgroundMode.Spotlight)
+            return new(LockScreenSpotlightEvidenceState.NoProof, false,
+                "mode Windows bukan Spotlight, jadi bukti Spotlight tidak diperiksa");
+        if (facts.ActiveIsApplicationImage)
+            return new(LockScreenSpotlightEvidenceState.NoProof, false,
+                "gambar aktif milik aplikasi, jadi bukan bukti Spotlight");
+        if (facts.ActiveMatchesCreative)
+            return new(LockScreenSpotlightEvidenceState.Complete, true,
+                "creative Spotlight: cocok dengan gambar aktif");
+        if (facts.StreamMatchesCreative)
+            return new(LockScreenSpotlightEvidenceState.Complete, true,
+                "creative Spotlight: cocok dengan gambar yang dirender Windows");
+        if (!string.IsNullOrWhiteSpace(facts.MatchingSlotFileName))
+            return new(LockScreenSpotlightEvidenceState.Complete, true,
+                "slot O: cocok (" + facts.MatchingSlotFileName + ")");
+        if (!string.IsNullOrWhiteSpace(facts.ActiveSlotFileName))
+            return new(LockScreenSpotlightEvidenceState.Complete, true,
+                "slot O: gambar aktif berada di slot O (" + facts.ActiveSlotFileName + ")");
+        if (!string.IsNullOrWhiteSpace(facts.StreamSlotFileName))
+            return new(LockScreenSpotlightEvidenceState.Complete, true,
+                "slot O: stream Windows cocok (" + facts.StreamSlotFileName + ")");
+        if (facts.ActiveIsWindowsDefault)
+            return new(LockScreenSpotlightEvidenceState.ReadyWaiting, false,
+                "gambar bawaan Windows masih tampil dan gambar Spotlight belum terbukti");
+        if (facts.SpotlightSlotImageCount > 0)
+            return new(LockScreenSpotlightEvidenceState.ReadyWaiting, false,
+                "slot O berisi " + facts.SpotlightSlotImageCount +
+                " berkas, tetapi gambar aktifnya belum terbukti berasal dari Spotlight");
+        if (facts.SpotlightAssetCount > 0)
+            return new(LockScreenSpotlightEvidenceState.ReadyWaiting, false,
+                "ada " + facts.SpotlightAssetCount +
+                " aset Spotlight, tetapi gambar aktifnya belum terbukti berasal dari Spotlight");
+        if (!facts.ActiveHashReadable)
+            return new(LockScreenSpotlightEvidenceState.NoProof, false,
+                "slot O kosong dan isi gambar aktif tidak terbaca");
+        return new(LockScreenSpotlightEvidenceState.NoProof, false, "slot O kosong dan tidak ada aset Spotlight");
     }
 }
 

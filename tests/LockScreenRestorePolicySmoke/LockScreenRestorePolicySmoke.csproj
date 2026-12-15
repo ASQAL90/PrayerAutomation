@@ -18,6 +18,7 @@
     <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="ILockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairUiPolicy.cs" Link="LockScreenRepairUiPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="LockScreenRepairCopyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
@@ -35,5 +36,6 @@
     <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml.cs" Link="LockScreenHistoryCleanupWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml" Link="LockScreenHistoryCleanupWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml.cs" Link="MainWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

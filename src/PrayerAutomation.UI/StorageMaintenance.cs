@@ -239,6 +239,13 @@ internal static partial class StorageMaintenance
                     ", Assets " + status.SpotlightAssetCount + ", StagedAssets " + status.SpotlightStagedCount);
                 builder.AppendLine("- LockApp: " + status.LockApp.Detail);
                 builder.AppendLine("- Gambar aktif terbaca: " + (status.CurrentImagePath is null ? "tidak" : "ya"));
+                builder.AppendLine("- Path gambar aktif: " +
+                    (status.CurrentImagePath is null ? "tidak terbaca" : Sanitize(status.CurrentImagePath)));
+                builder.AppendLine("- Hash gambar aktif: " + (status.CurrentImageSha256 ?? "tidak terbaca"));
+                builder.AppendLine("- Hash stream gambar: " + (status.CurrentImageStreamSha256 ?? "tidak dibaca"));
+                builder.AppendLine("- Slot O: " + status.SpotlightSlotImageCount + " berkas");
+                builder.AppendLine("- Bukti Spotlight: " +
+                    (status.SpotlightEvidence ?? "tidak diperiksa"));
             }
             catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or
                 System.Security.SecurityException or IOException or COMException)

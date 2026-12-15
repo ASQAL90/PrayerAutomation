@@ -35,6 +35,7 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs" Link="LockScreenExecutionRequest.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairUiPolicy.cs" Link="LockScreenRepairUiPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="LockScreenRepairCopyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />

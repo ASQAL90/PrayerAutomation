@@ -65,6 +65,7 @@ internal static class Program
         await VerifyBlockedDynamicJournalReleasesModeAsync();
         await VerifyBlockedPictureJournalStaysBlockedAsync();
         await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync();
+        Fix6PolicySmoke.Run();
         await Task3PolicySmoke.RunAsync();
         Console.WriteLine(_failures == 0
             ? "PASS: restore source policy installs only proven user-owned images, blocks everything else, keeps diagnostic transaction evidence, and separates active recovery from blocked recovery."
