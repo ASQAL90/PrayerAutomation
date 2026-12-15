@@ -37,9 +37,12 @@ internal static class Program
         VerifyRepairCopyRequiresUserProvenance();
         VerifyLockAppReloadWithoutProcessIsNotAFailure();
         VerifySpotlightResetWithoutLocalStateIsNotAFailure();
+        VerifySpotlightWithoutDownloadedAssetsWaits();
         VerifyInspectionFailureInvalidatesWindowCompletion();
         VerifyRepairWindowUsesRecoveryPolicy();
         VerifyGuidedRepairXamlConstraints();
+        VerifyLockScreenColumnsShareTheBottomLine();
+        VerifySpotlightPendingAssetsMessage();
         VerifyHistoryDialogRefreshesItself();
         VerifyCacheProofRequiresPositiveContent();
         VerifyReconcileVariantRollsBackWhenMasterChangesDuringReplacement();
@@ -591,6 +594,48 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// Spotlight can be active while Windows has not downloaded a single image yet. The
+    /// reset then waits for Windows instead of reporting a failure or a completion.
+    /// </summary>
+    private static void VerifySpotlightWithoutDownloadedAssetsWaits()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "AyoJamaah-spotlight-pending-" + Guid.NewGuid().ToString("N"));
+        string managed = Path.Combine(root, "managed");
+        Directory.CreateDirectory(managed);
+        try
+        {
+            string current = Path.Combine(root, "current.jpg");
+            File.WriteAllBytes(current, [9, 9, 9, 9]);
+            var native = new MutationCountingNative();
+            native.Configure(slideshowEnabled: 0, spotlightEnabled: 1, currentImagePath: current);
+            LockScreenSafetyInfo Safety() => new(
+                true, LockScreenBackgroundMode.Spotlight, false, false, true, "Host smoke safety probe.");
+            var service = new LockScreenModeRepair(managed, native,
+                safetyProbe: Safety,
+                currentUserCacheRoot: () => Path.Combine(root, "user-cache"),
+                machineCacheRoot: () => Path.Combine(root, "machine-cache"),
+                lockAppInspector: () => new LockAppProcessStatus(null, 0, "host test", false),
+                contentDeliveryManagerSettings: () => Path.Combine(root, "profile", "Settings"),
+                spotlightAssetCounter: () => (0, 0));
+
+            LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
+
+            Require(!outcome.Ok &&
+                    outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightAssets &&
+                    outcome.Message.Contains("belum mengunduh", StringComparison.Ordinal) &&
+                    outcome.Message.Contains("Periksa status sekarang", StringComparison.Ordinal) &&
+                    LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) == "Menunggu: " &&
+                    native.ModeWriteCalls == 0 && native.ImageWriteCalls == 0 &&
+                    new FileLockScreenRestoreStore(managed).Load() is null,
+                "Spotlight without a downloaded asset must wait for Windows, keep the log on Menunggu, and never touch the mode, the image, or the journal.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static void VerifyInspectionFailureInvalidatesWindowCompletion()
     {
         string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml.cs"));
@@ -714,6 +759,111 @@ internal static class Program
             "Repair-window buttons must build on the application button style so they follow the active theme.");
         Require(repair.Root?.Attribute("Background")?.Value.Contains("AppBackgroundBrush", StringComparison.Ordinal) == true,
             "The repair window must use the same window background as the main form.");
+    }
+
+    /// <summary>
+    /// The settings lock-screen block has two columns. The left column ends with the four
+    /// action buttons and the right column ends with the mode callout. Both columns have to
+    /// share one bottom line, and the callout has to grow into the slack under the status
+    /// box so no empty band is left behind. Only fixed-size boxes inside the callout may
+    /// wrap; the mode pill in the repair window must stay one line.
+    /// </summary>
+    private static void VerifyLockScreenColumnsShareTheBottomLine()
+    {
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+        XDocument main = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml"));
+
+        XElement callout = main.Descendants(presentation + "Border")
+            .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
+                (string?)text.Attribute("Text") == "Layar kunci tidak sesuai mode?"))
+            .OrderBy(element => element.Descendants().Count())
+            .First();
+        XElement calloutColumn = callout.Ancestors(presentation + "Grid").First();
+        Require((string?)calloutColumn.Attribute(xaml + "Name") == "LockScreenCalloutColumn" &&
+                (string?)calloutColumn.Attribute("Grid.Column") == "1" &&
+                calloutColumn.Attribute("Grid.RowSpan") is null,
+            "The callout must live in its own second column container, not span rows of its own.");
+        Require((string?)callout.Attribute("VerticalAlignment") == "Stretch" &&
+                calloutColumn.Element(presentation + "Grid.RowDefinitions")!
+                    .Elements(presentation + "RowDefinition").Last().Attribute("Height")?.Value == "*" &&
+                callout.Parent == calloutColumn,
+            "The callout must fill the flexible last row of its column so it ends on the shared bottom line.");
+
+        XElement buttonGrid = main.Descendants(presentation + "Grid").Single(element =>
+            element.Elements(presentation + "Button").Any(button =>
+                (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
+        XElement buttonColumn = (XElement)buttonGrid.Parent!;
+        int buttonRow = buttonColumn.Element(presentation + "Grid.RowDefinitions")!
+            .Elements(presentation + "RowDefinition").Count() - 1;
+        Require((string?)buttonColumn.Attribute(xaml + "Name") == "LockScreenButtonsColumn" &&
+                (string?)buttonColumn.Attribute("Grid.Column") == "0" &&
+                buttonColumn.Attribute("Grid.RowSpan") is null &&
+                (string?)buttonGrid.Attribute("Grid.Row") == buttonRow.ToString() &&
+                buttonColumn.Element(presentation + "Grid.RowDefinitions")!
+                    .Elements(presentation + "RowDefinition").First().Attribute("Height")?.Value == "Auto",
+            "The action buttons must stay in the last row of their own column container.");
+
+        XElement previewBorder = main.Descendants(presentation + "Border")
+            .Single(element => element.Descendants(presentation + "Image").Any(image =>
+                (string?)image.Attribute("Name") == "LockScreenPreviewImage"));
+        Require((string?)previewBorder.Attribute("VerticalAlignment") == "Stretch" &&
+                (string?)previewBorder.Attribute("Grid.Row") == "1" &&
+                buttonColumn.Descendants(presentation + "Border").Contains(previewBorder),
+            "The preview must stay above the action buttons, inside the same column container.");
+
+        XDocument repair = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "LockScreenModeRepairWindow.xaml"));
+        XElement hint = repair.Descendants(presentation + "TextBlock")
+            .Single(element => ((string?)element.Attribute("Text"))?.StartsWith(
+                "Pilih mode yang bermasalah", StringComparison.Ordinal) == true);
+        Require((string?)hint.Attribute("HorizontalAlignment") == "Left",
+            "The category instruction must start flush with the left panel instead of being centred.");
+
+        XElement pill = repair.Descendants(presentation + "Border")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "ModePill");
+        Require((string?)pill.Attribute("Width") == "258" &&
+                (string?)pill.Attribute("Height") == "44" &&
+                (string?)pill.Attribute("VerticalAlignment") == "Center",
+            "The mode block must keep a fixed size so it cannot widen or shrink with its text.");
+        Require(pill.Descendants(presentation + "StackPanel").First().Attribute("Orientation") is null,
+            "The mode block must stack its label and value on two fixed lines.");
+        XElement modeName = repair.Descendants(presentation + "TextBlock")
+            .Single(element => (string?)element.Attribute(xaml + "Name") == "ModeNameText");
+        Require((string?)modeName.Attribute("TextWrapping") == "NoWrap",
+            "The mode name must stay on a single line without wrapping.");
+
+        string windowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,
+            "LockScreenModeRepairWindow.xaml.cs"));
+        Require(windowSource.Contains("LockScreenModeNames.Short(", StringComparison.Ordinal) &&
+                !windowSource.Contains("ModeNameText.Text = status.FlagsReadable\n            ? LockScreenModeNames.Describe(",
+                    StringComparison.Ordinal),
+            "The mode block must show the short mode name without the parenthetical description.");
+    }
+
+    /// <summary>
+    /// A profile where Windows never downloaded a Spotlight image has no asset to verify.
+    /// That state waits for Windows instead of failing the reset or claiming completion.
+    /// </summary>
+    private static void VerifySpotlightPendingAssetsMessage()
+    {
+        Require(LockScreenModeNames.Short(LockScreenBackgroundMode.Picture) == "Picture" &&
+                LockScreenModeNames.Short(LockScreenBackgroundMode.Slideshow) == "Slideshow" &&
+                LockScreenModeNames.Short(LockScreenBackgroundMode.Spotlight) == "Spotlight" &&
+                LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown) == "tidak dapat dipastikan",
+            "The compact mode name must drop the parenthetical description.");
+        Require(LockScreenModeNames.Describe(LockScreenBackgroundMode.Picture) == "Picture (gambar)",
+            "The full mode description must stay available for the category list.");
+
+        Require(LockScreenRepairLogText.For(true, LockScreenRepairFailureReason.None) == "OK: " &&
+                LockScreenRepairLogText.For(false, LockScreenRepairFailureReason.PendingSpotlightAssets) == "Menunggu: " &&
+                LockScreenRepairLogText.For(false, LockScreenRepairFailureReason.VerificationFailed) == "Belum berhasil: ",
+            "A Spotlight check that only waits for Windows assets must read Menunggu, not Belum berhasil.");
+
+        Require(!LockScreenRepairCompletionPolicy.IsSpotlightComplete(
+                LockScreenBackgroundMode.Spotlight, LockScreenRepairSource.Unknown, 0, 0,
+                LockScreenRepairRecoveryState.None, managedByPolicy: false, spotlightImageVerified: false,
+                policyStatusReadable: true),
+            "Spotlight without any downloaded asset must never count as complete.");
     }
 
     private static void VerifyHistoryDialogRefreshesItself()

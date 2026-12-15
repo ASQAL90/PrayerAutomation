@@ -15,6 +15,7 @@ internal static class LockScreenModeRepairSmoke
         await VerifyPictureRepairAcceptsUserSourceAsync(root);
         await VerifyPictureRepairRetainsTargetAfterVerificationFailureAsync(root);
         await VerifySpotlightCompletionRequiresCreativeMatchAsync(root);
+        await VerifySpotlightPendingAssetsAsync(root);
         VerifyBlockedJournalScopesServiceMutations(root);
         VerifyManagedDeviceBlocksMutations(root);
         await VerifyPictureJunctionSourceRejectedAsync(root);
@@ -190,6 +191,40 @@ internal static class LockScreenModeRepairSmoke
                     inspectNative.LastSpotlightCreativeHash == Hash(current),
                 $"Inspect must report the same Spotlight creative-match and injected asset evidence (match={creativeMatch}).");
         }
+    }
+
+    private static Task VerifySpotlightPendingAssetsAsync(string root)
+    {
+        string directory = Path.Combine(root, "spotlight-pending-assets");
+        string managed = Path.Combine(directory, "managed");
+        string outside = Path.Combine(directory, "outside");
+        Directory.CreateDirectory(managed);
+        Directory.CreateDirectory(outside);
+        string current = WriteBitmap(Path.Combine(outside, "spotlight-current.bmp"));
+        var native = new IsolatedLockScreenPlatform
+        {
+            ModeFlags = (0, 1),
+            CurrentImagePath = current
+        };
+        int assetCountCalls = 0;
+        var service = new LockScreenModeRepair(managed, native, safetyProbe: () => UnmanagedSafety,
+            spotlightAssetCounter: () =>
+            {
+                assetCountCalls++;
+                return (0, 0);
+            });
+
+        LockScreenRepairOutcome outcome = service.VerifySpotlightRestored();
+
+        Require(!outcome.Ok && outcome.Reason == LockScreenRepairFailureReason.PendingSpotlightAssets &&
+                outcome.Message.Contains("belum mengunduh", StringComparison.Ordinal) &&
+                LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) == "Menunggu: " &&
+                native.ModeReadCalls == 1 && native.ModeWriteCalls == 0 &&
+                native.ImageWriteCalls == 0 && native.ImageReadCalls == 1 &&
+                native.SpotlightCreativeMatchCalls == 0 && assetCountCalls == 1 &&
+                new FileLockScreenRestoreStore(managed).Load() is null,
+            "Spotlight without a downloaded Windows asset must wait for Windows instead of failing and must not touch the mode, the image, or the journal.");
+        return Task.CompletedTask;
     }
 
     private static void VerifyBlockedJournalScopesServiceMutations(string root)

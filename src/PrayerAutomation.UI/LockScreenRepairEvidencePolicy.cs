@@ -29,7 +29,23 @@ internal enum LockScreenRepairFailureReason
     WindowsRejectedModeSwitch,
     ManagedPolicy,
     RecoveryBlocked,
-    VerificationFailed
+    VerificationFailed,
+    PendingSpotlightAssets
+}
+
+/// <summary>Wording of the guided-repair log lines, shared by the window and its tests.</summary>
+internal static class LockScreenRepairLogText
+{
+    /// <summary>Returns the prefix that tells the reader how a repair attempt ended.</summary>
+    /// <param name="ok">Whether the repair attempt succeeded.</param>
+    /// <param name="reason">Failure reason reported by the repair service.</param>
+    /// <returns>"OK: ", "Menunggu: ", or "Belum berhasil: ".</returns>
+    internal static string For(bool ok, LockScreenRepairFailureReason reason) =>
+        ok
+            ? "OK: "
+            : reason == LockScreenRepairFailureReason.PendingSpotlightAssets
+                ? "Menunggu: "
+                : "Belum berhasil: ";
 }
 
 /// <summary>Provenance rules for the image Windows currently reports.</summary>

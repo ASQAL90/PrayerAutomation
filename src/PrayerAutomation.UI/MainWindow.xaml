@@ -793,18 +793,39 @@
                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Gambar layar kunci sementara" Foreground="{DynamicResource MutedTextBrush}" FontWeight="SemiBold" Margin="3,10,3,2" />
                                     <Grid Margin="0,4,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,16,0">
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Pratinjau gambar saat waktu sholat (klik untuk memperbesar):" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
-                                            <Border BorderBrush="{DynamicResource MutedTextBrush}" BorderThickness="1" CornerRadius="4" HorizontalAlignment="Stretch" Padding="2">
-                                                <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+                                        <Grid x:Name="LockScreenButtonsColumn" Grid.Column="0" Margin="0,0,16,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Style="{StaticResource FormHelpText}" Text="Pratinjau gambar saat waktu sholat (klik untuk memperbesar):" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                                            <Border Grid.Row="1" BorderBrush="{DynamicResource MutedTextBrush}" BorderThickness="1" CornerRadius="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="2">
+                                                <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                                     <Image Name="LockScreenPreviewImage" AutomationProperties.AutomationId="LockScreenPreviewImage" AutomationProperties.Name="Pratinjau gambar lock screen sementara" AutomationProperties.HelpText="Klik untuk memperbesar gambar" Stretch="Uniform" Cursor="Hand" ToolTip="Klik untuk memperbesar gambar" MouseLeftButtonUp="LockScreenPreviewImage_MouseLeftButtonUp" />
                                                 </Viewbox>
                                             </Border>
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh." Foreground="{DynamicResource MutedTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Top">
-                                            <Grid Margin="3,0,3,3" HorizontalAlignment="Left">
+                                            <TextBlock Grid.Row="2" Style="{StaticResource FormHelpText}" Text="Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh." Foreground="{DynamicResource MutedTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                                            <Grid Grid.Row="3" Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                                <Button Grid.Row="0" Grid.Column="0" Name="LockScreenTestNowButton" Content="Coba gambar sholat (1 menit)" AutomationProperties.AutomationId="LockScreenTestNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,0,3,0" IsEnabled="False" Click="LockScreenTestNow_Click" ToolTipService.ShowOnDisabled="True" ToolTip="Uji ini memasang gambar sholat selama satu menit dan mengunci layar. Simpan izin gambar terlebih dahulu." />
+                                                <Button Grid.Row="0" Grid.Column="1" Name="LockScreenRestoreNowButton" Content="Kembalikan gambar semula" AutomationProperties.AutomationId="LockScreenRestoreNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,0,0,0" Click="LockScreenRestoreNow_Click" ToolTip="Coba pulihkan gambar dan mode layar kunci sebelumnya, tanpa menunggu durasi habis." />
+                                                <Button Grid.Row="1" Grid.Column="0" Name="LockScreenCancelRecoveryButton" Content="Hentikan pemulihan otomatis" AutomationProperties.AutomationId="LockScreenCancelRecoveryButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,3,3,0" Visibility="Visible" IsEnabled="False" Click="LockScreenCancelRecovery_Click" ToolTip="Tombol darurat: hapus catatan pemulihan aplikasi dan biarkan gambar saat ini. Jangan dipakai bila gambar masih salah. Tidak menghapus foto atau riwayat Windows." />
+                                                <Button Grid.Row="1" Grid.Column="1" Name="LockScreenOptOutButton" Content="Matikan fitur ini di PC ini" AutomationProperties.AutomationId="LockScreenOptOutButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,3,0,0" Visibility="Collapsed" Click="LockScreenOptOut_Click" ToolTip="Tombol darurat: aplikasi berhenti memasang gambar lock screen. Tidak mengubah kebijakan perangkat atau pengaturan Windows lain." />
+                                            </Grid>
+                                        </Grid>
+                                        <Grid x:Name="LockScreenCalloutColumn" Grid.Column="1">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0" Margin="3,0,3,3" HorizontalAlignment="Left">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Name="LockScreenDurationLabel" Text="Lama tampil gambar (menit)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
                                                 <ComboBox Grid.Column="1" Name="LockScreenDurationBox" AutomationProperties.AutomationId="LockScreenDurationBox" AutomationProperties.Name="Lama tampil gambar lock screen dalam menit" MinWidth="96" SelectedValuePath="Tag">
@@ -814,8 +835,8 @@
                                                     <ComboBoxItem Content="60 menit" Tag="60" />
                                                 </ComboBox>
                                             </Grid>
-                                             <TextBlock Style="{StaticResource FormHelpText}" Text="Pilihan 1–60 menit, dengan nilai awal 15 menit. Durasi dibatasi oleh waktu sholat berikutnya. Perubahan berlaku untuk gambar berikutnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
-                                            <Border x:Name="LockScreenModePill" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="9,6" Margin="0,8,0,6">
+                                            <TextBlock Grid.Row="1" Style="{StaticResource FormHelpText}" Text="Pilihan 1–60 menit, dengan nilai awal 15 menit. Durasi dibatasi oleh waktu sholat berikutnya. Perubahan berlaku untuk gambar berikutnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                            <Border Grid.Row="2" x:Name="LockScreenModePill" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="9,6" Margin="0,8,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="Mode Windows saat ini:" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                                     <TextBlock Name="LockScreenSafetyModeText" AutomationProperties.AutomationId="LockScreenSafetyModeText" Text="…" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="6,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -824,8 +845,8 @@
                                                     </Border>
                                                 </StackPanel>
                                             </Border>
-                                             <TextBlock Style="{StaticResource FormHelpText}" Name="LockScreenSafetyText" Text="Memeriksa mode layar kunci Windows…" TextWrapping="Wrap" />
-                                            <Border Height="96" MaxHeight="96" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,8" Margin="0,8,0,0" VerticalAlignment="Top">
+                                            <TextBlock Grid.Row="3" Style="{StaticResource FormHelpText}" Name="LockScreenSafetyText" Text="Memeriksa mode layar kunci Windows…" TextWrapping="Wrap" />
+                                            <Border Grid.Row="4" Height="96" MaxHeight="96" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,8" Margin="0,8,0,0" VerticalAlignment="Top">
                                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                                                 <StackPanel>
                                                     <TextBlock Text="Status uji dan pemulihan" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
@@ -833,22 +854,14 @@
                                                 </StackPanel>
                                                 </ScrollViewer>
                                             </Border>
-                                        </StackPanel>
-                                        <Grid Grid.Row="1" Grid.Column="0" Margin="0,10,16,0">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                              <Button Grid.Row="0" Grid.Column="0" Name="LockScreenTestNowButton" Content="Coba gambar sholat (1 menit)" AutomationProperties.AutomationId="LockScreenTestNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,0,3,0" IsEnabled="False" Click="LockScreenTestNow_Click" ToolTipService.ShowOnDisabled="True" ToolTip="Uji ini memasang gambar sholat selama satu menit dan mengunci layar. Simpan izin gambar terlebih dahulu." />
-                                             <Button Grid.Row="0" Grid.Column="1" Name="LockScreenRestoreNowButton" Content="Kembalikan gambar semula" AutomationProperties.AutomationId="LockScreenRestoreNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,0,0,0" Click="LockScreenRestoreNow_Click" ToolTip="Coba pulihkan gambar dan mode layar kunci sebelumnya, tanpa menunggu durasi habis." />
-                                            <Button Grid.Row="1" Grid.Column="0" Name="LockScreenCancelRecoveryButton" Content="Hentikan pemulihan otomatis" AutomationProperties.AutomationId="LockScreenCancelRecoveryButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,3,3,0" Visibility="Visible" IsEnabled="False" Click="LockScreenCancelRecovery_Click" ToolTip="Tombol darurat: hapus catatan pemulihan aplikasi dan biarkan gambar saat ini. Jangan dipakai bila gambar masih salah. Tidak menghapus foto atau riwayat Windows." />
-                                             <Button Grid.Row="1" Grid.Column="1" Name="LockScreenOptOutButton" Content="Matikan fitur ini di PC ini" AutomationProperties.AutomationId="LockScreenOptOutButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,3,0,0" Visibility="Collapsed" Click="LockScreenOptOut_Click" ToolTip="Tombol darurat: aplikasi berhenti memasang gambar lock screen. Tidak mengubah kebijakan perangkat atau pengaturan Windows lain." />
+                                            <Border Grid.Row="5" Margin="0,10,0,0" Padding="10,8" VerticalAlignment="Stretch" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4">
+                                                <StackPanel>
+                                                    <TextBlock Text="Layar kunci tidak sesuai mode?" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Windows kadang bertahan di mode lama: Picture tidak memakai foto Anda, Slideshow berhenti, atau Spotlight tidak berganti. Perbaiki dari sini." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
+                                                    <Button Name="LockScreenModeRepairButton" Content="Perbaiki mode layar kunci…" AutomationProperties.AutomationId="LockScreenModeRepairButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="LockScreenModeRepair_Click" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
+                                                </StackPanel>
+                                            </Border>
                                         </Grid>
-                                        <Border Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" Padding="10,8" VerticalAlignment="Top" Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0" CornerRadius="4">
-                                            <StackPanel>
-                                                <TextBlock Text="Layar kunci tidak sesuai mode?" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
-                                                <TextBlock Style="{StaticResource FormHelpText}" Text="Windows kadang bertahan di mode lama: Picture tidak memakai foto Anda, Slideshow berhenti, atau Spotlight tidak berganti. Perbaiki dari sini." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
-                                                <Button Name="LockScreenModeRepairButton" Content="Perbaiki mode layar kunci…" AutomationProperties.AutomationId="LockScreenModeRepairButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="LockScreenModeRepair_Click" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
-                                            </StackPanel>
-                                        </Border>
                                     </Grid>
                                 </StackPanel>
                             </GroupBox>
