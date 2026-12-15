@@ -13,7 +13,7 @@ di PC 22631.5984, bukan dari forum. Status keseluruhan tetap
 | Pengelola cache = `Windows.UI.Immersive.dll` (API `Windows.System.UserProfile.LockScreen`), bukan LockApp.exe | string namespace + `SetImageFileAsync`/`SetImageStreamAsync`/`GetImageStream` di DLL |
 | Slot history ring berhuruf A–G | tabel UTF-16 `L"ABCDEFG"` + loop 7× (validator `fcn.1800da898`) |
 | Slot khusus 'O' dan 'P' | validator `letter-0x4F <= 1`; 'O' hardcoded di cabal baca gambar aktif |
-| Slot 'Z' untuk layar PIN/Spotlight | `mov edx, 0x5a` hardcoded (`fcn.1800046dc`) |
+| Slot 'O' untuk Spotlight, 'P' untuk gambar kebijakan, 'Z' untuk halaman PIN | 'O' hardcoded di cabal baca gambar aktif; 'P' di `_GetImageForUser` indeks 0x50; 'Z' `mov edx, 0x5a` (`fcn.1800046dc`) |
 | Pemilih slot berikutnya: huruf pertama A–G yang belum terpakai | `fcn.1800d9d10` (wcschr terhadap string status) |
 | Dua pohon cache: (1) `SystemData\<SID>\ReadOnly\LockScreen_<L>` (SDDL SYSTEM+Admin), (2) `<ProgramData>\Microsoft\Windows\LockScreen_<L>` | `fcn.1800f7670` + tabel NoAccess/ReadOnly; `fcn.1800d9fd4` (`CreateDirectoryW`) |
 | Nama varian: `LockScreen___%04u_%04u[_notdimmed][_flipped].jpg` | format string di reader (0x1801294a0) dan penulis `___%4.4u_%4.4u[_flipped].jpg` (`fcn.1800d9ebc`) |

@@ -725,6 +725,29 @@ dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj 
 dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
 ```
 
+### Build 2.9.8 tahap 8 — 15 Desember 2026 (bukti per mode dan perataan callout)
+
+- Cakupan kode: panel selesai tidak lagi memakai hitungan aset Content Delivery Manager. Spotlight dinilai dari gambar aktif yang cocok dengan berkas sah di `LockScreen_O` atau creative terdaftar; Slideshow dari gambar aktif yang cocok dengan salah satu slot A–G. Tombol **Muat ulang LockApp** hanya dorongan, jadi proses LockApp tidak perlu berjalan saat jendela diperiksa. Picture memakai provenance persisten dan hash isi, bukan penanda sesi, sehingga bukti tidak hilang saat jendela dibuka ulang. `LockScreenRepairFailureReason.PendingSpotlightAssets` berganti nama menjadi `PendingSpotlightEvidence`, dan pesan **Menunggu** menjelaskan bukti yang belum ditemukan.
+- Panel status jendela perbaikan mendapat baris **Bukti mode** yang menyebut berkas slot yang cocok. Baris itu tetap ada di daftar dan hanya disembunyikan saat kosong, sehingga jumlah baris tidak berubah ketika mode berganti. Di Pengaturan, callout **Layar kunci tidak sesuai mode?** dipindah ke baris terakhir setinggi isinya dengan `VerticalAlignment="Bottom"`; sisa ruang diletakkan di atasnya sehingga tidak ada rongga di dalam kotak. Kotak **Mode Windows saat ini** di jendela perbaikan menjadi 258×52 agar descender “g” pada Spotlight tidak terpotong.
+- Pengaturan tambahan: enam baris bantuan per pengingat dihapus, dan kalimat tentang jadwal pengingat dipindah ke kolom **Pengulangan pengingat tambahan**. Jarak bawah baris jam menjadi 4 piksel. Ini perubahan tata letak; tidak dicatat di CHANGELOG atau release notes.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifySpotlightWithoutImageEvidenceWaits`, `VerifySpotlightSlotEvidenceCompletes`, `VerifySlotEvidenceRejectsApplicationArtwork`, `VerifySlideshowRingEvidenceCompletesWithoutLockApp`, `VerifyPictureProvenanceMatchesByContentHash`, dan `VerifySlotMatchRejectsReparsePoints`. Uji slot berjalan di direktori cache terinjeksi dan memeriksa berkas konkret yang cocok. `Task3PolicySmoke` memeriksa ulang `IsSlideshowComplete` dan `IsSpotlightComplete` tanpa parameter LockApp atau hitungan aset. `LockScreenModeRepairSmoke` menyelaraskan skenario pending, sedangkan `AdditionalReminderSmoke` mengunci penghapusan baris bantuan dan keberadaan catatan jadwal sekali saja.
+- Matriks serial (`matrix-fix5.sh`): WPF Release x64 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (21 build). Setelah penyuntingan terakhir pada jendela perbaikan, `extra-fix5.sh` membangun ulang WPF x64, WPF x86, `LockScreenRestorePolicySmoke`, dan `LockScreenBackendSmoke`; semuanya PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic. Setelah penyuntingan terakhir, `AdditionalReminderSmoke`, `PrayerUiLogicSmoke`, dan `LockScreenRestorePolicySmoke` dibangun dan dijalankan ulang; hasilnya PASS. Uji slot membuat symbolic link dan lulus di host ini; pada Windows tanpa hak membuat link, bagian reparse itu mencatat SKIP, sedangkan pencocokan master tetap dijalankan.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` hanya dikompilasi; target `net10.0-windows10.0.26100.0` tidak bisa dieksekusi di Linux. `PrayerScheduleSmoke` juga compile-only karena memuat `prayer_core.dll` Windows.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`. Kesetaraan byte antara `GetImageStream` dan berkas slot O belum dibuktikan; karena itu pemeriksaan juga menerima path gambar aktif yang berada di dalam slot O.
+- Bukti yang masih diminta dari PC: screenshot callout Pengaturan setelah digeser, kotak mode pada mode Spotlight, tata letak Pengaturan tambahan tanpa baris bantuan, panel **Bukti mode** saat Spotlight aktif, hasil **Selesaikan reset** pada Spotlight yang berjalan, dan hasil Slideshow tanpa LockApp berjalan.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
+```
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
