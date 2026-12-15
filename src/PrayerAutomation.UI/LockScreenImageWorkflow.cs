@@ -34,7 +34,9 @@ internal enum LockScreenBridgeSource
     NativeStream,
     EmbeddedBundle,
     WindowsFallback,
-    WindowsHistory
+    WindowsHistory,
+    /// <summary>A managed copy of the image Windows kept in a derived cache slot.</summary>
+    CacheSlot
 }
 
 /// <summary>Ownership classification of the current lock-screen image.</summary>

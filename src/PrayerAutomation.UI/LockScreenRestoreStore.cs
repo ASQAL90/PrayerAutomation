@@ -301,7 +301,8 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
             snapshot.ActiveBridgeImagePath is not null ||
             (snapshot.BridgeImagePath is null
                 ? snapshot.BridgeImageSource != LockScreenBridgeSource.None
-                : picture || snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream))
+                : picture || snapshot.BridgeImageSource is not (LockScreenBridgeSource.NativeStream or
+                    LockScreenBridgeSource.CacheSlot)))
             throw new InvalidDataException("The saved lock-screen bridge is invalid.");
 
         if (!HasValidPair(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256,

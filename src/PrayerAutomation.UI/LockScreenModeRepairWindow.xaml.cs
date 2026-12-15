@@ -54,7 +54,8 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private LockScreenRepairStatus? _status;
     private RepairCategory _selected = RepairCategory.Picture;
-    private bool _categoryChosen;
+    private bool _categoryInitialized;
+    private bool _categorySelectedByUser;
     private bool _pending;
     private LockScreenRepairRecoveryState _recoveryState = LockScreenRepairRecoveryState.None;
     private bool _busy;
@@ -145,13 +146,19 @@ internal partial class LockScreenModeRepairWindow : Window
         // An action owns the Windows state until it finishes; do not inspect halfway through.
         if (_busy || _inspecting) return;
         _inspecting = true;
-        InspectButton.IsEnabled = false;
         LockScreenRepairStatus? fresh = null;
         try
         {
             LockScreenRepairStatus status = await Task.Run(() => _repair.Inspect(CancellationToken.None));
             bool pending = _hasPendingRecovery?.Invoke() == true || status.RestoreBlocked;
-            if (!_categoryChosen) _selected = CategoryForMode(status.Mode);
+            // Follow the Windows mode only once. Pressing "Jadikan Picture sekarang" inside
+            // the Spotlight flow used to move the whole guide to Picture on the next tick.
+            if (LockScreenRepairCategoryPolicy.ShouldAdoptWindowsMode(_categoryInitialized,
+                    _categorySelectedByUser, status.FlagsReadable && status.Mode != LockScreenBackgroundMode.Unknown))
+            {
+                _selected = CategoryForMode(status.Mode);
+                _categoryInitialized = true;
+            }
             _status = status;
             _recoveryState = LockScreenRepairRecoveryPolicy.Resolve(pending, status.RestoreBlocked);
             _pending = _recoveryState != LockScreenRepairRecoveryState.None;
@@ -181,7 +188,6 @@ internal partial class LockScreenModeRepairWindow : Window
         finally
         {
             _inspecting = false;
-            InspectButton.IsEnabled = true;
         }
 
         // Rendering while the guard was still set disabled every step button and nothing
@@ -831,7 +837,8 @@ internal partial class LockScreenModeRepairWindow : Window
     {
         if (_selected == category) return;
         _selected = category;
-        _categoryChosen = true;
+        _categoryInitialized = true;
+        _categorySelectedByUser = true;
         _renderedStatus = null;
         AppendLog("Kategori dipilih: " + CategoryName(category) + ".");
         if (_status is { } status) Render(status);
@@ -1053,7 +1060,6 @@ internal partial class LockScreenModeRepairWindow : Window
         }
         if (_busy) return;
         _busy = true;
-        InspectButton.IsEnabled = false;
         try
         {
             LockScreenRepairOutcome outcome = await LockScreenRepairActionRunner.RunAsync(action);

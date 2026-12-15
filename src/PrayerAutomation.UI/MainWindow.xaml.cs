@@ -1675,10 +1675,38 @@ public partial class MainWindow : Window
     private async void LockScreenTestNow_Click(object sender, RoutedEventArgs e)
     {
         RefreshLockScreenSafety();
-        if (!LockScreenTestNowButton.IsEnabled) return;
+        if (_lockScreenTestInProgress) return;
         if (Application.Current is not App app)
         {
             LockScreenStatus.Text = "Uji hanya tersedia saat aplikasi berjalan penuh.";
+            return;
+        }
+
+        // The box can be ticked without pressing Save. Running the test then looked like
+        // it worked while the scheduler refused the write, so require saved consent and
+        // offer to save it right here.
+        LockScreenSafetyInfo safety = _inspectLockScreenSafety();
+        bool savedConsent = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
+        if (!savedConsent)
+        {
+            if (LockScreenCheckBox.IsChecked != true)
+            {
+                LockScreenStatus.Text = "Centang \"Izinkan aplikasi mengganti sementara gambar layar kunci\" " +
+                    "lebih dulu, lalu simpan pengaturan.";
+                return;
+            }
+            AppLogger.WriteInfo("lock-screen.test.gate", "result=skipped reason=unsaved-consent");
+            if (!ConfirmSavedConsentBeforeTest()) return;
+            RefreshLockScreenSafety();
+            savedConsent = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
+        }
+        if (!LockScreenSettingsGate.CanRunLiveTest(savedConsent, safety.ManagedByPolicy,
+                safety.CanChangeTemporarily, _lockScreenTestInProgress))
+        {
+            AppLogger.WriteInfo("lock-screen.test.gate", "result=skipped reason=not-allowed");
+            LockScreenStatus.Text = safety.ManagedByPolicy
+                ? "Perangkat ini dikelola kebijakan organisasi; gambar lock screen tidak diubah. Hubungi admin IT."
+                : "Uji belum bisa dijalankan karena Windows tidak mengizinkan gambar sementara di perangkat ini.";
             return;
         }
         if (!ConfirmDialog.Ask(this, "Coba gambar sholat",
@@ -1688,7 +1716,6 @@ public partial class MainWindow : Window
             return;
 
         RefreshLockScreenSafety();
-        if (!LockScreenTestNowButton.IsEnabled) return;
         _lockScreenTestInProgress = true;
         LockScreenTestNowButton.IsEnabled = false;
         LockScreenStatus.Text = "Memasang gambar uji selama satu menit…";
@@ -1795,12 +1822,18 @@ public partial class MainWindow : Window
         bool alreadyEnabled = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
         LockScreenCheckBox.IsEnabled = !safety.ManagedByPolicy && (safety.CanChangeTemporarily || alreadyEnabled);
         bool consentChecked = LockScreenCheckBox.IsChecked == true && LockScreenCheckBox.IsEnabled;
-        bool actionsEnabled = consentChecked && alreadyEnabled && !_lockScreenTestInProgress;
+        // The live test stays clickable so the handler can explain what is missing and
+        // offer to save the consent. Saved consent is enforced inside the handler.
         if (LockScreenTestNowButton is not null)
-            LockScreenTestNowButton.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
-        if (LockScreenDurationBox is not null) LockScreenDurationBox.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
+            LockScreenTestNowButton.IsEnabled = !_lockScreenTestInProgress && !safety.ManagedByPolicy &&
+                safety.CanChangeTemporarily;
+        if (LockScreenDurationBox is not null)
+            LockScreenDurationBox.IsEnabled = consentChecked && !_lockScreenTestInProgress &&
+                safety.CanChangeTemporarily;
+        // History cleanup is diagnostic. It must never depend on the consent checkbox or
+        // on resetting the settings; only its own running work disables it.
         if (ClearLockScreenHistoryButton is not null)
-            ClearLockScreenHistoryButton.IsEnabled = actionsEnabled && !_lockScreenHistoryInProgress;
+            ClearLockScreenHistoryButton.IsEnabled = LockScreenSettingsGate.CanClearHistory(_lockScreenHistoryInProgress);
         // The mode pill carries the headline; the old safety text keeps the detail so the
         // history dialog and diagnostic export still read safety.Message untouched.
         LockScreenSafetyModeText.Text = LockScreenModeNames.Describe(safety.BackgroundMode);
@@ -1815,13 +1848,14 @@ public partial class MainWindow : Window
             LockScreenOptOutButton.Visibility = safety.ManagedByPolicy || alreadyEnabled
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            LockScreenOptOutButton.IsEnabled = actionsEnabled;
+            LockScreenOptOutButton.IsEnabled = alreadyEnabled && !_lockScreenTestInProgress;
         }
         if (LockScreenCancelRecoveryButton is not null)
         {
+            bool pendingRecovery = Application.Current is App currentApp && currentApp.HasPendingLockScreenRecovery;
             LockScreenCancelRecoveryButton.Visibility = Visibility.Visible;
-            LockScreenCancelRecoveryButton.IsEnabled = actionsEnabled &&
-                Application.Current is App app && app.HasPendingLockScreenRecovery;
+            LockScreenCancelRecoveryButton.IsEnabled = !safety.ManagedByPolicy &&
+                !_lockScreenTestInProgress && pendingRecovery;
         }
     }
 
@@ -3793,6 +3827,35 @@ public partial class MainWindow : Window
         var dialog = new UnsavedChangesDialog(discardOnly) { Owner = this };
         dialog.ShowDialog();
         return dialog.Choice;
+    }
+
+    /// <summary>
+    /// Offers to save the ticked lock-screen consent before a live test runs. The test
+    /// refuses to start with an unsaved permission, so the dialog names that reason and
+    /// keeps the usual save/discard/cancel choices.
+    /// </summary>
+    /// <returns>True when the settings were saved and the test may continue.</returns>
+    private bool ConfirmSavedConsentBeforeTest()
+    {
+        if (!IsVisible) Show();
+        Activate();
+        var dialog = new UnsavedChangesDialog(discardOnly: false,
+            message: "Izin gambar layar kunci baru dicentang di form dan belum disimpan. " +
+                "Uji satu menit hanya bisa berjalan setelah izin disimpan.",
+            saveLabel: "Simpan pengaturan", discardLabel: "Batalkan perubahan",
+            title: "Simpan izin sebelum uji") { Owner = this };
+        dialog.ShowDialog();
+        switch (dialog.Choice)
+        {
+            case UnsavedChangesChoice.Save:
+                return TrySaveSettings();
+            case UnsavedChangesChoice.Discard:
+                RestoreSavedSettingsPreview();
+                LockScreenStatus.Text = "Perubahan form dibatalkan; izin tersimpan tidak berubah.";
+                return false;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Requests application shutdown from the exit button.</summary>

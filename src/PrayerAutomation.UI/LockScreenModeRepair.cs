@@ -40,12 +40,15 @@ internal sealed record LockScreenRepairStatus(
     bool PolicyStatusReadable = true,
     string? SpotlightEvidence = null,
     bool SlideshowRingVerified = false,
-    string? SlideshowEvidence = null);
+    string? SlideshowEvidence = null,
+    string? CurrentImageStreamSha256 = null,
+    int SpotlightSlotImageCount = 0);
 
 /// <summary>Positive proof that Windows renders an image the selected mode can use.</summary>
 /// <param name="Verified">True only when a slot file or a registered creative matched.</param>
 /// <param name="Description">Short text naming the evidence, or why none was found.</param>
-internal sealed record LockScreenModeEvidence(bool Verified, string Description);
+/// <param name="Pending">True when Windows simply has not settled yet (waiting, not failed).</param>
+internal sealed record LockScreenModeEvidence(bool Verified, string Description, bool Pending = false);
 
 /// <summary>
 /// Guided repair for the three Windows lock-screen modes. Every step is mapped to the
@@ -75,6 +78,12 @@ internal sealed class LockScreenModeRepair
     private long _hashLength;
     private DateTime _hashWriteUtc;
     private string? _hashValue;
+
+    // The rendered stream is a second, independent read of what Windows paints. It is
+    // only needed when slot O and the registered creative both fail to match, and a
+    // WinRT read is expensive, so the result is reused for a few seconds.
+    private DateTime _streamHashAtUtc;
+    private string? _streamHashValue;
 
     /// <summary>Initializes the repair service with the real Windows platform by default.</summary>
     /// <param name="directory">Managed state directory used for journals, provenance, and repair copies.</param>
@@ -164,20 +173,28 @@ internal sealed class LockScreenModeRepair
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
         LockScreenRepairSource source = ClassifySource(currentPath, currentHash, snapshot);
-        // Slot scanning and the creative lookup cost I/O, so they run only for the mode
-        // being reported; the other category reports why it was not checked.
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string settings = _contentDeliveryManagerSettings();
+        bool settingsPresent = File.Exists(Path.Combine(settings, "settings.dat"));
+        (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
+        // Slot scanning, the creative lookup, and the stream read cost I/O, so they run
+        // only for the mode being reported; the other category reports why it was not
+        // checked.
         LockScreenModeEvidence spotlightEvidence = mode == LockScreenBackgroundMode.Spotlight
-            ? InspectSpotlightEvidence(currentPath, currentHash, snapshot)
+            ? InspectSpotlightEvidence(currentPath, currentHash, snapshot, assets)
             : new(false, "tidak diperiksa karena mode Windows bukan Spotlight");
         LockScreenModeEvidence slideshowEvidence = mode == LockScreenBackgroundMode.Slideshow
             ? InspectSlideshowRingEvidence(currentPath, currentHash, snapshot)
             : new(false, "tidak diperiksa karena mode Windows bukan Slideshow");
         bool spotlightImageVerified = spotlightEvidence.Verified;
+        // Diagnostic export names the concrete evidence. The stream is only read while
+        // Spotlight is the active mode; the rest of the time it would be a wasted WinRT
+        // call on every three-second refresh.
+        string? streamHash = mode == LockScreenBackgroundMode.Spotlight ? ReadStreamHash() : null;
+        int spotlightSlotImages = mode == LockScreenBackgroundMode.Spotlight
+            ? CountSlotImages(LockScreenCacheAccess.SpotlightSlotName)
+            : 0;
 
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string settings = _contentDeliveryManagerSettings();
-        bool settingsPresent = File.Exists(Path.Combine(settings, "settings.dat"));
-        (int assets, int staged) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(local);
         int userSlots = CountSlotDirectories(_currentUserCacheRoot());
         int machineSlots = CountSlotDirectories(_machineCacheRoot());
 
@@ -210,7 +227,8 @@ internal sealed class LockScreenModeRepair
         return new LockScreenRepairStatus(mode, flagsReadable, safety.ManagedByPolicy, safety.PolicySource,
             currentPath, currentHash, currentError, userSlots, machineSlots, settingsPresent, assets, staged,
             lockApp, summary, source, restoreBlocked, spotlightImageVerified, safety.PolicyStatusReadable,
-            spotlightEvidence.Description, slideshowEvidence.Verified, slideshowEvidence.Description);
+            spotlightEvidence.Description, slideshowEvidence.Verified, slideshowEvidence.Description,
+            streamHash, spotlightSlotImages);
     }
 
     /// <summary>
@@ -243,25 +261,58 @@ internal sealed class LockScreenModeRepair
 
     /// <summary>
     /// Reads positive proof that Windows displays its Spotlight image. The image has to
-    /// match a supported file in <c>LockScreen_O</c>, be that file itself, or match a
-    /// registered creative. A slot that merely contains files is not proof: on the
-    /// measured PC slot O kept its image after Windows left Spotlight.
+    /// match a supported file in <c>LockScreen_O</c>, be that file itself, match a
+    /// registered creative, or match the stream Windows renders. A slot that merely
+    /// contains files is not proof: on the measured PC slot O kept its image after
+    /// Windows left Spotlight.
     /// </summary>
     private LockScreenModeEvidence InspectSpotlightEvidence(string? currentPath, string? currentHash,
-        LockScreenRestoreSnapshot? snapshot)
+        LockScreenRestoreSnapshot? snapshot, int spotlightAssets = 0)
     {
-        if (string.IsNullOrWhiteSpace(currentPath))
-            return new(false, "slot O: gambar aktif tidak terbaca");
-        if (string.IsNullOrWhiteSpace(currentHash))
-            return new(false, "slot O: isi gambar aktif tidak terbaca");
-        if (IsApplicationImage(currentHash, snapshot))
-            return new(false, "slot O: gambar aktif milik aplikasi");
-        string? match = MatchSlot(currentPath, currentHash, LockScreenCacheAccess.SpotlightSlotName);
-        if (match is not null)
-            return new(true, "slot O: cocok (" + Path.GetFileName(match) + ")");
-        if (MatchesSpotlightCreative(currentHash))
-            return new(true, "creative Spotlight: cocok");
-        return new(false, "slot O: belum ada gambar yang cocok");
+        bool activeReadable = !string.IsNullOrWhiteSpace(currentHash);
+        bool application = activeReadable && IsApplicationImage(currentHash!, snapshot);
+        string? matchingSlot = activeReadable && !application
+            ? MatchSlot(currentPath!, currentHash!, LockScreenCacheAccess.SpotlightSlotName)
+            : null;
+        bool activeCreative = activeReadable && !application && MatchesSpotlightCreative(currentHash);
+
+        // The stream is the second independent source: Windows can report the blue stock
+        // image as the active file while it really renders a Spotlight creative. Read it
+        // only when the cheaper checks did not settle the answer.
+        string? streamHash = null;
+        string? streamSlot = null;
+        bool streamCreative = false;
+        if (!application && matchingSlot is null && !activeCreative)
+        {
+            streamHash = ReadStreamHash();
+            if (!string.IsNullOrWhiteSpace(streamHash) && !IsApplicationImage(streamHash, snapshot))
+            {
+                if (!string.Equals(streamHash, currentHash, StringComparison.OrdinalIgnoreCase))
+                    streamCreative = MatchesSpotlightCreative(streamHash);
+                streamSlot = MatchSlotByHash(streamHash, LockScreenCacheAccess.SpotlightSlotName);
+            }
+        }
+
+        bool windowsDefault = LockScreenWindowsDefaultImages.IsDefaultImagePath(currentPath) ||
+            LockScreenWindowsDefaultImages.MatchesHash(currentHash) ||
+            LockScreenWindowsDefaultImages.MatchesHash(streamHash);
+        bool activeSlotFile = string.Equals(Path.GetFileName(currentPath), Path.GetFileName(matchingSlot),
+            StringComparison.OrdinalIgnoreCase) && matchingSlot is not null;
+
+        LockScreenSpotlightDecision decision = LockScreenSpotlightEvidence.Decide(new LockScreenSpotlightFacts(
+            Mode: LockScreenBackgroundMode.Spotlight,
+            ActiveHashReadable: activeReadable,
+            ActiveIsApplicationImage: application,
+            ActiveSlotFileName: activeSlotFile ? Path.GetFileName(matchingSlot) : null,
+            MatchingSlotFileName: matchingSlot is null ? null : Path.GetFileName(matchingSlot),
+            StreamSlotFileName: streamSlot is null ? null : Path.GetFileName(streamSlot),
+            ActiveMatchesCreative: activeCreative,
+            StreamMatchesCreative: streamCreative,
+            ActiveIsWindowsDefault: windowsDefault,
+            SpotlightSlotImageCount: CountSlotImages(LockScreenCacheAccess.SpotlightSlotName),
+            SpotlightAssetCount: spotlightAssets));
+        return new(decision.Verified, decision.Description,
+            decision.State == LockScreenSpotlightEvidenceState.ReadyWaiting);
     }
 
     /// <summary>
@@ -326,6 +377,80 @@ internal sealed class LockScreenModeRepair
             UnauthorizedAccessException or System.Security.SecurityException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Finds a slot file whose bytes match the given hash, without an active path.</summary>
+    /// <param name="hash">SHA-256 of the rendered Windows image.</param>
+    /// <param name="slotName">Slot directory name.</param>
+    /// <returns>The matching file, or null when no slot file matches.</returns>
+    private string? MatchSlotByHash(string hash, string slotName)
+    {
+        if (string.IsNullOrWhiteSpace(hash)) return null;
+        foreach (Func<string> root in new[] { _currentUserCacheRoot, _machineCacheRoot })
+        {
+            string? cacheRoot;
+            try { cacheRoot = root(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                InvalidOperationException or System.Security.SecurityException)
+            {
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(cacheRoot)) continue;
+            string? match = LockScreenCacheAccess.MatchSlotImage(cacheRoot, slotName, hash);
+            if (match is not null) return match;
+        }
+        return null;
+    }
+
+    /// <summary>Counts the supported images Windows keeps in one slot.</summary>
+    /// <param name="slotName">Slot directory name.</param>
+    /// <returns>Number of supported image files; zero when the slot is missing.</returns>
+    private int CountSlotImages(string slotName)
+    {
+        foreach (Func<string> root in new[] { _currentUserCacheRoot, _machineCacheRoot })
+        {
+            try
+            {
+                string cacheRoot = root();
+                if (string.IsNullOrWhiteSpace(cacheRoot)) continue;
+                string directory = Path.Combine(cacheRoot, slotName);
+                if (!Directory.Exists(directory)) continue;
+                int count = LockScreenCacheAccess.EnumerateSupportedImages(cacheRoot, directory).Count;
+                if (count > 0) return count;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or
+                UnauthorizedAccessException or System.Security.SecurityException)
+            {
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>Reads the hash of the image stream Windows renders, with a short-lived cache.</summary>
+    /// <returns>Uppercase SHA-256, or null when the stream is not available.</returns>
+    private string? ReadStreamHash()
+    {
+        lock (_hashLock)
+        {
+            if (_streamHashValue is not null && DateTime.UtcNow - _streamHashAtUtc < TimeSpan.FromSeconds(10))
+                return _streamHashValue;
+        }
+        try
+        {
+            string hash = _native.ReadImageStreamHashAsync(CancellationToken.None).GetAwaiter().GetResult();
+            if (hash?.Length != 64) return null;
+            lock (_hashLock)
+            {
+                _streamHashAtUtc = DateTime.UtcNow;
+                _streamHashValue = hash;
+            }
+            return hash;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+            COMException or NotSupportedException or TimeoutException or System.Security.SecurityException)
+        {
+            return null;
         }
     }
 
@@ -618,11 +743,18 @@ internal sealed class LockScreenModeRepair
                 "dipakai Windows. Kunci layar sekali (Win+L), lalu tekan Periksa status sekarang.",
                 LockScreenRepairFailureReason.VerificationFailed);
 
-        LockScreenModeEvidence evidence = InspectSpotlightEvidence(currentPath, currentHash, snapshot: null);
+        (int assets, _) = _spotlightAssetCounter?.Invoke() ?? CountSpotlightAssets(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        LockScreenModeEvidence evidence = InspectSpotlightEvidence(currentPath, currentHash, snapshot: null, assets);
         if (!evidence.Verified)
-            return new(false, "Spotlight aktif, tetapi gambar Spotlight belum terbukti tampil (" +
-                evidence.Description + "). Sambungkan internet, kunci layar sekali (Win+L), lalu tekan " +
-                "Periksa status sekarang.", LockScreenRepairFailureReason.PendingSpotlightEvidence);
+        {
+            string message = evidence.Pending
+                ? "Spotlight aktif dan siap. " + evidence.Description + ". Kunci layar sekali (Win+L) " +
+                  "agar Windows memakai gambar Spotlight, lalu tekan Periksa status sekarang."
+                : "Spotlight aktif, tetapi belum ada bukti gambar Spotlight tampil (" + evidence.Description +
+                  "). Sambungkan internet, kunci layar sekali (Win+L), lalu tekan Periksa status sekarang.";
+            return new(false, message, LockScreenRepairFailureReason.PendingSpotlightEvidence);
+        }
         if (!LockScreenRepairCompletionPolicy.IsSpotlightComplete(mode, source,
                 LockScreenRepairRecoveryState.None, managedByPolicy, evidence.Verified,
                 safety.PolicyStatusReadable))

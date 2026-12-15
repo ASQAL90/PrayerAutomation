@@ -227,7 +227,13 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         catch (System.Text.Json.JsonException) { return false; }
     }
 
-    /// <summary>Captures a dynamic-mode image only when its source independently corroborates the stream.</summary>
+    /// <summary>
+    /// Captures a dynamic-mode image. The Windows stream is tried first, but the stock
+    /// lock-screen fallback (<c>%WINDIR%\Web\Screen\img100.jpg</c>) is not the user's
+    /// image: restoring it painted the lock screen blue until the next creative arrived.
+    /// When the stream is unavailable or is that fallback, a read-only copy from the
+    /// derived cache slots is used instead.
+    /// </summary>
     /// <param name="mode">The dynamic mode active before capture.</param>
     /// <param name="prayerSha256">SHA-256 of the prayer image that is about to be applied.</param>
     /// <param name="cancellationToken">Token to cancel the stream read.</param>
@@ -235,57 +241,114 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
     private async Task<(string Path, string Sha256, LockScreenBridgeSource Source)> CaptureDynamicBridgeAsync(
         LockScreenBackgroundMode mode, string prayerSha256, CancellationToken cancellationToken)
     {
+        Exception? streamFailure = null;
         string capturePath = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(".capture"));
         try
         {
-            string capturedHash;
             try
             {
-                capturedHash = await _native.CaptureImageStreamAsync(capturePath, cancellationToken)
-                    .ConfigureAwait(false);
+                string capturedHash;
+                try
+                {
+                    capturedHash = await _native.CaptureImageStreamAsync(capturePath, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is OperationCanceledException || IsBridgeCaptureFailure(ex))
+                {
+                    throw PreviousImageUnverified("stream-unavailable", ex);
+                }
+
+                if (string.IsNullOrWhiteSpace(capturedHash) || capturedHash.Length != 64 ||
+                    !string.Equals(ComputeSha256(capturePath), capturedHash, StringComparison.OrdinalIgnoreCase))
+                    throw PreviousImageUnverified("stream-hash-mismatch");
+                if (string.Equals(capturedHash, prayerSha256, StringComparison.OrdinalIgnoreCase))
+                    throw PreviousImageUnverified("prayer-hash");
+                if (LockScreenWindowsDefaultImages.MatchesHash(capturedHash) ||
+                    LockScreenWindowsDefaultImages.IsDefaultImagePath(ReadReportedImagePath()))
+                    throw PreviousImageUnverified("stream-is-windows-default");
+                if (!MatchesDynamicSource(mode, capturedHash))
+                {
+                    // Windows 11 23H2 leaves Creative\LandscapeAssetPath/PortraitAssetPath
+                    // empty, so a Spotlight stream can never be corroborated against a
+                    // registry path. The stream still comes from the Windows lock-screen
+                    // API; only reject content this application produces itself.
+                    if (IsKnownApplicationArtwork(capturedHash, prayerSha256))
+                        throw PreviousImageUnverified("stream-is-application-artwork");
+                    Trace("bridge-uncorroborated",
+                        $"source=windows-stream mode={mode} visual=unverified");
+                }
+
+                string? extension = TryDetectImageExtension(capturePath);
+                if (extension is null)
+                    throw PreviousImageUnverified("stream-format-unsupported");
+                string bridgePath = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(extension));
+                File.Move(capturePath, bridgePath);
+                Trace("bridge-capture", $"source=native-stream extension={extension} visual=unverified");
+                return (bridgePath, capturedHash, LockScreenBridgeSource.NativeStream);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
-            {
-                throw;
-            }
+            catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex)) { throw; }
             catch (Exception ex) when (ex is OperationCanceledException || IsBridgeCaptureFailure(ex))
             {
-                throw PreviousImageUnverified("stream-unavailable", ex);
+                streamFailure = ex;
+                Trace("bridge-stream-skip", $"reason={ex.Message} mode={mode} visual=unverified");
             }
-
-            if (string.IsNullOrWhiteSpace(capturedHash) || capturedHash.Length != 64 ||
-                !string.Equals(ComputeSha256(capturePath), capturedHash, StringComparison.OrdinalIgnoreCase))
-                throw PreviousImageUnverified("stream-hash-mismatch");
-            if (string.Equals(capturedHash, prayerSha256, StringComparison.OrdinalIgnoreCase))
-                throw PreviousImageUnverified("prayer-hash");
-            if (!MatchesDynamicSource(mode, capturedHash))
-            {
-                // Windows 11 23H2 leaves Creative\LandscapeAssetPath/PortraitAssetPath
-                // empty, so a Spotlight stream can never be corroborated against a
-                // registry path. The stream still comes from the Windows lock-screen
-                // API; only reject content this application produces itself.
-                if (IsKnownApplicationArtwork(capturedHash, prayerSha256))
-                    throw PreviousImageUnverified("stream-is-application-artwork");
-                Trace("bridge-uncorroborated",
-                    $"source=windows-stream mode={mode} visual=unverified");
-            }
-
-            string? extension = TryDetectImageExtension(capturePath);
-            if (extension is null)
-                throw PreviousImageUnverified("stream-format-unsupported");
-            string bridgePath = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(extension));
-            File.Move(capturePath, bridgePath);
-            Trace("bridge-capture", $"source=native-stream extension={extension} visual=unverified");
-            return (bridgePath, capturedHash, LockScreenBridgeSource.NativeStream);
         }
         finally
         {
             TryDeleteFile(capturePath);
         }
+
+        // The derived slots hold the image Windows was really showing. This path is
+        // read-only: it never requests the cache write permission and never changes a slot.
+        string? slotCopy = _cacheRepair?.TryCopyPreferredSlotImage(mode,
+            hash => !LockScreenWindowsDefaultImages.MatchesHash(hash) &&
+                !IsKnownApplicationArtwork(hash, prayerSha256),
+            cancellationToken);
+        if (slotCopy is not null)
+        {
+            string slotHash = ComputeSha256(slotCopy);
+            string? slotExtension = TryDetectImageExtension(slotCopy);
+            if (slotExtension is not null)
+            {
+                // The cache copy is written with a .jpg name before its format is known.
+                // Rename it so the managed bridge keeps a truthful extension.
+                if (!string.Equals(Path.GetExtension(slotCopy), slotExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    string renamed = Path.Combine(_directory, LockScreenStatePaths.NewBridgeImageName(slotExtension));
+                    try
+                    {
+                        File.Move(slotCopy, renamed);
+                        slotCopy = renamed;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        TryDeleteFile(slotCopy);
+                        throw PreviousImageUnverified("slot-copy-rename", ex);
+                    }
+                }
+                Trace("bridge-capture", $"source=cache-slot extension={slotExtension} visual=unverified");
+                return (slotCopy, slotHash, LockScreenBridgeSource.CacheSlot);
+            }
+            TryDeleteFile(slotCopy);
+        }
+
+        throw PreviousImageUnverified("no-dynamic-source", streamFailure);
+    }
+
+    /// <summary>Reads the path Windows reports for the active image without throwing.</summary>
+    /// <returns>Reported path, or null when it is unavailable.</returns>
+    private string? ReadReportedImagePath()
+    {
+        try { return _native.GetCurrentLocalImagePath(); }
+        catch (Exception ex) when (IsBridgeCaptureFailure(ex)) { return null; }
     }
 
     private LockScreenPreviousImageUnverifiedException PreviousImageUnverified(string reason, Exception? cause = null)
@@ -1314,7 +1377,7 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         {
             if (_native.ReadModeFlags() != (snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled))
                 return false;
-            if (snapshot.BridgeImageSource == LockScreenBridgeSource.NativeStream)
+            if (snapshot.BridgeImageSource is LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.CacheSlot)
                 return IsDynamicApplySourceUnchanged(snapshot);
 
             (string? path, string? hash) = ReadSourceIdentity();
@@ -1344,10 +1407,11 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
                 LockScreenModeLogic.Resolve(slideshowEnabled, spotlightEnabled) != snapshot.PreviousMode ||
                 snapshot.BridgeImageSha256 is not { } hash)
                 return false;
-            // A native-stream bridge keeps its own captured copy. The Windows source it
-            // came from may stay unreadable (Spotlight on 23H2 exposes no asset path), so
-            // the stored copy is what has to remain intact before the image is replaced.
-            if (snapshot.BridgeImageSource == LockScreenBridgeSource.NativeStream)
+            // A native-stream or cache-slot bridge keeps its own captured copy. The
+            // Windows source it came from may stay unreadable (Spotlight on 23H2 exposes
+            // no asset path), so the stored copy is what has to remain intact before the
+            // image is replaced.
+            if (snapshot.BridgeImageSource is LockScreenBridgeSource.NativeStream or LockScreenBridgeSource.CacheSlot)
                 return FileMatchesForRestore(snapshot.BridgeImagePath, hash) ||
                        FileMatchesForRestore(snapshot.ActiveBridgeImagePath, hash);
             return MatchesDynamicSource(snapshot.PreviousMode, hash);

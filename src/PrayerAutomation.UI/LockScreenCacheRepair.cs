@@ -43,6 +43,18 @@ internal interface ILockScreenCacheRepair
         Func<bool> stillCurrent, CancellationToken cancellationToken) { }
     /// <summary>Deletes application-managed original backups after the journal is closed.</summary>
     void Cleanup(LockScreenRestoreSnapshot snapshot);
+    /// <summary>
+    /// Copies the image Windows kept in a derived cache slot into a managed bridge file.
+    /// The read is read-only and never requests elevation. Slots are tried in the order
+    /// the binary uses them (Spotlight: O, Z, A-G; Slideshow: Z, A-G).
+    /// </summary>
+    /// <param name="mode">Dynamic mode that was active before the temporary image.</param>
+    /// <param name="isAcceptableHash">Callback that rejects application artwork and the
+    /// stock Windows image; the caller owns that classification.</param>
+    /// <param name="cancellationToken">Token to cancel the copy.</param>
+    /// <returns>The managed copy path, or null when no acceptable image was found.</returns>
+    string? TryCopyPreferredSlotImage(LockScreenBackgroundMode mode, Func<string, bool> isAcceptableHash,
+        CancellationToken cancellationToken) => null;
 }
 
 /// <summary>
@@ -323,6 +335,96 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 Trace("cleanup-error", $"category={ex.GetType().Name}");
             }
         }
+    }
+
+    /// <inheritdoc/>
+    public string? TryCopyPreferredSlotImage(LockScreenBackgroundMode mode, Func<string, bool> isAcceptableHash,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(isAcceptableHash);
+        string[] slots = LockScreenBridgeCapturePolicy.PreferredSlots(mode);
+        if (slots.Length == 0) return null;
+        try { Directory.CreateDirectory(_managedDirectory); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        var roots = new List<string> { _cacheRoot };
+        try
+        {
+            string machine = LockScreenCacheAccess.MachineCacheRoot();
+            if (!string.Equals(machine, _cacheRoot, StringComparison.OrdinalIgnoreCase)) roots.Add(machine);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or
+            System.Security.SecurityException) { }
+
+        foreach (string slotName in slots)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (string root in roots)
+            {
+                string slotDirectory = Path.Combine(root, slotName);
+                IReadOnlyList<string> candidates;
+                try
+                {
+                    if (!Directory.Exists(slotDirectory)) continue;
+                    candidates = LockScreenCacheAccess.EnumerateSupportedImages(root, slotDirectory);
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or
+                    UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    continue;
+                }
+
+                foreach (string candidate in candidates)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string? copy = TryCopySlotCandidate(candidate, slotName, isAcceptableHash);
+                    if (copy is not null) return copy;
+                }
+            }
+        }
+
+        Trace("bridge-slot-miss", $"mode={mode} visual=unverified");
+        return null;
+    }
+
+    /// <summary>Copies one candidate and returns the managed path only when its bytes are acceptable.</summary>
+    private string? TryCopySlotCandidate(string candidate, string slotName, Func<string, bool> isAcceptableHash)
+    {
+        string destination = Path.Combine(_managedDirectory,
+            LockScreenStatePaths.NewBridgeImageName(".jpg"));
+        try
+        {
+            using (FileStream source = new(candidate, FileMode.Open, FileAccess.Read,
+                       FileShare.ReadWrite | FileShare.Delete))
+            using (FileStream target = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                source.CopyTo(target);
+            string hash;
+            using (FileStream file = File.OpenRead(destination))
+                hash = Convert.ToHexString(SHA256.HashData(file));
+            if (!isAcceptableHash(hash))
+            {
+                TryDeleteBridgeFile(destination);
+                return null;
+            }
+            Trace("bridge-slot-copy",
+                $"slot={slotName} source={Path.GetFileName(candidate)} visual=unverified");
+            return destination;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or System.Security.SecurityException)
+        {
+            TryDeleteBridgeFile(destination);
+            return null;
+        }
+    }
+
+    private static void TryDeleteBridgeFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Deletes one cache image after clearing a read-only attribute.</summary>

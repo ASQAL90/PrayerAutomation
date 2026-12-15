@@ -14,10 +14,19 @@ internal partial class UnsavedChangesDialog : Window
 
     /// <summary>Initializes the dialog; in discard-only mode the save option is hidden.</summary>
     /// <param name="discardOnly">When true, only discard/cancel options are shown.</param>
-    internal UnsavedChangesDialog(bool discardOnly = false)
+    /// <param name="message">Replacement message; tested flows explain their own reason.</param>
+    /// <param name="saveLabel">Replacement label for the save action.</param>
+    /// <param name="discardLabel">Replacement label for the discard action.</param>
+    /// <param name="title">Replacement window title.</param>
+    internal UnsavedChangesDialog(bool discardOnly = false, string? message = null,
+        string? saveLabel = null, string? discardLabel = null, string? title = null)
     {
         InitializeComponent();
         Icon = App.LoadApplicationIcon();
+        if (!string.IsNullOrWhiteSpace(title)) Title = AppBranding.DisplayName + " — " + title;
+        if (!string.IsNullOrWhiteSpace(message)) MessageText.Text = message;
+        if (!string.IsNullOrWhiteSpace(saveLabel)) SaveButton.Content = saveLabel;
+        if (!string.IsNullOrWhiteSpace(discardLabel)) DiscardButton.Content = discardLabel;
         if (discardOnly)
         {
             Title = AppBranding.DisplayName + " — Batalkan perubahan";
