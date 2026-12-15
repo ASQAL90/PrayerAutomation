@@ -86,7 +86,8 @@ internal sealed class AdditionalReminderScheduler : IDisposable
                 SaveState();
                 ReminderPopup.ShowCustom(group.Heading, group.Message, group.Key, OnStopped, OnAgain,
                     group.NavigationTarget is null ? null : () => OpenDzikir(group.NavigationTarget),
-                    group.NavigationLabel);
+                    group.NavigationLabel,
+                    onShown: () => AppLogger.WriteInfo("reminder.additional.show", $"key={group.Key}"));
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException

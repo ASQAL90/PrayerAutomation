@@ -644,6 +644,8 @@
                                         <TextBlock Style="{StaticResource FormHelpText}" Text="Gunakan {prayer} untuk nama sholat, {time} untuk jam, {minutes_before} untuk sisa menit, dan {location} untuk lokasi. {prayer_key} menampilkan kode sholat." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                         <TextBox Name="ReminderMessageBox" Height="62" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="3" MaxLength="200" ToolTip="Maksimal 200 karakter." />
                                         <TextBlock Style="{StaticResource FormHelpText}" Name="ReminderMessageLimitLabel" AutomationProperties.AutomationId="ReminderMessageLimitLabel" Text="Maksimal 200 karakter." Foreground="{DynamicResource MutedTextBrush}" />
+                                        <Button Name="TryReminderButton" AutomationProperties.AutomationId="TryReminderButton" Content="Coba pengingat" Click="TryReminder_Click" HorizontalAlignment="Left" Margin="3,6,3,0" ToolTip="Tampilkan contoh popup tanpa menyimpan pengaturan." />
+                                        <TextBlock Style="{StaticResource FormHelpText}" Text="Pengingat sholat yang jatuh tempo saat Windows terkunci tampil setelah buka kunci dengan jam sholat aslinya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                         <TextBlock Text="Widget desktop" Style="{StaticResource FieldLabel}" />
@@ -766,7 +768,7 @@
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Mulai tersembunyi di area notifikasi" />
                                     </CheckBox>
                                      <TextBlock Style="{StaticResource FormHelpText}" Text="Dicentang pada pemasangan baru. Setelah pembukaan pertama, aplikasi bisa mulai tanpa jendela, baik saat dibuka sendiri maupun saat dijalankan oleh Windows. Ikonnya tetap ada di dekat jam." Foreground="{DynamicResource MutedTextBrush}" />
-                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Menutup atau meminimalkan jendela akan menyembunyikannya ke area notifikasi. Pilih Keluar dari menu ikon aplikasi untuk berhenti." Foreground="{DynamicResource MutedTextBrush}" />
+                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Menutup atau meminimalkan jendela akan menyembunyikannya ke area notifikasi. Jika ada perubahan yang belum disimpan, aplikasi menanyakan apakah perubahan itu disimpan atau dibuang. Pilih Keluar dari menu ikon aplikasi untuk berhenti." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                     <CheckBox Name="UpdateAutoCheckCheckBox" AutomationProperties.AutomationId="UpdateAutoCheckCheckBox" AutomationProperties.Name="Periksa pembaruan otomatis dari GitHub" Margin="3,8,3,3" >
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Periksa pembaruan otomatis" />
                                     </CheckBox>

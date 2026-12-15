@@ -24,12 +24,14 @@ internal sealed class ReminderPopup : Window
     private readonly Action<string>? _onStop;
     private readonly Action<string>? _onAgain;
     private readonly Action? _onNavigate;
+    private readonly Action? _onShown;
 
     /// <summary>Initializes the popup UI for a prayer reminder.</summary>
     /// <param name="prayer">Prayer label shown in the title.</param>
     /// <param name="message">Reminder message body.</param>
-    private ReminderPopup(string prayer, string message)
-        : this($"Waktu {prayer}", message, null, null, null, null, null)
+    /// <param name="onShown">Callback invoked after the popup becomes visible.</param>
+    private ReminderPopup(string prayer, string message, Action? onShown)
+        : this($"Waktu {prayer}", message, null, null, null, null, null, onShown)
     {
         Title = "Pengingat waktu sholat";
         AutomationProperties.SetName(this, $"Pengingat waktu {prayer}");
@@ -43,14 +45,16 @@ internal sealed class ReminderPopup : Window
     /// <param name="onAgain">Callback for the remind-again button.</param>
     /// <param name="onNavigate">Optional callback that opens the matching dzikir tab.</param>
     /// <param name="navigateLabel">Caption of the optional navigation button.</param>
+    /// <param name="onShown">Callback invoked after the popup becomes visible.</param>
     private ReminderPopup(string heading, string message, string? stopKey,
         Action<string>? onStop, Action<string>? onAgain,
-        Action? onNavigate, string? navigateLabel)
+        Action? onNavigate, string? navigateLabel, Action? onShown)
     {
         _stopKey = stopKey;
         _onStop = onStop;
         _onAgain = onAgain;
         _onNavigate = onNavigate;
+        _onShown = onShown;
         Title = stopKey is null ? "Pengingat waktu sholat" : "Pengingat tambahan";
         Width = 360;
         SizeToContent = SizeToContent.Height;
@@ -172,7 +176,9 @@ internal sealed class ReminderPopup : Window
     /// <summary>Creates and shows a prayer reminder popup, stacking it above existing popups.</summary>
     /// <param name="prayer">Prayer label shown in the title.</param>
     /// <param name="message">Reminder message body.</param>
-    public static void Show(string prayer, string message) => EnqueueOrShow(new ReminderPopup(prayer, message));
+    /// <param name="onShown">Optional callback invoked after the popup becomes visible.</param>
+    public static void Show(string prayer, string message, Action? onShown = null) =>
+        EnqueueOrShow(new ReminderPopup(prayer, message, onShown));
 
     /// <summary>Creates and shows a custom reminder with stop, repeat-again, and optional navigation.</summary>
     /// <param name="heading">Heading shown in the popup.</param>
@@ -182,10 +188,11 @@ internal sealed class ReminderPopup : Window
     /// <param name="onAgain">Invoked when the user asks to be reminded again.</param>
     /// <param name="onNavigate">Optional callback that opens the matching dzikir tab.</param>
     /// <param name="navigateLabel">Caption of the optional navigation button.</param>
+    /// <param name="onShown">Optional callback invoked after the popup becomes visible.</param>
     public static void ShowCustom(string heading, string message, string key,
         Action<string> onStop, Action<string> onAgain,
-        Action? onNavigate = null, string? navigateLabel = null) =>
-        EnqueueOrShow(new ReminderPopup(heading, message, key, onStop, onAgain, onNavigate, navigateLabel));
+        Action? onNavigate = null, string? navigateLabel = null, Action? onShown = null) =>
+        EnqueueOrShow(new ReminderPopup(heading, message, key, onStop, onAgain, onNavigate, navigateLabel, onShown));
 
     /// <summary>Shows a popup now, or queues it when the screen has no room for another window.</summary>
     /// <param name="popup">Popup to show or queue.</param>
@@ -263,5 +270,6 @@ internal sealed class ReminderPopup : Window
         popup.Left = SystemParameters.WorkArea.Right - popup.ActualWidth - ScreenMargin;
         popup.Top = Math.Max(SystemParameters.WorkArea.Top + ScreenMargin, bottom - popup.ActualHeight);
         popup.Opacity = 1;
+        popup._onShown?.Invoke();
     }
 }

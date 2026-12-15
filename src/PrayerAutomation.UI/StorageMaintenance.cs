@@ -217,6 +217,13 @@ internal static partial class StorageMaintenance
         builder.AppendLine("- Sumber kalender: " + (settings.UsesKhgtCalendar ? "KHGT" : "sipil"));
         builder.AppendLine("- Lokasi tersimpan: " + (string.IsNullOrWhiteSpace(settings.LocationName) ? "tidak bernama" : "ya"));
         builder.AppendLine("- Pengingat: " + (settings.RemindersEnabled ? "aktif" : "nonaktif"));
+        builder.AppendLine("- Menit pengingat sholat: " + settings.ReminderMinutes.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine("- Pengingat tambahan: libur nasional/Id=" + (settings.PublicHolidayReminderEnabled ? "aktif" : "nonaktif") +
+            ", hari Islam=" + (settings.IslamicHolidayReminderEnabled ? "aktif" : "nonaktif") +
+            ", puasa sunnah=" + (settings.SunnahFastingReminderEnabled ? "aktif" : "nonaktif") +
+            ", larangan puasa=" + (settings.NoFastReminderEnabled ? "aktif" : "nonaktif"));
+        builder.AppendLine("- Pengingat dzikir: pagi=" + (settings.MorningDzikirReminderEnabled ? "aktif" : "nonaktif") +
+            ", petang=" + (settings.EveningDzikirReminderEnabled ? "aktif" : "nonaktif"));
         builder.AppendLine("- Kunci otomatis: " + (settings.AutoLockEnabled ? "aktif" : "nonaktif"));
         builder.AppendLine("- Gambar lock screen: " + (settings.LockScreenEnabled && settings.LockScreenOptIn ? "aktif" : "nonaktif"));
         builder.AppendLine("- Pemulihan lock screen tertunda: " + (HasPendingLockScreenRecovery ? "ya" : "tidak"));

@@ -189,7 +189,8 @@ public partial class MainWindow : Window
                 WindowState = _lastNonMinimizedWindowState;
                 return;
             }
-            if (!TrySaveSettings() && !ConfirmUnsavedSettingsChanges()) return;
+            // Never commit a valid draft silently on minimize: the prompt decides.
+            if (!ConfirmUnsavedSettingsChanges()) return;
             RestoreSavedSettingsPreview();
             Hide();
         };
@@ -3304,6 +3305,18 @@ public partial class MainWindow : Window
     /// <param name="e">Routed event arguments.</param>
     private void SaveSettings_Click(object sender, RoutedEventArgs e) => TrySaveSettings();
 
+    /// <summary>Shows a sample prayer popup from the current form without saving the settings.</summary>
+    private void TryReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(ReminderMinutesBox.SelectedValue?.ToString(), out int minutes))
+            minutes = _settings.ReminderMinutes;
+        TimeSpan prayerTime = DateTime.Now.AddMinutes(minutes).TimeOfDay;
+        string message = ReminderDeliveryLogic.FormatMessage(ReminderMessageBox.Text,
+            "Dhuhr", "Dzuhur", prayerTime, minutes, LocationNameBox.Text);
+        ReminderPopup.Show("Dzuhur", message,
+            () => AppLogger.WriteInfo("reminder.preview", "key=Dhuhr"));
+    }
+
     /// <summary>Validates, normalizes, and persists the settings form; refreshes dependent views.</summary>
     /// <returns>True when settings were saved.</returns>
     private bool TrySaveSettings()
@@ -3940,7 +3953,8 @@ public partial class MainWindow : Window
             return;
         }
         e.Cancel = true;
-        if (!TrySaveSettings() && !ConfirmUnsavedSettingsChanges()) return;
+        // Closing to the tray must not commit a valid draft without asking.
+        if (!ConfirmUnsavedSettingsChanges()) return;
         RestoreSavedSettingsPreview();
         Hide();
         FooterStatus.Text = "Aplikasi tetap aktif di area notifikasi sistem.";
