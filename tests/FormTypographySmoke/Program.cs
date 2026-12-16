@@ -397,7 +397,8 @@ internal static class Program
             "Returning to the supported fixture must restore the normal control states.");
 
         Type gateType = windowType.Assembly.GetType("PrayerAutomation.UI.LockScreenSettingsGate", true)!;
-        MethodInfo canRunLiveTest = gateType.GetMethod("CanRunLiveTest", Members)!;
+        MethodInfo canRunLiveTest = gateType.GetMethod("CanRunLiveTest", Members | BindingFlags.Static) ??
+            throw new InvalidOperationException("LockScreenSettingsGate.CanRunLiveTest is missing.");
         bool CanRun(bool savedConsent, bool managedByPolicy, bool canChangeTemporarily, bool inProgress) =>
             (bool)canRunLiveTest.Invoke(null, [savedConsent, managedByPolicy, canChangeTemporarily, inProgress])!;
         Check(CanRun(true, false, true, false),
