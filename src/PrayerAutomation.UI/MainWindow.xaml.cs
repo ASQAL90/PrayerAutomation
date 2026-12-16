@@ -1838,8 +1838,8 @@ public partial class MainWindow : Window
         // The mode pill carries the headline; the old safety text keeps the detail so the
         // history dialog and diagnostic export still read safety.Message untouched.
         LockScreenSafetyModeText.Text = LockScreenModeNames.Describe(safety.BackgroundMode);
-        LockScreenModePill.BorderBrush = (Brush)FindResource(
-            safety.ManagedByPolicy ? "WarningTextBrush" : "AccentBrush");
+        LockScreenModePill.Style = (Style)FindResource(
+            safety.ManagedByPolicy ? "WarningStatusCallout" : "StatusCallout");
         LockScreenSafetyModeTag.Visibility =
             safety.IsAppTemporaryImage && !safety.ManagedByPolicy ? Visibility.Visible : Visibility.Collapsed;
         LockScreenSafetyText.Text = string.IsNullOrWhiteSpace(safety.ModeDetail) ? safety.Message : safety.ModeDetail;

@@ -564,9 +564,9 @@ internal static class Program
         Border reminder = (Border)window.FindName("ReminderPreviewCallout")!;
         Border history = (Border)window.FindName("LockScreenHistoryCallout")!;
         Border settingsMode = (Border)window.FindName("LockScreenModePill")!;
-        Border status = FindBorderContainingText(window, "Status uji dan pemulihan") ??
+        Border status = (Border?)window.FindName("LockScreenStatusCallout") ??
             throw new InvalidOperationException("The lock-screen test-status callout is missing.");
-        Border repair = FindBorderContainingText(window, "Layar kunci tidak sesuai mode?") ??
+        Border repair = (Border?)window.FindName("LockScreenRepairCallout") ??
             throw new InvalidOperationException("The lock-screen repair callout is missing.");
         Window repairWindow = CreateRepairWindow(assembly);
         Border repairMode = (Border)repairWindow.FindName("ModePill")!;

@@ -143,8 +143,7 @@
                                Text="Pilih mode yang bermasalah di panel kiri. Aplikasi memandu langkahnya, memeriksa hasilnya sendiri, dan tidak mengubah apa pun yang tidak perlu." />
                     <Border Grid.Column="1" x:Name="ModePill" Width="258" Height="52" CornerRadius="6" Padding="9,5"
                             VerticalAlignment="Center"
-                            Background="{DynamicResource CalloutBackgroundBrush}"
-                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
+                            Style="{StaticResource StatusCallout}">
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
                             <TextBlock Text="Mode Windows saat ini:" FontSize="11.5" HorizontalAlignment="Left"
                                        TextWrapping="NoWrap" Foreground="{DynamicResource MutedTextBrush}" />
