@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayo Jama'ah! — jadwal sholat &amp; kalender Windows</title>
+<meta name="description" content="Aplikasi Windows untuk jadwal sholat, kalender Hijriyah, widget, dan pengingat teks tanpa suara. Perhitungan dilakukan lokal.">
+<meta name="author" content="ASQAL90">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1116">
+<link rel="canonical" href="https://asqal90.github.io/PrayerAutomation/">
+<link rel="icon" type="image/png" href="icon-256.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="Ayo Jama'ah! — jadwal sholat &amp; kalender Windows">
+<meta property="og:description" content="Jadwal sholat, kalender Hijriyah, widget, dan pengingat teks tanpa suara. Perhitungan dilakukan lokal.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://asqal90.github.io/PrayerAutomation/">
+<meta property="og:site_name" content="ASQAL90">
+<meta property="og:locale" content="id_ID">
+<meta property="og:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ayo Jama'ah! — jadwal sholat dan pengingat untuk Windows">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ayo Jama'ah! — jadwal sholat &amp; kalender Windows">
+<meta name="twitter:description" content="Jadwal sholat, kalender Hijriyah, widget, dan pengingat teks tanpa suara. Perhitungan dilakukan lokal.">
+<meta name="twitter:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta name="twitter:image:alt" content="Ayo Jama'ah! — jadwal sholat dan pengingat untuk Windows">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#0e1116; --card:#171c24; --card-alt:#202733;
+    --fg:#f1f5f9; --muted:#b6c0ce;
+    --border:#394453; --border-strong:#5a6678;
+    --accent:#5ea2ff; --link:#5ea2ff; --btn:#5ea2ff; --btn-fg:#0e1116;
+    --brand:#7be0b0; --gold:#e2af4a;
+    --hover:rgba(241,245,249,.08); --focus:#5ea2ff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#f3f5f7; --card:#ffffff; --card-alt:#edf1f5;
+      --fg:#1c2430; --muted:#586779;
+      --border:#cbd3dc; --border-strong:#9aa8b8;
+      --accent:#1d4ed8; --link:#1d4ed8; --btn:#1d4ed8; --btn-fg:#ffffff;
+      --brand:#0f5c47; --gold:#e2af4a;
+      --hover:rgba(28,36,48,.06); --focus:#1d4ed8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.65; border-top: 4px solid var(--brand); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 44px 20px 64px; }
+  header { text-align: center; }
+  h1 { font-size: 2.5rem; margin: 0 0 8px; letter-spacing: -.02em; }
+  .tagline { color: var(--muted); font-size: 1.08rem; margin: 0 auto 28px; max-width: 660px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--fg); background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
+  .btn:hover { background: var(--card-alt); border-color: var(--border-strong); }
+  .btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+  .btn.primary:hover { opacity: .9; }
+  .meta { margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  .notice { margin: 18px auto 0; max-width: 720px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  img.hero { display: block; width: 100%; height: auto; max-width: 960px; margin: 18px auto 0; border-radius: 8px; border: 1px solid var(--border); }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 22px; }
+  @media (max-width: 700px) { .shots { grid-template-columns: 1fr; } }
+  .shots figure { margin: 0; }
+  .shots img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); display: block; }
+  .shots figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .shots figcaption strong { color: var(--fg); }
+  .shots figure.wide { grid-column: 1 / -1; }
+  .shots-meta { margin-top: 8px; color: var(--muted); font-size: .9rem; }
+  p.note-mock { margin: 16px 0 0; padding: 11px 15px; border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .9rem; }
+  p.note-mock strong { color: var(--fg); }
+  .tag { display: inline-block; vertical-align: middle; margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: .62em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  section { margin-top: 48px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  ul { padding-left: 1.2rem; color: var(--muted); }
+  li { margin: 4px 0; }
+  li::marker { color: var(--accent); }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
+  footer a { color: inherit; }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://asqal90.github.io/PrayerAutomation/#app",
+      "name": "Ayo Jama'ah!",
+      "url": "https://asqal90.github.io/PrayerAutomation/",
+      "description": "Aplikasi Windows untuk jadwal sholat, kalender Hijriyah, widget desktop, dan pengingat teks tanpa suara. Jadwal dihitung lokal.",
+      "applicationCategory": "LifestyleApplication",
+      "operatingSystem": "Windows 10, Windows 11",
+      "softwareVersion": "2.9.8",
+      "inLanguage": "id-ID",
+      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-2.9.8.exe",
+      "screenshot": "https://asqal90.github.io/PrayerAutomation/screenshot-2.9.8-halaman-depan.webp",
+      "license": "https://github.com/asqal90/PrayerAutomation/blob/master/LICENSE",
+      "sameAs": "https://github.com/ASQAL90/PrayerAutomation",
+      "featureList": [
+        "Jadwal sholat dihitung lokal dengan core Rust",
+        "Kalender Masehi dan Hijriyah",
+        "Widget desktop dan pengingat teks tanpa suara",
+        "Pemilih lokasi lewat peta"
+      ],
+      "offers": { "@type": "Offer", "price": 0, "priceCurrency": "IDR" },
+      "author": {
+        "@type": "Person",
+        "name": "ASQAL90",
+        "url": "https://asqal90.github.io/",
+        "sameAs": ["https://github.com/asqal90", "https://linkedin.com/in/madinalani"]
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "ASQAL90", "item": "https://asqal90.github.io/" },
+        { "@type": "ListItem", "position": 2, "name": "Ayo Jama'ah!", "item": "https://asqal90.github.io/PrayerAutomation/" }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Ayo Jama'ah!</h1>
+    <p class="tagline">Jadwal sholat, kalender Hijriyah, widget, pengingat teks tanpa suara, dan pemilih lokasi lewat peta untuk Windows. Perhitungan jadwal dilakukan lokal lewat core Rust.</p>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-2.9.8.exe">Unduh versi terbaru</a>
+      <a class="btn" href="https://github.com/asqal90/PrayerAutomation/releases/latest">Semua rilis</a>
+    </div>
+    <p class="meta">Windows 10 (19041+) / 11 · installer universal x64 + x86 · juga tersedia portable ZIP</p>
+    <p class="notice">Build saat ini <strong>belum ditandatangani</strong>, jadi Windows SmartScreen bisa menampilkan peringatan. Unduhan selalu mengarah ke rilis terbaru.</p>
+  </header>
+
+  <p class="tag">Ayo Jama'ah! — jadwal sholat, kalender, dzikir, pengingat, dan pemilih lokasi lewat peta untuk Windows. Versi terbaru 2.9.8.</p>
+  <img class="hero" src="screenshot-2.9.8-halaman-depan.webp" srcset="screenshot-2.9.8-halaman-depan-800.webp 800w, screenshot-2.9.8-halaman-depan.webp 1600w" sizes="(max-width: 1000px) 100vw, 960px" width="1600" height="1000" alt="Halaman utama Ayo Jama'ah! menampilkan jadwal sholat hari ini" fetchpriority="high" decoding="async">
+
+  <section>
+    <h2>Tangkapan layar</h2>
+    <p class="shots-meta"><em>Tangkapan layar Ayo Jama'ah! 2.9.8 di Windows 11.</em></p>
+    <div class="shots">
+      <figure><img src="screenshot-2.9.8-halaman-depan.webp" srcset="screenshot-2.9.8-halaman-depan-800.webp 800w, screenshot-2.9.8-halaman-depan.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Halaman depan Ayo Jama'ah! dengan jadwal sholat hari ini dan tanggal Hijriyah" loading="lazy" decoding="async"><figcaption><strong>Halaman depan.</strong> Jadwal sholat hari ini, tanggal Hijriyah, dan status pengingat dalam satu layar.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-kalender-masehi.webp" srcset="screenshot-2.9.8-kalender-masehi-800.webp 800w, screenshot-2.9.8-kalender-masehi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Kalender Masehi 2026 dengan tanggal Hijriyah dan penanda hari ini" loading="lazy" decoding="async"><figcaption><strong>Kalender Masehi.</strong> Kalender 2026 dengan tanggal Hijriyah dan penanda hari ini.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-kalender-hijriah.webp" srcset="screenshot-2.9.8-kalender-hijriah-800.webp 800w, screenshot-2.9.8-kalender-hijriah.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Kalender Hijriyah 1448 H dengan penanda hari ini" loading="lazy" decoding="async"><figcaption><strong>Kalender Hijriyah.</strong> Kalender 1448 H dengan penanda hari ini dan pilihan bulan.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-dzikir-doa.webp" srcset="screenshot-2.9.8-dzikir-doa-800.webp 800w, screenshot-2.9.8-dzikir-doa.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Dzikir pagi, dzikir petang, dan kumpulan doa dengan teks Arab" loading="lazy" decoding="async"><figcaption><strong>Dzikir dan doa.</strong> Dzikir pagi, dzikir petang, dan kumpulan doa dengan teks Arab, transliterasi, dan arti.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-pengaturan-lokasi.webp" srcset="screenshot-2.9.8-pengaturan-lokasi-800.webp 800w, screenshot-2.9.8-pengaturan-lokasi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pengaturan lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan" loading="lazy" decoding="async"><figcaption><strong>Pengaturan lokasi.</strong> Nama lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-peta.webp" srcset="screenshot-2.9.8-peta-800.webp 800w, screenshot-2.9.8-peta.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pemilih titik lewat peta dengan pin merah dan pencarian lokal" loading="lazy" decoding="async"><figcaption><strong>Memilih lokasi lewat peta.</strong> Pin merah, pencarian lokal, dan tile OpenStreetMap yang bisa dimatikan.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-pengingat.webp" srcset="screenshot-2.9.8-pengingat-800.webp 800w, screenshot-2.9.8-pengingat.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pengaturan pengingat waktu sholat dan pengingat tambahan" loading="lazy" decoding="async"><figcaption><strong>Pengingat waktu sholat.</strong> Pengingat teks tanpa suara, pengingat tambahan, dan contoh popup.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-gambar-sholat.webp" srcset="screenshot-2.9.8-gambar-sholat-800.webp 800w, screenshot-2.9.8-gambar-sholat.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pratinjau gambar sholat sementara dan durasi tampil di Pengaturan tambahan" loading="lazy" decoding="async"><figcaption><strong>Gambar sholat di layar kunci.</strong> Pratinjau gambar sementara dan durasi tampil di Pengaturan tambahan.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-perbaiki-mode.webp" srcset="screenshot-2.9.8-perbaiki-mode-800.webp 800w, screenshot-2.9.8-perbaiki-mode.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Jendela Perbaiki mode layar kunci dengan status Picture selesai" loading="lazy" decoding="async"><figcaption><strong>Perbaiki mode layar kunci.</strong> Panduan Picture, Slideshow, dan Spotlight dengan status per langkah.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-riwayat-layar-kunci.webp" srcset="screenshot-2.9.8-riwayat-layar-kunci-800.webp 800w, screenshot-2.9.8-riwayat-layar-kunci.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Dialog riwayat gambar layar kunci dengan sepuluh slot A sampai G, O, P, dan Z" loading="lazy" decoding="async"><figcaption><strong>Riwayat gambar layar kunci.</strong> Sepuluh slot A sampai G, O, P, dan Z; slot P dari kebijakan hanya dibaca.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-diagnostik.webp" srcset="screenshot-2.9.8-diagnostik-800.webp 800w, screenshot-2.9.8-diagnostik.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Diagnostik penyimpanan, ukuran cache dan log, serta ekspor diagnostik" loading="lazy" decoding="async"><figcaption><strong>Diagnostik penyimpanan.</strong> Ukuran cache dan log, ekspor diagnostik, dan pembersihan riwayat.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-mode-widget.webp" srcset="screenshot-2.9.8-mode-widget-800.webp 800w, screenshot-2.9.8-mode-widget.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pilihan mode widget lengkap, satu baris, atau ringkas" loading="lazy" decoding="async"><figcaption><strong>Mode widget.</strong> Pilihan widget lengkap, satu baris, atau ringkas, plus opsi tampil di taskbar.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-tema-warna.webp" srcset="screenshot-2.9.8-tema-warna-800.webp 800w, screenshot-2.9.8-tema-warna.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pilihan tema warna aplikasi dari Light sampai Dracula" loading="lazy" decoding="async"><figcaption><strong>Tema warna.</strong> Delapan pilihan tema, dari Light sampai Dracula.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-tema-widget.webp" srcset="screenshot-2.9.8-tema-widget-800.webp 800w, screenshot-2.9.8-tema-widget.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pengaturan gerakan dan posisi widget desktop" loading="lazy" decoding="async"><figcaption><strong>Gerakan dan posisi widget.</strong> Widget bisa diam atau berjalan, dengan posisi tetap untuk semua tampilan.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-widget-posisi.webp" srcset="screenshot-2.9.8-widget-posisi-800.webp 800w, screenshot-2.9.8-widget-posisi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Pilihan posisi widget tengah atas, sudut, atau bawah" loading="lazy" decoding="async"><figcaption><strong>Posisi widget.</strong> Pilihan tengah atas, sudut, atau bawah.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-widget-satu-baris.webp" srcset="screenshot-2.9.8-widget-satu-baris-800.webp 800w, screenshot-2.9.8-widget-satu-baris.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Widget lengkap lima waktu dalam satu baris" loading="lazy" decoding="async"><figcaption><strong>Widget satu baris.</strong> Tampilan lengkap lima waktu dalam satu baris.</figcaption></figure>
+      <figure><img src="screenshot-2.9.8-widget-desktop.webp" srcset="screenshot-2.9.8-widget-desktop-800.webp 800w, screenshot-2.9.8-widget-desktop.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Widget jadwal sholat transparan di desktop" loading="lazy" decoding="async"><figcaption><strong>Widget di desktop.</strong> Widget jadwal sholat dengan latar transparan di atas wallpaper.</figcaption></figure>
+      <figure class="wide"><img src="screenshot-2.9.8-taskbar-widget.webp" srcset="screenshot-2.9.8-taskbar-widget-800.webp 800w, screenshot-2.9.8-taskbar-widget.webp 1600w" sizes="(max-width: 700px) 100vw, 960px" width="1600" height="51" alt="Ringkasan jadwal sholat berikutnya di taskbar Windows 11" loading="lazy" decoding="async"><figcaption><strong>Jadwal di taskbar.</strong> Ringkasan waktu sholat berikutnya di taskbar Windows 11.</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Fitur utama</h2>
+    <ul>
+      <li>Jadwal sholat harian dengan pilihan metode perhitungan, zona waktu, koreksi menit, dan mdpl.</li>
+      <li>Kalender Masehi dan Hijriyah, widget desktop, serta panel taskbar.</li>
+      <li>Pengingat teks tanpa suara/adzan dan penguncian Windows saat waktu sholat.</li>
+      <li>Lokasi manual, data offline, perkiraan jaringan, atau Windows Location Services; instalasi baru mencoba deteksi lokasi otomatis.</li>
+      <li>Pemilih titik lewat peta: pin merah, zoom di posisi kursor, geser peta, pencarian lokal, dan tombol lokasi saat ini. Nama lokasi dan koordinat form langsung tampil saat peta dibuka; tile OpenStreetMap dimuat otomatis dan bisa dimatikan lewat centang.</li>
+      <li>Pencarian nama tempat offline (GeoNames + hierarki wilayah Kemendagri). Paket data global lengkap dan Nominatim online bersifat opsional, dengan fallback offline.</li>
+      <li>Paket self-contained lebih ringan: payload runtime dipangkas, tray native tanpa WinForms, dan installer tersedia dalam varian universal/x64/x86.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Dokumentasi</h2>
+    <p><a href="https://github.com/asqal90/PrayerAutomation#readme">README</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">Dokumentasi teknis</a> · <a href="https://github.com/asqal90/PrayerAutomation">Kode sumber</a></p>
+  </section>
+
+  <footer>Installer dan versi portable tersedia di <a href="https://github.com/asqal90/PrayerAutomation/releases/latest">halaman rilis</a>. Proyek lain: <a href="https://asqal90.github.io/">ASQAL90</a> · <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> · <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>.</footer>
+</main>
+</body>
+</html>
