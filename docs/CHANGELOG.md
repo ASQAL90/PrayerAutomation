@@ -6,6 +6,7 @@
 
 - Bagian **Tema dan widget** memakai tiga kolom dengan lebar sama: **Tema warna**, **Widget desktop**, dan **Opsi widget**. Opsi **Tampilkan jadwal di taskbar** kini berada di kolom **Opsi widget**.
 - Pengingat dipindahkan ke bagian baru **Pengingat waktu sholat**. Pengaturannya berada di kiri, sedangkan kotak **Diagnostik popup pengingat** berada di kanan. Kotak itu hanya berisi penjelasan statis dan tombol **Tampilkan contoh popup**.
+- Kotak informasi dan kotak status di **Pengaturan** memakai latar yang sama. Kotak informasi memakai garis tepi netral 1 px, sedangkan kotak status memakai garis aksen kiri 3 px. Penanda mode Windows di **Pengaturan** dan jendela **Perbaiki mode layar kunci** mengikuti tema aktif.
 
 ### Riwayat gambar layar kunci
 
