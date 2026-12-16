@@ -128,14 +128,90 @@ internal static class TaskbarPanelLayout
         }
     }
 
+    /// <summary>Enumerates and validates Explorer-owned taskbar hosts for the requested screen mode.</summary>
+    /// <param name="mode">Requested screen mode.</param>
+    /// <returns>The accepted taskbar hosts, with the primary host ranked first.</returns>
+    internal static IReadOnlyList<TaskbarHostCandidate> DiscoverHosts(TaskbarScreenMode mode)
+    {
+        var handles = new List<IntPtr>();
+        Native.EnumWindow callback = (window, _) =>
+        {
+            string className = ReadClassName(window);
+            if (className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                handles.Add(window);
+            return true;
+        };
+        Native.EnumWindows(callback, IntPtr.Zero);
+        GC.KeepAlive(callback);
+        return TaskbarPanelPolicy.DiscoverHosts(handles, InspectHost, mode);
+    }
+
+    /// <summary>Reads one top-level window as a taskbar host candidate.</summary>
+    /// <param name="window">Top-level window handle.</param>
+    /// <returns>The candidate facts used by the pure host policy.</returns>
+    private static TaskbarHostCandidate InspectHost(IntPtr window)
+    {
+        string className = ReadClassName(window);
+        bool isTopLevel = Native.GetAncestor(window, 2) == window;
+        bool isVisible = Native.IsWindowVisible(window);
+        string ownerExecutable = ResolveOwnerExecutable(window);
+        bool hasValidBounds = Native.GetWindowRect(window, out Native.Bounds bounds) &&
+            bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+        bool hasValidMonitor = hasValidBounds && IsHostOnMonitor(window, bounds.ToRect());
+        int dpi = (int)Native.GetDpiForWindow(window);
+        return new TaskbarHostCandidate(window, className, isTopLevel, isVisible, ownerExecutable,
+            hasValidBounds, hasValidMonitor, dpi);
+    }
+
+    /// <summary>Reads a native window class without throwing when the handle is invalid.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>The class name, or an empty string when it cannot be read.</returns>
+    private static string ReadClassName(IntPtr window)
+    {
+        var name = new StringBuilder(256);
+        return Native.GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : string.Empty;
+    }
+
+    /// <summary>Resolves the executable that owns a window.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>The full executable path, or an empty string when it cannot be resolved.</returns>
+    private static string ResolveOwnerExecutable(IntPtr window)
+    {
+        if (Native.GetWindowThreadProcessId(window, out uint processId) == 0 || processId == 0)
+            return string.Empty;
+        IntPtr process = Native.OpenProcess(Native.ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return string.Empty;
+        try
+        {
+            var path = new StringBuilder(32768);
+            uint size = (uint)path.Capacity;
+            return Native.QueryFullProcessImageName(process, 0, path, ref size)
+                ? path.ToString()
+                : string.Empty;
+        }
+        finally { Native.CloseHandle(process); }
+    }
+
     // Read-only discovery. Never move, resize, subclass or inject into Explorer.
     /// <summary>Reads the taskbar host and its occupied regions; returns a placement snapshot or an explanatory message.</summary>
     /// <param name="ownChild">The app-owned popup handle to exclude from occupied regions, or zero.</param>
     /// <returns>The capture result.</returns>
     internal static TaskbarPanelSnapshot Capture(IntPtr ownChild)
     {
-        IntPtr parent = Native.FindWindow("Shell_TrayWnd", null);
-        if (parent == IntPtr.Zero)
+        IReadOnlyList<TaskbarHostCandidate> hosts = DiscoverHosts(TaskbarScreenMode.Primary);
+        TaskbarHostCandidate? host = hosts.FirstOrDefault();
+        if (host is null)
+            return Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
+        return CaptureHost(host.Handle, ownChild);
+    }
+
+    /// <summary>Reads one validated taskbar host and its occupied regions.</summary>
+    /// <param name="parent">Validated taskbar host handle.</param>
+    /// <param name="ownChild">The app-owned popup handle to exclude from occupied regions, or zero.</param>
+    /// <returns>The capture result.</returns>
+    internal static TaskbarPanelSnapshot CaptureHost(IntPtr parent, IntPtr ownChild)
+    {
+        if (!TaskbarPanelPolicy.EvaluateHost(InspectHost(parent)).Accepted)
             return Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
         if (!Native.GetWindowRect(parent, out Native.Bounds screen) ||
             !Native.GetClientRect(parent, out Native.Bounds client))
@@ -309,7 +385,7 @@ internal static class TaskbarPanelLayout
             /// <summary>Structure size (filled before calling), monitor bounds, work-area bounds, flags.</summary>
             internal int Size; internal Bounds Monitor, Work; internal uint Flags;
         }
-        /// <summary>Callback for EnumChildWindows.</summary>
+        /// <summary>Callback for top-level and child window enumeration.</summary>
         internal delegate bool EnumWindow(IntPtr window, IntPtr parameter);
         /// <summary>Callback for SetWinEventHook.</summary>
         internal delegate void WinEvent(IntPtr hook, uint eventId, IntPtr window, int objectId, int childId, uint thread, uint time);
@@ -342,14 +418,31 @@ internal static class TaskbarPanelLayout
         { info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() }; return ReadMonitorInfo(monitor, ref info); }
         /// <summary>Gets the thread and process IDs owning a window.</summary>
         [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        /// <summary>Access right for querying a process executable path without elevation.</summary>
+        internal const uint ProcessQueryLimitedInformation = 0x1000;
+        /// <summary>Opens a process handle with limited query access.</summary>
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern IntPtr OpenProcess(uint desiredAccess,
+            [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+        /// <summary>Reads the full executable path for an open process handle.</summary>
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode,
+            EntryPoint = "QueryFullProcessImageNameW")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool QueryFullProcessImageName(IntPtr process, uint flags,
+            StringBuilder executablePath, ref uint size);
+        /// <summary>Closes an open process handle.</summary>
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CloseHandle(IntPtr handle);
         /// <summary>Registers a WinEvent hook.</summary>
         [DllImport("user32.dll")] internal static extern IntPtr SetWinEventHook(uint start, uint end, IntPtr module, WinEvent callback, uint processId, uint threadId, uint flags);
         /// <summary>Removes a WinEvent hook.</summary>
         [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(IntPtr hook);
         /// <summary>Shows/hides a window.</summary>
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr window, int command);
-        /// <summary>Finds a top-level window by class name and title.</summary>
-        [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)] internal static extern IntPtr FindWindow(string name, string? title);
+        /// <summary>Enumerates all top-level windows on the screen.</summary>
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
         /// <summary>Reads a window class name.</summary>
         [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)] internal static extern int GetClassName(IntPtr window, StringBuilder text, int capacity);
         /// <summary>Enumerates child windows of a window.</summary>

@@ -155,6 +155,21 @@ internal static class TaskbarPanelPolicy
             ? TaskbarScreenMode.All
             : TaskbarScreenMode.Primary;
 
+    /// <summary>Inspects discovered top-level windows and selects accepted taskbar hosts.</summary>
+    /// <param name="windowHandles">Top-level window handles returned by the operating system.</param>
+    /// <param name="inspect">Reads the facts needed to validate one handle.</param>
+    /// <param name="mode">Requested screen mode.</param>
+    /// <returns>The selected hosts.</returns>
+    internal static IReadOnlyList<TaskbarHostCandidate> DiscoverHosts(
+        IEnumerable<IntPtr> windowHandles,
+        Func<IntPtr, TaskbarHostCandidate> inspect,
+        TaskbarScreenMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(windowHandles);
+        ArgumentNullException.ThrowIfNull(inspect);
+        return SelectHosts(windowHandles.Select(inspect), mode);
+    }
+
     /// <summary>Selects accepted hosts for the requested screen mode.</summary>
     /// <param name="candidates">Discovered host candidates.</param>
     /// <param name="mode">Requested screen mode.</param>

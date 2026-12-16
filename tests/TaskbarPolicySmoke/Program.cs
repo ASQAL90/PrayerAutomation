@@ -31,6 +31,29 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
 }
 
 {
+    var candidates = new Dictionary<IntPtr, TaskbarHostCandidate>
+    {
+        [new IntPtr(202)] = secondary,
+        [new IntPtr(303)] = Candidate(303, "Shell_TrayWnd",
+            ownerExecutable: @"C:\Tools\StartAllBack\StartAllBack.exe"),
+        [new IntPtr(404)] = Candidate(404, "Shell_TrayWnd", visible: false),
+        [new IntPtr(505)] = Candidate(505, "Shell_SecondaryTrayWnd", isTopLevel: false),
+        [new IntPtr(606)] = Candidate(606, "Shell_SecondaryTrayWnd", hasValidBounds: false),
+        [new IntPtr(101)] = primary,
+    };
+    IReadOnlyList<TaskbarHostCandidate> primaryHosts = TaskbarPanelPolicy.DiscoverHosts(
+        candidates.Keys, handle => candidates[handle], TaskbarScreenMode.Primary);
+    IReadOnlyList<TaskbarHostCandidate> allHosts = TaskbarPanelPolicy.DiscoverHosts(
+        candidates.Keys, handle => candidates[handle], TaskbarScreenMode.All);
+    Assert(primaryHosts.Count == 1 && primaryHosts[0].Handle == primary.Handle,
+        "Discovered Layar utama hosts must contain only the ranked primary Explorer taskbar.");
+    Assert(allHosts.Count == 2 &&
+           allHosts[0].Handle == primary.Handle &&
+           allHosts[1].Handle == secondary.Handle,
+        "Discovered Semua layar hosts must rank primary first and exclude proxy or invalid hosts.");
+}
+
+{
     TaskbarHostDecision missing = TaskbarPanelPolicy.EvaluateHost(
         Candidate(0, "Shell_TrayWnd"));
     TaskbarHostDecision invisible = TaskbarPanelPolicy.EvaluateHost(
@@ -39,6 +62,22 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         "A missing taskbar host must be reported as missing.");
     Assert(!invisible.Accepted && invisible.Rejection == TaskbarHostRejectionReason.Invisible,
         "An invisible taskbar host must not receive a panel.");
+    TaskbarHostDecision wrongClass = TaskbarPanelPolicy.EvaluateHost(
+        Candidate(505, "OtherTaskbarWindow"));
+    TaskbarHostDecision notTopLevel = TaskbarPanelPolicy.EvaluateHost(
+        Candidate(606, "Shell_TrayWnd", isTopLevel: false));
+    TaskbarHostDecision invalidGeometry = TaskbarPanelPolicy.EvaluateHost(
+        Candidate(707, "Shell_TrayWnd", hasValidBounds: false));
+    TaskbarHostDecision explorerPath = TaskbarPanelPolicy.EvaluateHost(
+        Candidate(808, "Shell_TrayWnd", ownerExecutable: @"C:\Windows\explorer.exe"));
+    Assert(!wrongClass.Accepted && wrongClass.Rejection == TaskbarHostRejectionReason.UnsupportedClass,
+        "A window outside the two Explorer taskbar classes must be rejected.");
+    Assert(!notTopLevel.Accepted && notTopLevel.Rejection == TaskbarHostRejectionReason.NotTopLevel,
+        "A taskbar-class window that is not top-level must be rejected.");
+    Assert(!invalidGeometry.Accepted && invalidGeometry.Rejection == TaskbarHostRejectionReason.InvalidGeometry,
+        "A taskbar window without usable geometry or DPI must be rejected.");
+    Assert(explorerPath.Accepted && explorerPath.Kind == TaskbarHostKind.Primary,
+        "The full executable path of explorer.exe must resolve to an accepted primary host.");
 }
 
 {
