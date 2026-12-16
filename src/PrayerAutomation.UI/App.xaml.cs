@@ -34,11 +34,14 @@ public partial class App : Application
     private ScheduleWidgetWindow? _widget;
     private ScheduleWidgetWindow? _taskbarWidget;
     private TaskbarCountdownPanel? _taskbarPanel;
-    private (bool Enabled, string Mode)? _taskbarAppearancePreview;
+    private (bool Enabled, string Mode, string MonitorMode)? _taskbarAppearancePreview;
     /// <summary>Gets the taskbar widget enabled state, honoring an active preview over saved settings.</summary>
     private bool EffectiveTaskbarWidgetEnabled => _taskbarAppearancePreview?.Enabled ?? Settings.TaskbarWidgetEnabled;
     /// <summary>Gets the taskbar widget mode, honoring an active preview over saved settings.</summary>
     private string EffectiveTaskbarWidgetMode => _taskbarAppearancePreview?.Mode ?? Settings.TaskbarWidgetMode;
+    /// <summary>Gets the taskbar screen selection, honoring an active preview over saved settings.</summary>
+    private string EffectiveTaskbarWidgetMonitorMode =>
+        _taskbarAppearancePreview?.MonitorMode ?? Settings.TaskbarWidgetMonitorMode;
     private MainWindow? _mainWindow;
     private Mutex? _singleInstanceMutex;
     private bool _widgetSettingEnabled;
@@ -445,10 +448,14 @@ public partial class App : Application
     /// <summary>Applies a transient taskbar widget appearance preview without saving settings.</summary>
     /// <param name="enabled">Whether the preview shows the taskbar widget.</param>
     /// <param name="mode">Taskbar widget mode ("popup" or "native").</param>
-    internal void ApplyTaskbarAppearancePreview(bool enabled, string mode)
+    /// <param name="monitorMode">Taskbar screen selection ("primary" or "all").</param>
+    internal void ApplyTaskbarAppearancePreview(bool enabled, string mode, string monitorMode)
     {
         if (_isShuttingDown || mode is not ("popup" or "native")) return;
-        _taskbarAppearancePreview = (enabled, mode);
+        string normalizedMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(monitorMode) == TaskbarScreenMode.All
+            ? AppSettings.TaskbarWidgetMonitorModeAll
+            : AppSettings.TaskbarWidgetMonitorModePrimary;
+        _taskbarAppearancePreview = (enabled, mode, normalizedMonitorMode);
         SynchronizeTaskbarWidget();
     }
 
@@ -466,6 +473,7 @@ public partial class App : Application
         try
         {
             string mode = EffectiveTaskbarWidgetMode;
+            string monitorMode = EffectiveTaskbarWidgetMonitorMode;
             if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && TaskbarWidgetSupport.Inspect().CanEnable)
             {
                 if (_taskbarPanel is not null && _taskbarPanel.RendererMode != mode)
@@ -476,7 +484,11 @@ public partial class App : Application
                 if (_taskbarPanel is null)
                     // Only renderer choice is transient. Clock and schedules always use
                     // the shared saved settings, including later successful Save updates.
-                    _taskbarPanel = new TaskbarCountdownPanel(new AppSettings { TaskbarWidgetMode = mode },
+                    _taskbarPanel = new TaskbarCountdownPanel(new AppSettings
+                    {
+                        TaskbarWidgetMode = mode,
+                        TaskbarWidgetMonitorMode = monitorMode
+                    },
                         ShowTaskbarDetail, null,
                         null, () => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
                             PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId)).DateTime,

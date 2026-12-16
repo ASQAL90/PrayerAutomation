@@ -147,6 +147,14 @@ internal static class TaskbarPanelPolicy
         return new TaskbarHostDecision(true, kind, TaskbarHostRejectionReason.None);
     }
 
+    /// <summary>Normalizes a persisted taskbar screen-mode identifier.</summary>
+    /// <param name="value">Persisted identifier.</param>
+    /// <returns>The all-screen mode for "all"; otherwise the primary-screen mode.</returns>
+    internal static TaskbarScreenMode NormalizeScreenMode(string? value) =>
+        string.Equals(value?.Trim(), "all", StringComparison.OrdinalIgnoreCase)
+            ? TaskbarScreenMode.All
+            : TaskbarScreenMode.Primary;
+
     /// <summary>Selects accepted hosts for the requested screen mode.</summary>
     /// <param name="candidates">Discovered host candidates.</param>
     /// <param name="mode">Requested screen mode.</param>

@@ -141,6 +141,7 @@ using (JsonDocument defaults = NormalizeSettings("{}"))
     Assert(IsJsonString(defaults.RootElement, "widget_mode", "essential") &&
            IsJsonString(defaults.RootElement, "widget_motion", "static") &&
            IsJsonString(defaults.RootElement, "widget_position", "tc") &&
+           IsJsonString(defaults.RootElement, "taskbar_widget_monitor_mode", "primary") &&
            IsJsonString(defaults.RootElement, "theme", "light") &&
            defaults.RootElement.TryGetProperty("auto_lock_enabled", out JsonElement autoLockEnabled) &&
            autoLockEnabled.ValueKind == JsonValueKind.False &&
@@ -174,23 +175,25 @@ using (JsonDocument legacyNormal = NormalizeSettings("{\"widget_mode\":\"normal\
         "The legacy normal schedule setting must migrate to the medium-detail mode.");
 }
 
-using (JsonDocument invalidSettings = NormalizeSettings("{\"widget_mode\":\"unknown\",\"widget_position\":\"invalid\",\"theme\":\"unknown\"}"))
+using (JsonDocument invalidSettings = NormalizeSettings("{\"widget_mode\":\"unknown\",\"widget_position\":\"invalid\",\"taskbar_widget_monitor_mode\":\"unsupported\",\"theme\":\"unknown\"}"))
 {
     Assert(IsJsonString(invalidSettings.RootElement, "widget_mode", "essential") &&
            IsJsonString(invalidSettings.RootElement, "widget_position", "tc") &&
+           IsJsonString(invalidSettings.RootElement, "taskbar_widget_monitor_mode", "primary") &&
            IsJsonString(invalidSettings.RootElement, "theme", "light"),
-        "Invalid widget positions, modes, and themes must normalize to safe defaults.");
+        "Invalid widget positions, taskbar screen modes, and themes must normalize to safe defaults.");
 }
 
 using (JsonDocument persistedSettings = NormalizeSettings(
-           "{\"widget_mode\":\"detail\",\"widget_motion\":\"marquee\",\"widget_position\":\"br\",\"theme\":\"nord\",\"unrelated_existing_setting\":\"preserve-me\"}"))
+           "{\"widget_mode\":\"detail\",\"widget_motion\":\"marquee\",\"widget_position\":\"br\",\"taskbar_widget_monitor_mode\":\"all\",\"theme\":\"nord\",\"unrelated_existing_setting\":\"preserve-me\"}"))
 {
     Assert(IsJsonString(persistedSettings.RootElement, "widget_mode", "detail") &&
            IsJsonString(persistedSettings.RootElement, "widget_motion", "marquee") &&
            IsJsonString(persistedSettings.RootElement, "widget_position", "br") &&
+           IsJsonString(persistedSettings.RootElement, "taskbar_widget_monitor_mode", "all") &&
            IsJsonString(persistedSettings.RootElement, "theme", "nord") &&
            IsJsonString(persistedSettings.RootElement, "unrelated_existing_setting", "preserve-me"),
-        "Widget, position, motion, and theme choices must persist without dropping unrelated legacy config.");
+        "Widget, taskbar screen, position, motion, and theme choices must persist without dropping unrelated legacy config.");
 }
 
 Type? themeCatalogType = typeof(AppSettings).Assembly.GetType("PrayerAutomation.UI.ThemeCatalog");
@@ -301,6 +304,36 @@ Assert(settingsSections.SequenceEqual(new[]
        "Pengaturan tambahan", "Penyimpanan & diagnostik"
        }),
     "Settings sections must be grouped in the requested order.");
+var taskbarMonitorBox = xaml.Descendants(presentation + "ComboBox")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetMonitorBox");
+Assert(taskbarMonitorBox is not null &&
+       (string?)taskbarMonitorBox.Attribute("ToolTip") == "Hanya layar yang memakai taskbar yang dapat menampilkan widget.",
+    "Settings must expose a taskbar screen selector with the approved tooltip.");
+var taskbarMonitorItems = taskbarMonitorBox?.Elements(presentation + "ComboBoxItem")
+    .Select(element => (element.Attribute("Content")?.Value ?? string.Empty,
+        element.Attribute("Tag")?.Value ?? string.Empty))
+    .ToArray() ?? [];
+Assert(taskbarMonitorItems.SequenceEqual(new[]
+       {
+           ("Layar utama", "primary"), ("Semua layar", "all")
+       }),
+    "The taskbar screen selector must offer only Layar utama and Semua layar with their persisted identifiers.");
+var taskbarMonitorHelp = xaml.Descendants(presentation + "TextBlock")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetMonitorHelp");
+Assert((string?)taskbarMonitorHelp?.Attribute("Text") ==
+       "Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap.",
+    "The taskbar screen selector must keep the approved explanation.");
+var taskbarOptionsColumn = xaml.Descendants(presentation + "Grid")
+    .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == "WidgetOptionsColumn");
+var taskbarOptionsStack = taskbarOptionsColumn?.Element(presentation + "StackPanel");
+var taskbarOptionChildren = taskbarOptionsStack?.Elements().ToArray() ?? [];
+int taskbarCheckboxIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    (string?)element.Attribute("Name") == "TaskbarWidgetEnabledCheckBox");
+int taskbarMonitorIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    element.Descendants(presentation + "ComboBox")
+        .Any(descendant => (string?)descendant.Attribute("Name") == "TaskbarWidgetMonitorBox"));
+Assert(taskbarCheckboxIndex >= 0 && taskbarMonitorIndex > taskbarCheckboxIndex,
+    "The taskbar screen selector must appear below Tampilkan jadwal di taskbar.");
 var globalButtonStyle = xaml.Descendants(presentation + "Style")
     .SingleOrDefault(element => (string?)element.Attribute("TargetType") == "Button" &&
                                 element.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Key") is null);

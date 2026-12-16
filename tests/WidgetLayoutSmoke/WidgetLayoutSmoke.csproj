@@ -31,5 +31,6 @@
     <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ThemeManager.cs" Link="ThemeManager.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetSettingsLogic.cs" Link="WidgetSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
   </ItemGroup>
 </Project>

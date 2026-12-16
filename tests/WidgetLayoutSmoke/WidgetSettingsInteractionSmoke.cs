@@ -37,6 +37,8 @@ internal static class WidgetSettingsInteractionSmoke
         using (var fixture = new Fixture(application, isolateSave: true))
             VerifyReminderPreviewDoesNotSaveOrChangeSchedule(fixture);
         using (var fixture = new Fixture(application, isolateSave: true))
+            VerifyTaskbarScreenModePreviewRollbackAndSave(fixture);
+        using (var fixture = new Fixture(application, isolateSave: true))
             VerifySaveRetainsTabAndEstablishesBaseline(fixture);
     }
 
@@ -81,6 +83,21 @@ internal static class WidgetSettingsInteractionSmoke
             "The taskbar option must move out of the theme column.");
         Assert(!ContainsVisual(desktopColumn, fixture.Field<FrameworkElement>("TaskbarWidgetEnabledCheckBox")),
             "The taskbar option must belong to the widget-options column, not the desktop-widget column.");
+        ComboBox taskbarMonitorBox = fixture.Field<ComboBox>("TaskbarWidgetMonitorBox");
+        ComboBoxItem[] taskbarMonitorItems = taskbarMonitorBox.Items.OfType<ComboBoxItem>().ToArray();
+        Assert(taskbarMonitorItems.Length == 2 &&
+               taskbarMonitorItems[0].Content as string == "Layar utama" &&
+               taskbarMonitorItems[0].Tag as string == "primary" &&
+               taskbarMonitorItems[1].Content as string == "Semua layar" &&
+               taskbarMonitorItems[1].Tag as string == "all",
+            "The taskbar screen selector must offer Layar utama and Semua layar with their persisted identifiers.");
+        Assert(taskbarMonitorBox.ToolTip as string == "Hanya layar yang memakai taskbar yang dapat menampilkan widget.",
+            "The taskbar screen selector must explain that only screens with a taskbar can show the widget.");
+        Assert(VisualDescendants(optionsColumn).OfType<TextBlock>().Any(text => text.Text == "Tampilkan di:") &&
+               VisualDescendants(optionsColumn).OfType<TextBlock>().Any(text =>
+                   text.Name == "TaskbarWidgetMonitorHelp" &&
+                   text.Text == "Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap."),
+            "The taskbar screen selector must keep its label and approved explanation.");
 
         GroupBox reminderGroup = fixture.Field<GroupBox>("ReminderSettingsGroup");
         FrameworkElement reminderColumn = fixture.Field<FrameworkElement>("ReminderSettingsColumn");
@@ -130,6 +147,7 @@ internal static class WidgetSettingsInteractionSmoke
         AssertControlFitsColumn(fixture, "WidgetClickThroughCheckBox", optionsColumn);
         AssertControlFitsColumn(fixture, "WidgetAutoHideCheckBox", optionsColumn);
         AssertControlFitsColumn(fixture, "TaskbarWidgetEnabledCheckBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "TaskbarWidgetMonitorBox", optionsColumn);
         AssertControlFitsColumn(fixture, "ReminderEnabledCheckBox", reminderColumn);
         AssertControlFitsColumn(fixture, "ReminderMinutesBox", reminderColumn);
         AssertControlFitsColumn(fixture, "ReminderMessageBox", reminderColumn);
@@ -475,6 +493,41 @@ internal static class WidgetSettingsInteractionSmoke
         Console.WriteLine("REMINDER_PREVIEW_ISOLATION PASS: real popup, save isolation, settings isolation, and schedule retention.");
     }
 
+    /// <summary>Verifies taskbar screen preview isolation, Cancel rollback, and Save persistence.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    private static void VerifyTaskbarScreenModePreviewRollbackAndSave(Fixture fixture)
+    {
+        string settingsBefore = JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType);
+        fixture.Select("TaskbarWidgetMonitorBox", "all");
+        Pump();
+
+        Assert(fixture.TaskbarPreviewMonitorMode == "all",
+            "Selecting Semua layar must forward the taskbar screen mode to the live preview.");
+        Assert(JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType) == settingsBefore,
+            "Changing the taskbar screen mode must not mutate saved settings before Save.");
+
+        fixture.InvokeMain("CancelSettings_Click", fixture.MainWindow, new RoutedEventArgs());
+        Pump();
+        Assert(fixture.SelectedTag("TaskbarWidgetMonitorBox") == "primary" && fixture.TaskbarPreviewMonitorMode is null,
+            "Cancel must restore the saved taskbar screen mode and clear its preview.");
+        Assert(JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType) == settingsBefore,
+            "Cancel must not persist the taskbar screen mode.");
+
+        fixture.Select("TaskbarWidgetMonitorBox", "all");
+        fixture.Field<Button>("SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Assert(fixture.Field<TextBlock>("SettingsStatusLabel").Text.StartsWith("Pengaturan tersimpan.", StringComparison.Ordinal),
+            "The real Save button must persist the taskbar screen mode.");
+        using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(fixture.SavePath!)))
+            Assert(saved.RootElement.GetProperty("taskbar_widget_monitor_mode").GetString() == "all",
+                "Save must persist Semua layar through the isolated persistence boundary.");
+        Assert(fixture.SelectedTag("TaskbarWidgetMonitorBox") == "all" &&
+               (string?)fixture.SettingsType.GetProperty("TaskbarWidgetMonitorMode", I)!.GetValue(fixture.Settings) == "all" &&
+               fixture.InvokeMain("HasUnsavedSettingsChanges") is false,
+            "Saving Semua layar must copy the value into active settings, repopulate the form, and establish a clean baseline.");
+        Console.WriteLine("TASKBAR_SCREEN_MODE PASS: live preview, save isolation, Cancel rollback, and persisted selection.");
+    }
+
     /// <summary>Reads visible text from a WPF visual tree in deterministic depth-first order.</summary>
     /// <param name="root">Visual root.</param>
     /// <returns>Concatenated text content.</returns>
@@ -576,10 +629,12 @@ internal static class WidgetSettingsInteractionSmoke
             _previousMainWindow = application.MainWindow;
             _previousFields = new Dictionary<string, object?>();
             foreach (string name in new[] { "_mainWindow", "_widget", "_widgetSettingEnabled",
-                "_widgetAppearancePreviewActive", "_widgetVisibleBeforePreview", "_widgetExistedBeforePreview", "_isShuttingDown" })
+                "_widgetAppearancePreviewActive", "_widgetVisibleBeforePreview", "_widgetExistedBeforePreview",
+                "_taskbarAppearancePreview", "_isShuttingDown" })
                 _previousFields[name] = _appType.GetField(name, I)!.GetValue(application);
             foreach (string name in new[] { "_widgetAppearancePreviewActive", "_widgetVisibleBeforePreview", "_widgetExistedBeforePreview", "_isShuttingDown" })
                 _appType.GetField(name, I)!.SetValue(application, false);
+            _appType.GetField("_taskbarAppearancePreview", I)!.SetValue(application, null);
             _appType.GetProperty("Settings", I)!.SetValue(application, Settings);
             InvokeTheme("light");
 
@@ -652,7 +707,16 @@ internal static class WidgetSettingsInteractionSmoke
         public string WidgetMode => Widget.GetType().GetProperty("Mode", I)!.GetValue(Widget)!.ToString()!;
         /// <summary>Gets the widget's current motion value.</summary>
         public string WidgetMotion => Widget.GetType().GetProperty("Motion", I)!.GetValue(Widget)!.ToString()!;
-        /// <summary>Reads a private field of the application type.</summary>
+        /// <summary>Gets the taskbar screen mode currently carried by the live preview.</summary>
+        public string? TaskbarPreviewMonitorMode
+        {
+            get
+            {
+                object? preview = AppField("_taskbarAppearancePreview");
+                return preview?.GetType().GetField("Item3")?.GetValue(preview) as string;
+            }
+        }
+        /// <summary>Reads a private field on the application type.</summary>
         /// <param name="name">Field name.</param>
         /// <returns>The field value.</returns>
         public object? AppField(string name) => _appType.GetField(name, I)!.GetValue(_application);

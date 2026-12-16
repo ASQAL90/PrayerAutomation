@@ -193,7 +193,7 @@ internal static class Program
         foreach (string n in new[]{"_refreshDependentViews","_restoreWidgetAppearancePreview","_restoreTaskbarAppearancePreview"}) Field(n).SetValue(Window,(Action)(()=>{}));
         Field("_applyThemePreview").SetValue(Window,(Action<string>)(id => AppType.GetMethod("ApplyThemePreview",I)!.Invoke(App,[id])));
         Field("_applyWidgetAppearancePreview").SetValue(Window,(Action<bool,string,string,string,bool,bool,bool>)((a,b,c,d,e,f,g)=>{}));
-        Field("_applyTaskbarAppearancePreview").SetValue(Window,(Action<bool,string>)((a,b)=>{}));
+        Field("_applyTaskbarAppearancePreview").SetValue(Window,(Action<bool,string,string>)((a,b,c)=>{}));
         FieldInfo? logger = Window.GetType().GetField("_logSettingsError",I);
         if (!ConstructorLoggerInjected) logger?.SetValue(Window,loggerCounter);
         foreach (string n in new[]{"_locationDetectionService","_deviceLocationService"}) Field(n).SetValue(Window,null);
@@ -341,7 +341,7 @@ internal static class Program
         Control<ComboBox>("HijriYearBox").SelectedIndex++;
         Invoke("SelectGregorianDate",new DateTime(2026,12,7));
         Check("calendar_tabs_years_dates_do_not_dirty_settings",!Dirty() && Confirm() && Prompts == 0);
-        Check("raw_snapshot_covers_29_values",Draft().Length == 29);
+        Check("raw_snapshot_covers_30_values",Draft().Length == 30);
         foreach (string n in new[]{"LocationNameBox","LatitudeBox","LongitudeBox","CorrectionFajrBox","CorrectionSunriseBox","CorrectionDhuhaBox","CorrectionDhuhrBox","CorrectionAsrBox","CorrectionMaghribBox","CorrectionIshaBox","DhuhaAfterSunriseBox","HijriDateCorrectionBox","ReminderMessageBox"})
         {
             TextBox box = Control<TextBox>(n); string old = box.Text;
@@ -362,7 +362,7 @@ internal static class Program
         ComboBox method = Control<ComboBox>("MethodBox"); int oldMethod = method.SelectedIndex;
         Quiet(()=>method.SelectedIndex = (oldMethod + 1) % method.Items.Count); bool methodDirty = Dirty(); Quiet(()=>method.SelectedIndex = oldMethod);
         Check("calculation_method_dirty_and_revert",methodDirty && !Dirty());
-        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox"})
+        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox"})
         {
             ComboBox combo = Control<ComboBox>(n); object oldItem = combo.SelectedItem;
             Quiet(()=>combo.SelectedIndex = (combo.SelectedIndex + 1) % combo.Items.Count); bool changed = Dirty();
@@ -396,7 +396,7 @@ internal static class Program
             Control<TextBox>("HijriDateCorrectionBox").Text = "-1";
             Control<ComboBox>("LockScreenDurationBox").SelectedValue = "19";
             Control<TextBox>("DhuhaAfterSunriseBox").Text = "27";
-            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox"})
+            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox"})
             {
                 ComboBox c = Control<ComboBox>(n); c.SelectedIndex = (c.SelectedIndex + 1) % c.Items.Count;
             }

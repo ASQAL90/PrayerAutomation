@@ -108,6 +108,13 @@ internal sealed class AppSettings
     [JsonPropertyName("ignored_update_version")] public string? IgnoredUpdateVersion { get; set; }
     /// <summary>Taskbar widget renderer mode; only "popup" is supported.</summary>
     [JsonPropertyName("taskbar_widget_mode")] public string TaskbarWidgetMode { get; set; } = "popup";
+    /// <summary>Canonical identifier for the primary taskbar screen.</summary>
+    public const string TaskbarWidgetMonitorModePrimary = "primary";
+    /// <summary>Canonical identifier for every taskbar screen.</summary>
+    public const string TaskbarWidgetMonitorModeAll = "all";
+    /// <summary>Taskbar screen selection; only "primary" and "all" are supported.</summary>
+    [JsonPropertyName("taskbar_widget_monitor_mode")]
+    public string TaskbarWidgetMonitorMode { get; set; } = TaskbarWidgetMonitorModePrimary;
     /// <summary>Schedule widget display mode.</summary>
     [JsonPropertyName("widget_mode")] public string WidgetMode { get; set; } = "essential";
     /// <summary>Schedule widget motion (e.g. marquee).</summary>
@@ -208,6 +215,10 @@ internal sealed class AppSettings
         WidgetPosition = WidgetSettingsLogic.NormalizePosition(WidgetPosition);
         // Only the popup renderer is supported; the native WinUI backend was removed.
         TaskbarWidgetMode = "popup";
+        TaskbarWidgetMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(TaskbarWidgetMonitorMode) ==
+            TaskbarScreenMode.All
+            ? TaskbarWidgetMonitorModeAll
+            : TaskbarWidgetMonitorModePrimary;
         ThemeId = ThemeCatalog.NormalizeId(ThemeId);
         if (!LockScreenOptIn) LockScreenEnabled = false;
 

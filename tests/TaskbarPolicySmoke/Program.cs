@@ -109,6 +109,17 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         "A current capture result must be applied.");
 }
 
+{
+    Assert(TaskbarPanelPolicy.NormalizeScreenMode(null) == TaskbarScreenMode.Primary &&
+           TaskbarPanelPolicy.NormalizeScreenMode("") == TaskbarScreenMode.Primary &&
+           TaskbarPanelPolicy.NormalizeScreenMode("unsupported") == TaskbarScreenMode.Primary,
+        "A missing or invalid taskbar screen mode must fall back to the primary screen.");
+    Assert(TaskbarPanelPolicy.NormalizeScreenMode("primary") == TaskbarScreenMode.Primary &&
+           TaskbarPanelPolicy.NormalizeScreenMode("all") == TaskbarScreenMode.All &&
+           TaskbarPanelPolicy.NormalizeScreenMode(" ALL ") == TaskbarScreenMode.All,
+        "The persisted primary and all-screen identifiers must map to their matching screen modes.");
+}
+
 Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, discards stale captures, and prevents parallel or timed-out captures.");
 
 static TaskbarHostCandidate Candidate(long handle, string className,

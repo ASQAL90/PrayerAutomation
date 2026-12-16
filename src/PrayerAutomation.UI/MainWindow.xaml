@@ -674,7 +674,14 @@
                                             <CheckBox Name="TaskbarWidgetEnabledCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" AutomationProperties.AutomationId="TaskbarWidgetEnabledCheckBox" AutomationProperties.Name="Tampilkan jadwal di taskbar" IsChecked="False" Margin="3,8,3,3">
                                                 <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan jadwal di taskbar" />
                                             </CheckBox>
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap. Tersedia di Windows 11 dan Windows 10 versi 2004 atau yang lebih baru." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
+                                            <StackPanel Orientation="Horizontal" Margin="3,0,3,3">
+                                                <TextBlock Text="Tampilkan di:" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <ComboBox Name="TaskbarWidgetMonitorBox" AutomationProperties.AutomationId="TaskbarWidgetMonitorBox" SelectedIndex="0" MinWidth="130" SelectionChanged="TaskbarPreviewOptions_Changed" ToolTip="Hanya layar yang memakai taskbar yang dapat menampilkan widget.">
+                                                    <ComboBoxItem Content="Layar utama" Tag="primary" />
+                                                    <ComboBoxItem Content="Semua layar" Tag="all" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <TextBlock Name="TaskbarWidgetMonitorHelp" Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Grid>
                                 </Grid>

@@ -45,7 +45,7 @@ public partial class MainWindow : Window
     private readonly Action _refreshDependentViews;
     private readonly Action _restoreWidgetAppearancePreview;
     private readonly Action<bool, string, string, string, bool, bool, bool> _applyWidgetAppearancePreview;
-    private readonly Action<bool, string> _applyTaskbarAppearancePreview;
+    private readonly Action<bool, string, string> _applyTaskbarAppearancePreview;
     private readonly Action _restoreTaskbarAppearancePreview;
     private readonly LocationDetectionService _locationDetectionService = new();
     private readonly DeviceLocationService _deviceLocationService = new();
@@ -160,8 +160,8 @@ public partial class MainWindow : Window
         _applyWidgetAppearancePreview = (enabled, mode, motion, position, alwaysOnTop, clickThrough, autoHideOnHover) =>
             ((App)Application.Current).ApplyWidgetAppearancePreview(enabled, mode, motion, position, alwaysOnTop,
                 clickThrough, autoHideOnHover);
-        _applyTaskbarAppearancePreview = (enabled, mode) =>
-            ((App)Application.Current).ApplyTaskbarAppearancePreview(enabled, mode);
+        _applyTaskbarAppearancePreview = (enabled, mode, monitorMode) =>
+            ((App)Application.Current).ApplyTaskbarAppearancePreview(enabled, mode, monitorMode);
         _restoreTaskbarAppearancePreview = () =>
             ((App)Application.Current).RestoreTaskbarAppearancePreview();
         _settings.Normalize();
@@ -1374,6 +1374,9 @@ public partial class MainWindow : Window
             WidgetAlwaysOnTopCheckBox.IsChecked = _settings.WidgetAlwaysOnTop;
             WidgetClickThroughCheckBox.IsChecked = _settings.WidgetClickThrough;
             WidgetAutoHideCheckBox.IsChecked = _settings.WidgetAutoHideOnHover;
+            TaskbarWidgetMonitorBox.SelectedItem = TaskbarWidgetMonitorBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string,
+                    _settings.TaskbarWidgetMonitorMode, StringComparison.OrdinalIgnoreCase));
             ThemeBox.SelectedItem = ThemeBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => string.Equals(item.Tag as string, _settings.ThemeId, StringComparison.OrdinalIgnoreCase));
             DhuhaAfterSunriseBox.Text = _settings.DhuhaAfterSunriseMinutes.ToString(CultureInfo.InvariantCulture);
@@ -2180,12 +2183,22 @@ public partial class MainWindow : Window
     /// <param name="e">Routed event arguments.</param>
     private void TaskbarPreviewOptions_Changed(object sender, RoutedEventArgs e)
     {
-        if (!_loadingSettings) ApplyTaskbarAppearancePreview();
+        if (_loadingSettings) return;
+        UpdateTaskbarWidgetMonitorState();
+        ApplyTaskbarAppearancePreview();
     }
+
+    /// <summary>Returns the normalized taskbar screen selection from the form.</summary>
+    private string SelectedTaskbarWidgetMonitorMode =>
+        TaskbarPanelPolicy.NormalizeScreenMode((TaskbarWidgetMonitorBox.SelectedItem as ComboBoxItem)?.Tag as string) ==
+            TaskbarScreenMode.All
+            ? AppSettings.TaskbarWidgetMonitorModeAll
+            : AppSettings.TaskbarWidgetMonitorModePrimary;
 
     /// <summary>Computes the taskbar appearance from the form and forwards it to the app for live preview.</summary>
     private void ApplyTaskbarAppearancePreview() =>
-        _applyTaskbarAppearancePreview(TaskbarWidgetEnabledCheckBox.IsChecked == true, "popup");
+        _applyTaskbarAppearancePreview(TaskbarWidgetEnabledCheckBox.IsChecked == true, "popup",
+            SelectedTaskbarWidgetMonitorMode);
 
     /// <summary>Enables/disables widget option controls based on the current mode selection.</summary>
     private void UpdateWidgetOptionStates()
@@ -3273,6 +3286,14 @@ public partial class MainWindow : Window
         TaskbarWidgetEnabledCheckBox.IsEnabled = availability.CanEnable;
         TaskbarWidgetEnabledCheckBox.IsChecked = availability.CanEnable && _settings.TaskbarWidgetEnabled;
         TaskbarWidgetEnabledCheckBox.ToolTip = availability.Message;
+        UpdateTaskbarWidgetMonitorState();
+    }
+
+    /// <summary>Enables the taskbar screen selector only when its widget can be shown.</summary>
+    private void UpdateTaskbarWidgetMonitorState()
+    {
+        TaskbarWidgetMonitorBox.IsEnabled = TaskbarWidgetSupport.Inspect().CanEnable &&
+            TaskbarWidgetEnabledCheckBox.IsChecked == true;
     }
 
     /// <summary>Formats a provider name, city/region/country for display.</summary>
@@ -3524,6 +3545,7 @@ public partial class MainWindow : Window
         candidate.WidgetAutoHideOnHover = WidgetAutoHideCheckBox.IsChecked == true;
         candidate.TaskbarWidgetEnabled = TaskbarWidgetEnabledCheckBox.IsChecked == true && TaskbarWidgetSupport.Inspect().CanEnable;
         candidate.TaskbarWidgetMode = "popup";
+        candidate.TaskbarWidgetMonitorMode = SelectedTaskbarWidgetMonitorMode;
         candidate.OnlineGeocodingEnabled = OnlineGeocodingEnabledCheckBox.IsChecked == true;
         if (WidgetModeBox.SelectedItem is not ComboBoxItem widgetModeItem ||
             widgetModeItem.Tag is not string widgetMode || widgetMode is not ("essential" or "minimalist" or "detail"))
@@ -3717,6 +3739,7 @@ public partial class MainWindow : Window
         destination.WidgetEnabled = source.WidgetEnabled;
         destination.TaskbarWidgetEnabled = source.TaskbarWidgetEnabled;
         destination.TaskbarWidgetMode = source.TaskbarWidgetMode;
+        destination.TaskbarWidgetMonitorMode = source.TaskbarWidgetMonitorMode;
         destination.WidgetMode = source.WidgetMode;
         destination.WidgetMotion = source.WidgetMotion;
         destination.WidgetPosition = source.WidgetPosition;
@@ -3796,6 +3819,7 @@ public partial class MainWindow : Window
         (WidgetMotionBox.SelectedItem as ComboBoxItem)?.Tag, (WidgetPositionBox.SelectedItem as ComboBoxItem)?.Tag,
         WidgetAlwaysOnTopCheckBox.IsChecked, WidgetClickThroughCheckBox.IsChecked,
         WidgetAutoHideCheckBox.IsChecked, TaskbarWidgetEnabledCheckBox.IsChecked,
+        (TaskbarWidgetMonitorBox.SelectedItem as ComboBoxItem)?.Tag,
         (ThemeBox.SelectedItem as ComboBoxItem)?.Tag,
         StartupEnabledCheckBox.IsChecked, StartHiddenCheckBox.IsChecked, AutoLockEnabledCheckBox.IsChecked,
         LockScreenCheckBox.IsChecked, LockScreenDurationBox.SelectedValue
