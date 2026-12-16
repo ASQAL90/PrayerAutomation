@@ -38,18 +38,28 @@ Akhirnya saya buat sendiri: cukup notifikasi sebelum waktu sholat, lalu layar Wi
 
 ## Tangkapan layar
 
-Tangkapan layar dari build 2.6.0; pemilih peta 2.7.0 belum termasuk:
+Tangkapan layar Ayo Jama'ah! 2.9.8 di Windows 11:
 
 | | |
 |---|---|
-| ![Halaman utama Ayo Jama'ah!](site/screenshot.webp) | ![Pengaturan ringkasan, standar perhitungan, dan lokasi](site/screenshot-main.png) |
-| Halaman utama | Ringkasan, standar perhitungan, dan lokasi |
-| ![Pengaturan](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
-| Pengaturan | Pengaturan tambahan |
-| ![Kalender Masehi](site/screenshot-calendar-masehi.webp) | ![Kalender Hijriyah](site/screenshot-calendar-hijriyah.webp) |
-| Kalender Masehi | Kalender Hijriyah |
-| ![Berbagai widget di desktop](site/screenshot-desktop.webp) | ![Pengingat sebelum waktu sholat](site/screenshot-reminder.webp) |
-| Berbagai widget di desktop | Pengingat sebelum waktu sholat |
+| ![Halaman depan dengan jadwal sholat hari ini](site/screenshot-2.9.8-halaman-depan.webp) | ![Kalender Masehi 2026 dengan tanggal Hijriyah](site/screenshot-2.9.8-kalender-masehi.webp) |
+| **Halaman depan.** Jadwal sholat hari ini, tanggal Hijriyah, dan status pengingat. | **Kalender Masehi.** Kalender 2026 dengan tanggal Hijriyah dan penanda hari ini. |
+| ![Kalender Hijriyah 1448 H](site/screenshot-2.9.8-kalender-hijriah.webp) | ![Dzikir dan doa dengan teks Arab](site/screenshot-2.9.8-dzikir-doa.webp) |
+| **Kalender Hijriyah.** Kalender 1448 H dengan penanda hari ini dan pilihan bulan. | **Dzikir dan doa.** Dzikir pagi, dzikir petang, dan doa dengan teks Arab, transliterasi, dan arti. |
+| ![Pengaturan lokasi dan metode perhitungan](site/screenshot-2.9.8-pengaturan-lokasi.webp) | ![Pemilih titik lewat peta](site/screenshot-2.9.8-peta.webp) |
+| **Pengaturan lokasi.** Nama lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan. | **Memilih lokasi lewat peta.** Pin merah, pencarian lokal, dan tile OpenStreetMap yang bisa dimatikan. |
+| ![Pengaturan pengingat waktu sholat](site/screenshot-2.9.8-pengingat.webp) | ![Pratinjau gambar sholat di layar kunci](site/screenshot-2.9.8-gambar-sholat.webp) |
+| **Pengingat waktu sholat.** Pengingat teks tanpa suara, pengingat tambahan, dan contoh popup. | **Gambar sholat di layar kunci.** Pratinjau gambar sementara dan durasi tampil. |
+| ![Jendela Perbaiki mode layar kunci](site/screenshot-2.9.8-perbaiki-mode.webp) | ![Dialog riwayat gambar layar kunci](site/screenshot-2.9.8-riwayat-layar-kunci.webp) |
+| **Perbaiki mode layar kunci.** Panduan Picture, Slideshow, dan Spotlight dengan status per langkah. | **Riwayat gambar layar kunci.** Sepuluh slot A sampai G, O, P, dan Z; slot P dari kebijakan hanya dibaca. |
+| ![Diagnostik penyimpanan dan log](site/screenshot-2.9.8-diagnostik.webp) | ![Pilihan mode widget desktop](site/screenshot-2.9.8-mode-widget.webp) |
+| **Diagnostik penyimpanan.** Ukuran cache dan log, ekspor diagnostik, dan pembersihan riwayat. | **Mode widget.** Pilihan widget lengkap, satu baris, atau ringkas, plus opsi tampil di taskbar. |
+| ![Pilihan tema warna aplikasi](site/screenshot-2.9.8-tema-warna.webp) | ![Pengaturan gerakan dan posisi widget](site/screenshot-2.9.8-tema-widget.webp) |
+| **Tema warna.** Delapan pilihan tema, dari Light sampai Dracula. | **Gerakan dan posisi widget.** Widget bisa diam atau berjalan, dengan posisi tetap untuk semua tampilan. |
+| ![Pilihan posisi widget](site/screenshot-2.9.8-widget-posisi.webp) | ![Widget lengkap lima waktu dalam satu baris](site/screenshot-2.9.8-widget-satu-baris.webp) |
+| **Posisi widget.** Pilihan tengah atas, sudut, atau bawah. | **Widget satu baris.** Tampilan lengkap lima waktu dalam satu baris. |
+| ![Widget jadwal sholat di desktop](site/screenshot-2.9.8-widget-desktop.webp) | ![Ringkasan jadwal sholat di taskbar Windows 11](site/screenshot-2.9.8-taskbar-widget.webp) |
+| **Widget di desktop.** Widget jadwal sholat dengan latar transparan di atas wallpaper. | **Jadwal di taskbar.** Ringkasan waktu sholat berikutnya di taskbar Windows 11. |
 
 Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar. Teks saja, tanpa suara, dan hilang sendiri setelah 12 detik. Jumlah menit serta isi pesannya bisa diatur sendiri.
 
