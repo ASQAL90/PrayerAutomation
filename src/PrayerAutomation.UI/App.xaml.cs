@@ -494,7 +494,10 @@ public partial class App : Application
                             PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId)).DateTime,
                         date => PrayerScheduleService.ForDate(date, Settings), true);
                 else
+                {
+                    _taskbarPanel.SetScreenMode(TaskbarPanelPolicy.NormalizeScreenMode(monitorMode));
                     _taskbarPanel.RefreshSchedule();
+                }
                 _taskbarWidget?.RefreshSchedule();
             }
             else

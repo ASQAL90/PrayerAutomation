@@ -81,6 +81,56 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
 }
 
 {
+    TaskbarHostReconciliation addSecondary = TaskbarPanelPolicy.ReconcileHosts(
+        [new IntPtr(101)], [new IntPtr(101), new IntPtr(202)]);
+    TaskbarHostReconciliation removeSecondary = TaskbarPanelPolicy.ReconcileHosts(
+        [new IntPtr(101), new IntPtr(202)], [new IntPtr(101)]);
+    TaskbarHostReconciliation replaceSecondary = TaskbarPanelPolicy.ReconcileHosts(
+        [new IntPtr(101), new IntPtr(202)], [new IntPtr(101), new IntPtr(303)]);
+    Assert(addSecondary.Added.SequenceEqual([new IntPtr(202)]) &&
+           addSecondary.Removed.Count == 0 &&
+           addSecondary.Retained.SequenceEqual([new IntPtr(101)]),
+        "Switching to Semua layar must retain the primary renderer and add one independent secondary renderer.");
+    Assert(removeSecondary.Added.Count == 0 &&
+           removeSecondary.Removed.SequenceEqual([new IntPtr(202)]) &&
+           removeSecondary.Retained.SequenceEqual([new IntPtr(101)]),
+        "Switching to Layar utama must remove only the secondary renderer.");
+    Assert(replaceSecondary.Added.SequenceEqual([new IntPtr(303)]) &&
+           replaceSecondary.Removed.SequenceEqual([new IntPtr(202)]) &&
+           replaceSecondary.Retained.SequenceEqual([new IntPtr(101)]),
+        "Replacing one taskbar must leave the primary renderer independent and unchanged.");
+}
+
+{
+    var created = new List<FakeRenderer>();
+    var disposed = new List<FakeRenderer>();
+    var registry = new TaskbarPanelHostRegistry<FakeRenderer>(
+        handle =>
+        {
+            var renderer = new FakeRenderer(handle);
+            created.Add(renderer);
+            return renderer;
+        },
+        renderer => disposed.Add(renderer));
+    TaskbarHostReconciliation initial = registry.Reconcile([new IntPtr(101), new IntPtr(202)]);
+    int contentCalculations = 0;
+    registry.UpdateAll(
+        () => { contentCalculations++; return "jadwal Berikutnya"; },
+        (renderer, content) => renderer.Content = content);
+    FakeRenderer? retainedPrimary = registry.Get(new IntPtr(101));
+    Assert(initial.Added.Count == 2 && created.Count == 2 && contentCalculations == 1 &&
+           retainedPrimary is not null &&
+           registry.Renderers.All(renderer => renderer.Content == "jadwal Berikutnya"),
+        "One schedule calculation must update every independent taskbar renderer.");
+    TaskbarHostReconciliation replaced = registry.Reconcile([new IntPtr(101), new IntPtr(303)]);
+    Assert(replaced.Added.SequenceEqual([new IntPtr(303)]) &&
+           replaced.Removed.SequenceEqual([new IntPtr(202)]) &&
+           disposed.Count == 1 && disposed[0].Handle == new IntPtr(202) &&
+           ReferenceEquals(registry.Get(new IntPtr(101)), retainedPrimary),
+        "Replacing one taskbar must dispose only that host while retaining the other renderer instance.");
+}
+
+{
     TaskbarRefreshAction retained = TaskbarPanelPolicy.DecideRefresh(new TaskbarRefreshInputs(
         HostAvailable: true,
         PanelVisible: true,
@@ -170,4 +220,10 @@ static TaskbarHostCandidate Candidate(long handle, string className,
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+
+internal sealed class FakeRenderer(IntPtr handle)
+{
+    internal IntPtr Handle { get; } = handle;
+    internal string Content { get; set; } = "";
 }

@@ -67,6 +67,89 @@ internal readonly record struct TaskbarHostDecision(
     TaskbarHostKind Kind,
     TaskbarHostRejectionReason Rejection);
 
+/// <summary>Changes needed to reconcile independent taskbar renderer instances.</summary>
+/// <param name="Added">Host handles that require a new renderer.</param>
+/// <param name="Removed">Host handles whose renderer must be disposed.</param>
+/// <param name="Retained">Host handles whose existing renderer remains active.</param>
+internal readonly record struct TaskbarHostReconciliation(
+    IReadOnlyList<IntPtr> Added,
+    IReadOnlyList<IntPtr> Removed,
+    IReadOnlyList<IntPtr> Retained);
+
+/// <summary>Owns independent renderer instances for the accepted taskbar hosts.</summary>
+/// <typeparam name="TRenderer">Renderer state owned by one taskbar host.</typeparam>
+internal sealed class TaskbarPanelHostRegistry<TRenderer> where TRenderer : class
+{
+    private readonly List<(IntPtr Handle, TRenderer Renderer)> _renderers = [];
+    private readonly Func<IntPtr, TRenderer> _create;
+    private readonly Action<TRenderer> _dispose;
+
+    /// <summary>Initializes a host registry.</summary>
+    /// <param name="create">Creates one renderer for a host handle.</param>
+    /// <param name="dispose">Disposes one renderer when its host is removed.</param>
+    internal TaskbarPanelHostRegistry(Func<IntPtr, TRenderer> create, Action<TRenderer> dispose)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        ArgumentNullException.ThrowIfNull(dispose);
+        _create = create;
+        _dispose = dispose;
+    }
+
+    /// <summary>Gets the current renderer instances in host order.</summary>
+    internal IReadOnlyList<TRenderer> Renderers => _renderers.Select(item => item.Renderer).ToArray();
+
+    /// <summary>Gets the current host handles in host order.</summary>
+    internal IReadOnlyList<IntPtr> Handles => _renderers.Select(item => item.Handle).ToArray();
+
+    /// <summary>Gets the renderer owned by one host handle.</summary>
+    /// <param name="handle">Host handle.</param>
+    /// <returns>The renderer, or null when the handle is not registered.</returns>
+    internal TRenderer? Get(IntPtr handle) => _renderers
+        .FirstOrDefault(item => item.Handle == handle).Renderer;
+
+    /// <summary>Reconciles renderer instances with the desired host handles.</summary>
+    /// <param name="desiredHandles">Desired host handles in ranked order.</param>
+    /// <returns>The additions, removals, and retained hosts.</returns>
+    internal TaskbarHostReconciliation Reconcile(IEnumerable<IntPtr> desiredHandles)
+    {
+        ArgumentNullException.ThrowIfNull(desiredHandles);
+        TaskbarHostReconciliation result = TaskbarPanelPolicy.ReconcileHosts(Handles, desiredHandles);
+        foreach (IntPtr handle in result.Removed)
+        {
+            int index = _renderers.FindIndex(item => item.Handle == handle);
+            if (index < 0) continue;
+            TRenderer renderer = _renderers[index].Renderer;
+            _renderers.RemoveAt(index);
+            _dispose(renderer);
+        }
+        foreach (IntPtr handle in result.Added)
+        {
+            TRenderer renderer = _create(handle) ?? throw new InvalidOperationException("Renderer taskbar tidak dapat dibuat.");
+            _renderers.Add((handle, renderer));
+        }
+        return result;
+    }
+
+    /// <summary>Calculates shared content once and applies it to every renderer.</summary>
+    /// <typeparam name="TContent">Shared renderer content type.</typeparam>
+    /// <param name="createContent">Calculates the shared content once.</param>
+    /// <param name="applyContent">Applies shared content to one renderer.</param>
+    internal void UpdateAll<TContent>(Func<TContent> createContent, Action<TRenderer, TContent> applyContent)
+    {
+        ArgumentNullException.ThrowIfNull(createContent);
+        ArgumentNullException.ThrowIfNull(applyContent);
+        TContent content = createContent();
+        foreach ((_, TRenderer renderer) in _renderers) applyContent(renderer, content);
+    }
+
+    /// <summary>Disposes every renderer instance.</summary>
+    internal void DisposeAll()
+    {
+        foreach ((_, TRenderer renderer) in _renderers) _dispose(renderer);
+        _renderers.Clear();
+    }
+}
+
 /// <summary>Inputs that describe the current panel and host state.</summary>
 /// <param name="HostAvailable">Whether a valid taskbar host is still available.</param>
 /// <param name="PanelVisible">Whether the panel is currently visible.</param>
@@ -197,6 +280,26 @@ internal static class TaskbarPanelPolicy
             if (handles.Add(item.Candidate.Handle)) selected.Add(item.Candidate);
         }
         return selected;
+    }
+
+    /// <summary>Reconciles current renderer instances with the accepted taskbar hosts.</summary>
+    /// <param name="currentHandles">Host handles that currently own a renderer.</param>
+    /// <param name="desiredHandles">Accepted host handles in their ranked order.</param>
+    /// <returns>The independent renderer additions, removals, and retained instances.</returns>
+    internal static TaskbarHostReconciliation ReconcileHosts(
+        IEnumerable<IntPtr> currentHandles,
+        IEnumerable<IntPtr> desiredHandles)
+    {
+        ArgumentNullException.ThrowIfNull(currentHandles);
+        ArgumentNullException.ThrowIfNull(desiredHandles);
+        IntPtr[] current = currentHandles.Distinct().ToArray();
+        IntPtr[] desired = desiredHandles.Distinct().ToArray();
+        var currentSet = current.ToHashSet();
+        var desiredSet = desired.ToHashSet();
+        IntPtr[] added = desired.Where(handle => !currentSet.Contains(handle)).ToArray();
+        IntPtr[] removed = current.Where(handle => !desiredSet.Contains(handle)).ToArray();
+        IntPtr[] retained = desired.Where(currentSet.Contains).ToArray();
+        return new TaskbarHostReconciliation(added, removed, retained);
     }
 
     /// <summary>Chooses the safe refresh action for the current panel state.</summary>
