@@ -178,10 +178,11 @@ internal static class Program
             .Single(element => (string?)element.Attribute(xaml + "Name") == "LockScreenStatus" ||
                 (string?)element.Attribute("Name") == "LockScreenStatus");
         XElement statusArea = status.Ancestors(presentation + "Border").First();
-        Check((string?)statusArea.Attribute("Height") == "96" &&
-                (string?)statusArea.Attribute("MaxHeight") == "96" &&
-                statusArea.Attribute("MinHeight") is null,
-            "Area status uji dan pemulihan harus tinggi tetap agar pesan panjang tidak menggeser blok perbaikan.");
+        Check((string?)statusArea.Attribute("MinHeight") == "120" &&
+                statusArea.Attribute("Height") is null &&
+                statusArea.Attribute("MaxHeight") is null &&
+                !statusArea.Descendants(presentation + "ScrollViewer").Any(),
+            "Area status uji dan pemulihan harus menyediakan tinggi minimum 120 DIP, memanjang untuk pesan panjang, dan tidak memakai scrollbar internal.");
     }
 
     private static void RunActiveBadgeCase(Assembly ui, string scratch)

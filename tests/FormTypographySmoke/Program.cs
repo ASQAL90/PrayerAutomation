@@ -742,7 +742,10 @@ internal static class Program
         Check(settingsMode.CornerRadius == new CornerRadius(4), "Settings mode pill must keep its four-DIP corner radius.");
         Check(settingsMode.Padding == new Thickness(9, 6, 9, 6), "Settings mode pill must keep its 9-by-6-DIP padding.");
         Check(settingsMode.Margin == new Thickness(0, 8, 0, 6), "Settings mode pill must keep its surrounding margins.");
-        Check(status.Height == 96, "Lock-screen status callout must keep its 96-DIP height.");
+        Check(status.MinHeight == 120 && double.IsNaN(status.Height) && double.IsPositiveInfinity(status.MaxHeight),
+            "Lock-screen status callout must reserve 120 DIP and grow only for unusually long messages.");
+        Check(!Descendants(status).OfType<ScrollViewer>().Any(),
+            "Lock-screen status callout must not trap the settings mouse wheel in an inner ScrollViewer.");
         Check(status.CornerRadius == new CornerRadius(4), "Lock-screen status callout must keep its four-DIP corner radius.");
         Check(status.Padding == new Thickness(10, 8, 10, 8), "Lock-screen status callout must keep its 10-by-8-DIP padding.");
         Check(status.Margin == new Thickness(0, 8, 0, 0), "Lock-screen status callout must keep its top margin.");
@@ -759,6 +762,7 @@ internal static class Program
         TextBlock lockScreenStatus = Field<TextBlock>(window, "LockScreenStatus");
         Check(AutomationProperties.GetLiveSetting(lockScreenStatus) == AutomationLiveSetting.Polite,
             "Lock-screen status must remain a polite live region.");
+        VerifyStatusCalloutMeasurement(window, status, lockScreenStatus);
 
         Window repairWindow = CreateRepairWindow(assembly);
         try
@@ -784,6 +788,65 @@ internal static class Program
         finally
         {
             repairWindow.Close();
+        }
+    }
+
+    /// <summary>Measures the longest user-facing status messages against the callout's reserved height.</summary>
+    /// <param name="window">Main window under test.</param>
+    /// <param name="callout">Status callout Border.</param>
+    /// <param name="statusText">Status message TextBlock inside the callout.</param>
+    private static void VerifyStatusCalloutMeasurement(Window window, Border callout, TextBlock statusText)
+    {
+        string original = statusText.Text;
+        var samples = new (string Label, string Text, bool MustFitReserved)[]
+        {
+            ("restore-blocked",
+                "Gambar semula belum bisa diverifikasi, jadi aplikasi tidak memasang gambar pengganti. " +
+                "Gambar layar kunci tetap seperti saat ini dan catatan pemulihan disimpan. " +
+                "Buka Perbaiki mode layar kunci untuk memilih gambar Picture yang benar.", true),
+            ("spotlight-no-proof",
+                "Spotlight aktif, tetapi belum ada bukti gambar Spotlight tampil (ada 12 aset Spotlight, " +
+                "tetapi gambar aktifnya belum terbukti berasal dari Spotlight). " +
+                "Sambungkan internet, kunci layar sekali (Win+L), lalu tekan Periksa status sekarang.", true),
+            ("spotlight-reset-folder",
+                "Reset tidak dijalankan: Folder Spotlight tidak ditemukan atau sedang dipakai proses lain.\n" +
+                "Folder: C:\\Users\\NamaPengguna\\AppData\\Local\\Packages\\" +
+                "Microsoft.Windows.ContentDeliveryManager_cw5n1h2txyewy\\Settings", false)
+        };
+        try
+        {
+            foreach ((string label, string message, bool mustFitReserved) in samples)
+            {
+                statusText.Text = message;
+                window.UpdateLayout();
+                Pump();
+                if (callout.Child is not FrameworkElement content)
+                {
+                    Check(false, "Lock-screen status callout must contain a measurable content panel.");
+                    continue;
+                }
+                double required = content.ActualHeight + callout.Padding.Top + callout.Padding.Bottom +
+                    callout.BorderThickness.Top + callout.BorderThickness.Bottom;
+                Check(callout.ActualHeight + 0.5 >= required,
+                    "Lock-screen status callout must not clip status text (" + label + "): actual=" +
+                    callout.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + ", required=" +
+                    required.ToString("0.#", CultureInfo.InvariantCulture) + ".");
+                if (mustFitReserved)
+                    Check(callout.ActualHeight <= callout.MinHeight + 0.5,
+                        "The longest normal status message (" + label + ") must fit within the reserved " +
+                        callout.MinHeight.ToString("0.#", CultureInfo.InvariantCulture) + " DIP; actual=" +
+                        callout.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + ".");
+                Console.WriteLine("FORM_STATUS_CALLOUT_HEIGHT sample=" + label +
+                    " min_height=" + callout.MinHeight.ToString("0.#", CultureInfo.InvariantCulture) +
+                    " actual_height=" + callout.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) +
+                    " content_height=" + content.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture));
+            }
+        }
+        finally
+        {
+            statusText.Text = original;
+            window.UpdateLayout();
+            Pump();
         }
     }
 

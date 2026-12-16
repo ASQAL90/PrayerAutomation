@@ -908,10 +908,11 @@ internal static class Program
             .Single(element => (string?)element.Attribute(xaml + "Name") == "LockScreenStatus" ||
                 (string?)element.Attribute("Name") == "LockScreenStatus");
         XElement statusArea = status.Ancestors(presentation + "Border").First();
-        Require((string?)statusArea.Attribute("Height") == "96" &&
-                (string?)statusArea.Attribute("MaxHeight") == "96" &&
-                statusArea.Attribute("MinHeight") is null,
-            "The settings recovery-status area must have a fixed height so longer messages cannot shift the repair block.");
+        Require((string?)statusArea.Attribute("MinHeight") == "120" &&
+                statusArea.Attribute("Height") is null &&
+                statusArea.Attribute("MaxHeight") is null &&
+                !statusArea.Descendants(presentation + "ScrollViewer").Any(),
+            "The settings recovery-status area must reserve 120 DIP, grow for long messages, and avoid an inner scrollbar.");
 
         XElement staleImageCallout = main.Descendants(presentation + "Border")
             .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
