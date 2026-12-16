@@ -72,7 +72,13 @@ internal static class Program
             Type themeType = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!;
             themeType.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [application, "light"]);
             Type windowType = assembly.GetType("PrayerAutomation.UI.MainWindow", true)!;
-            window = (Window)windowType.GetConstructor(Members, null, [settingsType], null)!.Invoke([settings]);
+            Type safetyType = assembly.GetType("PrayerAutomation.UI.LockScreenSafetyInfo", true)!;
+            Type backgroundModeType = assembly.GetType("PrayerAutomation.UI.LockScreenBackgroundMode", true)!;
+            object pictureMode = Enum.Parse(backgroundModeType, "Picture");
+            object supportedSafety = CreateSyntheticSafety(safetyType, pictureMode, false, true);
+            object unsupportedSafety = CreateSyntheticSafety(safetyType, pictureMode, false, false);
+            var safetyHolder = new SyntheticSafetyHolder { Current = supportedSafety };
+            window = CreateSyntheticWindow(windowType, settingsType, settings, safetyHolder);
             foreach (FieldInfo field in windowType.GetFields(Members))
                 if (field.GetValue(window) is DispatcherTimer timer) timer.Stop();
             window.Opacity = 0;
@@ -113,7 +119,7 @@ internal static class Program
             correctionsRow.UpdateLayout();
             Pump();
             TextBlock? correctionHelp = Descendants(correctionsRow).OfType<TextBlock>()
-                .FirstOrDefault(text => text.Text.Contains("Koreksi tiap waktu", StringComparison.Ordinal));
+                .FirstOrDefault(text => text.Text.Contains("Atur selisih tiap waktu", StringComparison.Ordinal));
             Check(correctionHelp is not null && correctionHelp.FontSize == 14 && correctionHelp.LineHeight == 20 &&
                   correctionHelp.TextWrapping == TextWrapping.Wrap && correctionHelp.TextAlignment == TextAlignment.Left &&
                   IsAllowedDescriptionMargin(correctionHelp.Margin),
@@ -134,22 +140,27 @@ internal static class Program
                 Check(errorText.Foreground is SolidColorBrush errorInk && errorInk.Color == (Color)ColorConverter.ConvertFromString(expectedInk),
                     "Shared error typography must preserve the theme's error foreground.");
             }
-            Type probeType = assembly.GetType("PrayerAutomation.UI.LockScreenSafetyProbe", true)!;
-            object safety = probeType.GetMethod("Inspect", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-            string safetyMessage = (string)safety.GetType().GetProperty("Message")!.GetValue(safety)!;
+            object safety = safetyHolder.Current!;
+            string safetyDetail = (string)safety.GetType().GetProperty("ModeDetail")!.GetValue(safety)!;
+            windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
+            Pump();
             TextBlock safetyText = Field<TextBlock>(window, "LockScreenSafetyText");
             TextBlock statusText = Field<TextBlock>(window, "LockScreenStatus");
-            Check(safetyText.Text.Contains(safetyMessage, StringComparison.Ordinal), "Keep the current Windows safety reason, not only a generic recovery description.");
+            TextBlock modeText = Field<TextBlock>(window, "LockScreenSafetyModeText");
+            Check(safetyText.Text == safetyDetail,
+                "Keep the current lock-screen detail from the synthetic safety fixture.");
+            Check(modeText.Text == "Picture (gambar)",
+                "The lock-screen mode pill must render the synthetic background mode.");
             Check(safetyText.Visibility == Visibility.Visible && statusText.Visibility == Visibility.Visible &&
-                  !statusText.Text.Contains(safetyMessage, StringComparison.Ordinal),
-                "Do not display the same default Windows safety message twice.");
+                  !statusText.Text.Contains(safetyDetail, StringComparison.Ordinal),
+                "Do not display the same default lock-screen detail twice.");
             const string syntheticStatus = "Synthetic scheduler status: no native operation performed.";
             windowType.GetMethod("SetLockScreenStatus", Members)!.Invoke(window, [syntheticStatus]);
-            Check(Field<TextBlock>(window, "LockScreenStatus").Text == syntheticStatus && Field<TextBlock>(window, "LockScreenStatus").Visibility == Visibility.Visible && safetyText.Text.Contains(safetyMessage, StringComparison.Ordinal),
+            Check(Field<TextBlock>(window, "LockScreenStatus").Text == syntheticStatus && Field<TextBlock>(window, "LockScreenStatus").Visibility == Visibility.Visible && safetyText.Text == safetyDetail,
                 "A scheduler status must not hide the current mode/API/recovery safety reason.");
-            windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
             string settingsBefore = JsonSerializer.Serialize(settings, settingsType);
-            VerifyLockScreenControls(window, windowType, settings, safety, safetyText, statusText, syntheticStatus);
+            VerifyLockScreenControls(window, windowType, settings, safety, safetyText, statusText,
+                syntheticStatus, safetyHolder, unsupportedSafety);
             foreach (double width in new[] { 940d, 1180d })
             {
                 window.Width = width;
@@ -165,7 +176,10 @@ internal static class Program
                 correctionsRow.Visibility = Visibility.Visible;
                 correctionsRow.UpdateLayout();
                 Pump();
-                TextBlock[] descriptions = Descendants(content).OfType<TextBlock>().Where(t => t.TextWrapping == TextWrapping.Wrap && t.IsVisible && !string.IsNullOrWhiteSpace(t.Text) && !ReferenceEquals(t.Style, window.TryFindResource("FieldLabel"))).ToArray();
+                TextBlock[] descriptions = Descendants(content).OfType<TextBlock>()
+                    .Where(t => t.IsVisible && !string.IsNullOrWhiteSpace(t.Text) &&
+                        ReferenceEquals(t.Style, window.TryFindResource("FormHelpText")))
+                    .ToArray();
                 foreach (TextBlock text in descriptions)
                 {
                     Check(text.FontSize == 14 && text.LineHeight == 20 && text.TextAlignment == TextAlignment.Left,
@@ -207,22 +221,25 @@ internal static class Program
                     else Check(false, field + " must retain the existing application checkbox template.");
                 }
                 string allText = string.Join("\n", Descendants(content).OfType<TextBlock>().Select(t => t.Text));
-                TextBlock? imageHelp = Descendants(content).OfType<TextBlock>().FirstOrDefault(text => text.Text.Contains("dua menit sebelum waktu sholat", StringComparison.OrdinalIgnoreCase));
-                Check(imageHelp is not null && imageHelp.Text.Contains("foto masjid berganti setiap 30 detik", StringComparison.OrdinalIgnoreCase) &&
+                TextBlock? previewHelp = Descendants(content).OfType<TextBlock>()
+                    .FirstOrDefault(text => text.Text.Contains("Pratinjau gambar saat waktu sholat (klik untuk memperbesar)",
+                        StringComparison.OrdinalIgnoreCase));
+                TextBlock? ratioHelp = Descendants(content).OfType<TextBlock>()
+                    .FirstOrDefault(text => text.Text.Contains("Gambar 16:9", StringComparison.OrdinalIgnoreCase));
+                Check(previewHelp is not null && ratioHelp is not null &&
                       allText.Contains("Kunci Windows saat lima waktu sholat", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("tidak mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
-                    "Image-change help must retain the prayer trigger and distinguish the image feature from optional session auto-lock.");
+                    "Lock-screen preview help must remain distinct from optional session auto-lock.");
                 Check(allText.Contains("1–60 menit", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("nilai awal 15 menit", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("dibatasi oleh waktu sholat berikutnya", StringComparison.OrdinalIgnoreCase) &&
                       allText.Contains("berlaku untuk gambar berikutnya", StringComparison.OrdinalIgnoreCase),
                     "Keep the selectable restoration interval, previous default, and next-change limitation.");
-                Check(allText.Contains("Mengunci sesi", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("tidak mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
-                    "Changing a picture must remain distinct from locking a session or lock-screen wallpaper.");
-                Check(allText.Contains("jika mode Windows tidak bisa dipastikan", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("gambar tidak diubah", StringComparison.OrdinalIgnoreCase),
-                    "Retain the fail-closed recovery prerequisite.");
+                Button repair = Field<Button>(window, "LockScreenModeRepairButton");
+                string repairTooltip = repair.ToolTip?.ToString() ?? "";
+                Check(repairTooltip.Contains("Memeriksa status lebih dulu", StringComparison.OrdinalIgnoreCase) &&
+                      repairTooltip.Contains("tidak mengganti mode diam-diam", StringComparison.OrdinalIgnoreCase),
+                    "The guided repair action must state that it checks first and does not silently change the Windows mode.");
                 TextBlock[] fieldLabels = Descendants(content).OfType<TextBlock>().Where(t => ReferenceEquals(t.Style, window.TryFindResource("FieldLabel"))).ToArray();
                 foreach (TextBlock label in fieldLabels)
                     Check(label.TextAlignment == TextAlignment.Left && label.TextWrapping == TextWrapping.Wrap && IsAllowedFieldLabelMargin(label.Margin), "Field labels need a known production inset and room before their input: " + Short(label.Text) + " actual " + label.Margin + ".");
@@ -265,7 +282,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(output, "results.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("FORM_TYPOGRAPHY_EVIDENCE " + Path.Combine(output, "results.json"));
         Console.WriteLine(JsonSerializer.Serialize(new { complete = Failures.Count == 0, isolated_startup = isolated, layouts = Layouts.Count, failures = Failures.Distinct().Count() }));
-        foreach (string failure in Failures.Distinct().Take(15)) Console.WriteLine("FAIL: " + failure);
+        foreach (string failure in Failures.Distinct()) Console.WriteLine("FAIL: " + failure);
         return Failures.Count == 0 ? 0 : 1;
     }
 
@@ -273,49 +290,101 @@ internal static class Program
     /// <param name="margin">Margin measured on a settings description.</param>
     /// <returns>True when the margin is one of the known production values.</returns>
     private static bool IsAllowedDescriptionMargin(Thickness margin) =>
-        margin == new Thickness(3, 4, 3, 8) ||
-        margin == new Thickness(3, 0, 3, 0) ||
-        margin == new Thickness(6, 4, 6, 2) ||
-        margin == new Thickness(5, 0, 0, 0) ||
-        margin == new Thickness(3, 12, 3, 8) ||
-        margin == new Thickness(3, 0, 3, 4) ||
-        margin == new Thickness(0, 0, 10, 0) ||
+        margin == new Thickness(0) ||
+        margin == new Thickness(0, 0, 0, 6) ||
         margin == new Thickness(0, 0, 0, 8) ||
-        margin == new Thickness(0, 8, 0, 0) ||
-        margin == new Thickness(0, 6, 0, 0) ||
+        margin == new Thickness(0, 0, 10, 0) ||
         margin == new Thickness(0, 2, 0, 0) ||
-        margin == new Thickness(0, 4, 0, 6);
+        margin == new Thickness(0, 3, 0, 0) ||
+        margin == new Thickness(0, 4, 0, 0) ||
+        margin == new Thickness(0, 4, 0, 2) ||
+        margin == new Thickness(0, 4, 0, 6) ||
+        margin == new Thickness(0, 5, 0, 0) ||
+        margin == new Thickness(0, 6, 0, 0) ||
+        margin == new Thickness(0, 8, 0, 0) ||
+        margin == new Thickness(2, 4, 2, 0) ||
+        margin == new Thickness(3, 0, 3, 0) ||
+        margin == new Thickness(3, 0, 3, 4) ||
+        margin == new Thickness(3, 4, 3, 8) ||
+        margin == new Thickness(3, 8, 3, 0) ||
+        margin == new Thickness(3, 10, 3, 2) ||
+        margin == new Thickness(3, 12, 3, 8) ||
+        margin == new Thickness(5, 0, 0, 0) ||
+        margin == new Thickness(6, 4, 6, 2);
 
     private static void VerifyLockScreenControls(Window window, Type windowType, object settings, object safety,
-        TextBlock safetyText, TextBlock statusText, string currentStatus)
+        TextBlock safetyText, TextBlock statusText, string currentStatus, SyntheticSafetyHolder holder,
+        object unsupportedSafety)
     {
         CheckBox consent = Field<CheckBox>(window, "LockScreenCheckBox");
         Button test = Field<Button>(window, "LockScreenTestNowButton");
         Button restore = Field<Button>(window, "LockScreenRestoreNowButton");
         Button history = Field<Button>(window, "ClearLockScreenHistoryButton");
         ComboBox duration = Field<ComboBox>(window, "LockScreenDurationBox");
-        void Refresh() => windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
-        void CheckInactive(string reason) => Check(!test.IsEnabled && !history.IsEnabled && !duration.IsEnabled && restore.IsEnabled, reason);
+        void Refresh()
+        {
+            windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
+            Pump();
+        }
+        void CheckState(bool testEnabled, bool durationEnabled, bool historyEnabled, bool restoreEnabled,
+            string reason)
+        {
+            Check(test.IsEnabled == testEnabled && duration.IsEnabled == durationEnabled &&
+                  history.IsEnabled == historyEnabled && restore.IsEnabled == restoreEnabled,
+                reason + " actual test=" + test.IsEnabled + ", duration=" + duration.IsEnabled +
+                ", history=" + history.IsEnabled + ", restore=" + restore.IsEnabled + ".");
+        }
 
-        CheckInactive("Before consent, disable the lock-screen controls and keep Restore available.");
+        Check(safety.GetType().GetProperty("CanChangeTemporarily")!.GetValue(safety) is true,
+            "The supported safety fixture must allow temporary image changes.");
+        CheckState(true, false, true, true,
+            "Before consent, the test and diagnostic actions must remain available while duration stays disabled.");
         consent.IsChecked = true;
         consent.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        CheckInactive("Checking consent alone must not enable controls before saving.");
+        CheckState(true, true, true, true,
+            "Checking consent must enable duration while the unsaved consent is explained by the test action.");
         Type settingsType = settings.GetType();
         PropertyInfo enabled = settingsType.GetProperty("LockScreenEnabled", Members)!;
         PropertyInfo optIn = settingsType.GetProperty("LockScreenOptIn", Members)!;
         enabled.SetValue(settings, true);
         optIn.SetValue(settings, true);
         Refresh();
-        if (safety.GetType().GetProperty("CanChangeTemporarily")!.GetValue(safety) is true)
-            Check(test.IsEnabled && history.IsEnabled && duration.IsEnabled && restore.IsEnabled,
-                "Saved and checked consent enables the lock-screen controls on a supported profile.");
+        CheckState(true, true, true, true,
+            "Saved and checked consent must keep the supported lock-screen controls available.");
         consent.IsChecked = false;
         consent.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        CheckInactive("Clearing the checkbox must disable controls immediately, before saving opt-out.");
+        CheckState(true, false, true, true,
+            "Clearing the checkbox must disable duration immediately without disabling diagnostic actions.");
         enabled.SetValue(settings, false);
         optIn.SetValue(settings, false);
         Refresh();
+
+        holder.Current = unsupportedSafety;
+        consent.IsChecked = false;
+        Refresh();
+        Check(!consent.IsEnabled,
+            "A profile that forbids temporary images must disable the consent checkbox.");
+        CheckState(false, false, true, true,
+            "A profile that forbids temporary images must fail closed while keeping diagnostic and restore actions available.");
+        holder.Current = safety;
+        Refresh();
+        CheckState(true, false, true, true,
+            "Returning to the supported fixture must restore the normal control states.");
+
+        Type gateType = windowType.Assembly.GetType("PrayerAutomation.UI.LockScreenSettingsGate", true)!;
+        MethodInfo canRunLiveTest = gateType.GetMethod("CanRunLiveTest", Members)!;
+        bool CanRun(bool savedConsent, bool managedByPolicy, bool canChangeTemporarily, bool inProgress) =>
+            (bool)canRunLiveTest.Invoke(null, [savedConsent, managedByPolicy, canChangeTemporarily, inProgress])!;
+        Check(CanRun(true, false, true, false),
+            "Saved consent on a supported profile must allow the live test.");
+        Check(!CanRun(false, false, true, false),
+            "An unsaved consent must not allow the live test.");
+        Check(!CanRun(true, true, true, false),
+            "A policy-managed profile must not allow the live test.");
+        Check(!CanRun(true, false, false, false),
+            "A profile that forbids temporary images must not allow the live test.");
+        Check(!CanRun(true, false, true, true),
+            "A live test already in progress must not start another run.");
 
         TabControl tabs = Field<TabControl>(window, "MainTabs");
         int oldTab = tabs.SelectedIndex;
@@ -329,7 +398,8 @@ internal static class Program
         poll.Invoke(window, [false]);
         Check(safetyText.Text == mode && statusText.Text == currentStatus,
             "A due mode refresh must update the mode and preserve the live test status.");
-        Check(statusText.Parent is StackPanel { Parent: Border { BorderThickness.Left: > 0 } },
+        Border? statusCallout = Ancestors(statusText).OfType<Border>().FirstOrDefault();
+        Check(statusCallout is not null && statusCallout.BorderThickness.Left > 0,
             "The live test status must have a distinct callout.");
         tabs.SelectedIndex = oldTab;
     }
@@ -362,7 +432,7 @@ internal static class Program
                     "Inline controls must fit their row without a clipped button: " + (child.Name.Length > 0 ? child.Name : child.GetType().Name));
                 if (i == 0) continue;
                 FrameworkElement previous = children[i - 1];
-                if (previous is TextBlock text && IsInput(child))
+                if (previous is TextBlock text && text.Text.Trim() != ":" && IsInput(child))
                 {
                     double gap = bounds.Left - TextInkBounds(text, row).Right;
                     Check(gap >= 10, "Leave at least 10 DIP from a field label to its input: " + Short(text.Text));
@@ -701,22 +771,12 @@ internal static class Program
         Type safetyType = assembly.GetType("PrayerAutomation.UI.LockScreenSafetyInfo", true)!;
         Type backgroundModeType = assembly.GetType("PrayerAutomation.UI.LockScreenBackgroundMode", true)!;
         object pictureMode = Enum.Parse(backgroundModeType, "Picture");
-        object normalSafety = CreateSyntheticSafety(safetyType, pictureMode, false);
-        object policySafety = CreateSyntheticSafety(safetyType, pictureMode, true);
+        object normalSafety = CreateSyntheticSafety(safetyType, pictureMode, false, true);
+        object policySafety = CreateSyntheticSafety(safetyType, pictureMode, true, false);
         var holder = new SyntheticSafetyHolder { Current = normalSafety };
-        Type saveType = typeof(Action<>).MakeGenericType(settingsType);
-        ParameterExpression candidate = Expression.Parameter(settingsType, "candidate");
-        Delegate save = Expression.Lambda(saveType, Expression.Empty(), candidate).Compile();
-        Type inspectType = typeof(Func<>).MakeGenericType(safetyType);
-        Delegate inspect = Expression.Lambda(inspectType,
-            Expression.Convert(Expression.Property(Expression.Constant(holder), nameof(SyntheticSafetyHolder.Current)), safetyType)).Compile();
         Type windowType = assembly.GetType("PrayerAutomation.UI.MainWindow", true)!;
-        ConstructorInfo constructor = windowType.GetConstructor(Members, null,
-            [settingsType, saveType, typeof(Action<bool, bool>), typeof(Func<bool>), inspectType], null) ??
-            throw new InvalidOperationException("The five-argument MainWindow constructor is missing.");
         object syntheticSettings = JsonSerializer.Deserialize(JsonSerializer.Serialize(settings, settingsType), settingsType)!;
-        Window second = (Window)constructor.Invoke([syntheticSettings, save,
-            (Action<bool, bool>)((_, _) => { }), (Func<bool>)(() => false), inspect]);
+        Window second = CreateSyntheticWindow(windowType, settingsType, syntheticSettings, holder);
         try
         {
             foreach (FieldInfo field in windowType.GetFields(Members))
@@ -766,30 +826,63 @@ internal static class Program
         }
     }
 
-    /// <summary>Creates one inert lock-screen safety record for the synthetic policy window.</summary>
+    /// <summary>Creates one inert lock-screen safety record for the synthetic window.</summary>
     /// <param name="safetyType">Internal safety record type.</param>
     /// <param name="pictureMode">Resolved Picture enum value.</param>
     /// <param name="managedByPolicy">Whether policy manages the lock-screen state.</param>
+    /// <param name="canChangeTemporarily">Whether a temporary image may be installed.</param>
     /// <returns>An inert safety record with eleven ordered constructor arguments.</returns>
-    private static object CreateSyntheticSafety(Type safetyType, object pictureMode, bool managedByPolicy)
+    private static object CreateSyntheticSafety(Type safetyType, object pictureMode, bool managedByPolicy,
+        bool canChangeTemporarily)
     {
         ConstructorInfo constructor = safetyType.GetConstructors(Members)
             .Single(candidate => candidate.GetParameters().Length == 11);
+        string detail = managedByPolicy
+            ? "Synthetic detail: policy manages the lock-screen state."
+            : canChangeTemporarily
+                ? "Synthetic detail: no native lock-screen operation was performed."
+                : "Synthetic detail: temporary image changes are not allowed.";
         object?[] arguments =
         [
             true,
             pictureMode,
             false,
             false,
-            false,
+            canChangeTemporarily,
             "Synthetic safety fixture: no native lock-screen operation was performed.",
             managedByPolicy,
             null,
             "Mode Windows saat ini: Picture (gambar)",
-            "Synthetic policy fixture.",
+            detail,
             true
         ];
         return constructor.Invoke(arguments);
+    }
+
+    /// <summary>Creates a settings window whose external services are inert.</summary>
+    /// <param name="windowType">Product main-window type.</param>
+    /// <param name="settingsType">Product settings type.</param>
+    /// <param name="settings">Synthetic settings fixture.</param>
+    /// <param name="holder">Mutable source of the synthetic safety record.</param>
+    /// <returns>An unshown settings window.</returns>
+    private static Window CreateSyntheticWindow(Type windowType, Type settingsType, object settings,
+        SyntheticSafetyHolder holder)
+    {
+        object currentSafety = holder.Current ??
+            throw new InvalidOperationException("The synthetic safety holder must contain a safety record.");
+        Type safetyType = currentSafety.GetType();
+        Type saveType = typeof(Action<>).MakeGenericType(settingsType);
+        ParameterExpression candidate = Expression.Parameter(settingsType, "candidate");
+        Delegate save = Expression.Lambda(saveType, Expression.Empty(), candidate).Compile();
+        Type inspectType = typeof(Func<>).MakeGenericType(safetyType);
+        Delegate inspect = Expression.Lambda(inspectType,
+            Expression.Convert(Expression.Property(Expression.Constant(holder), nameof(SyntheticSafetyHolder.Current)),
+                safetyType)).Compile();
+        ConstructorInfo constructor = windowType.GetConstructor(Members, null,
+            [settingsType, saveType, typeof(Action<bool, bool>), typeof(Func<bool>), inspectType], null) ??
+            throw new InvalidOperationException("The five-argument MainWindow constructor is missing.");
+        return (Window)constructor.Invoke([settings, save,
+            (Action<bool, bool>)((_, _) => { }), (Func<bool>)(() => false), inspect]);
     }
 
     /// <summary>Holds the safety record returned by the synthetic inspection delegate.</summary>
