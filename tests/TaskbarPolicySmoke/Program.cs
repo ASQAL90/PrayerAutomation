@@ -160,12 +160,20 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         HasLastVerifiedGeometry: true,
         CurrentPlacementVerified: true,
         PlacementChanged: false));
+    TaskbarRefreshAction alreadyValid = TaskbarPanelPolicy.DecideRefresh(new TaskbarRefreshInputs(
+        HostAvailable: true,
+        PanelVisible: true,
+        HasLastVerifiedGeometry: true,
+        CurrentPlacementVerified: true,
+        PlacementChanged: false));
     Assert(restored == TaskbarRefreshAction.RestoreHidden,
         "A hidden panel with a verified placement must be restored.");
     Assert(refreshed == TaskbarRefreshAction.RefreshPlacement,
         "A changed verified placement must refresh the panel position.");
     Assert(hidden == TaskbarRefreshAction.HideAfterHostLoss,
         "A confirmed missing host must hide the panel instead of leaving it floating.");
+    Assert(alreadyValid == TaskbarRefreshAction.KeepVisible,
+        "A visible panel whose verified placement is unchanged must not repeat native placement calls.");
 }
 
 {
@@ -188,10 +196,14 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         resultVersion: 7, currentVersion: 8, timedOut: false);
     TaskbarCaptureResultDecision timeout = TaskbarPanelPolicy.DecideCaptureResult(
         resultVersion: 7, currentVersion: 7, timedOut: true);
+    TaskbarCaptureResultDecision staleTimeout = TaskbarPanelPolicy.DecideCaptureResult(
+        resultVersion: 7, currentVersion: 8, timedOut: true);
     TaskbarCaptureResultDecision current = TaskbarPanelPolicy.DecideCaptureResult(
         resultVersion: 7, currentVersion: 7, timedOut: false);
     Assert(stale == TaskbarCaptureResultDecision.DiscardStale,
         "A capture result from an older layout generation must be discarded.");
+    Assert(staleTimeout == TaskbarCaptureResultDecision.DiscardStale,
+        "A stale capture result must be discarded even when it also exceeded the timeout.");
     Assert(timeout == TaskbarCaptureResultDecision.RetainAfterTimeout,
         "A capture timeout must retain the last verified panel instead of applying a late result.");
     Assert(current == TaskbarCaptureResultDecision.Apply,
@@ -209,7 +221,152 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         "The persisted primary and all-screen identifiers must map to their matching screen modes.");
 }
 
-Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, discards stale captures, and prevents parallel or timed-out captures.");
+{
+    var coordinator = new TaskbarCaptureCoordinator(TimeSpan.FromMilliseconds(100));
+    DateTimeOffset start = new(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
+    long firstGeneration = coordinator.NotifyLayoutChanged(start);
+    Assert(!coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(99), out _),
+        "A layout capture must remain debounced until the quiet period has elapsed.");
+    Assert(coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(100), out long captureGeneration) &&
+           captureGeneration == firstGeneration,
+        "A capture must start once after the layout quiet period and carry the current generation.");
+    Assert(!coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(150), out _),
+        "A repeated tick must not start a second capture while one is in flight.");
+    long secondGeneration = coordinator.NotifyLayoutChanged(start + TimeSpan.FromMilliseconds(160));
+    Assert(secondGeneration != firstGeneration,
+        "Each accepted layout change must advance the capture generation.");
+    Assert(coordinator.CompleteCapture(captureGeneration, timedOut: false) ==
+           TaskbarCaptureResultDecision.DiscardStale,
+        "A capture result from an older layout generation must be discarded.");
+    Assert(!coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(200), out _),
+        "A stale result must wait for the new quiet period before a fresh capture starts.");
+    Assert(coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(260), out long freshGeneration) &&
+           freshGeneration == secondGeneration,
+        "Exactly one fresh capture must start after the latest layout quiet period.");
+}
+
+{
+    var coordinator = new TaskbarCaptureCoordinator(TimeSpan.FromMilliseconds(100));
+    DateTimeOffset start = new(2026, 12, 16, 9, 0, 0, TimeSpan.Zero);
+    long generation = coordinator.NotifyLayoutChanged(start);
+    Assert(coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(100), out long captureGeneration),
+        "A timeout-retention test must start one current capture.");
+    Assert(coordinator.CompleteCapture(captureGeneration, timedOut: true) ==
+           TaskbarCaptureResultDecision.RetainAfterTimeout,
+        "A timed-out capture must retain the last verified panel instead of applying a late result.");
+    Assert(!coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(300), out _),
+        "A timed-out capture must not start an immediate parallel retry.");
+}
+
+{
+    var coordinator = new TaskbarAutomationProbeCoordinator();
+    var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var neverTimesOut = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    Task<TaskbarAutomationProbeResult<int>> first = coordinator.TryRunAsync(
+        () =>
+        {
+            started.TrySetResult(true);
+            return release.Task;
+        },
+        neverTimesOut.Task);
+    await started.Task;
+    int secondProbeCalls = 0;
+    TaskbarAutomationProbeResult<int> second = await coordinator.TryRunAsync(
+        () =>
+        {
+            secondProbeCalls++;
+            return Task.FromResult(2);
+        },
+        Task.Delay(TimeSpan.FromSeconds(1)));
+    Assert(second.Status == TaskbarAutomationProbeStatus.Busy && secondProbeCalls == 0,
+        "A second UI Automation probe must be rejected while the first probe is still running.");
+    release.TrySetResult(1);
+    TaskbarAutomationProbeResult<int> firstResult = await first;
+    Assert(firstResult.Status == TaskbarAutomationProbeStatus.Completed && firstResult.Value == 1,
+        "The first UI Automation probe must publish its result after it completes.");
+}
+
+{
+    var coordinator = new TaskbarAutomationProbeCoordinator();
+    var timeout = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var lateResult = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    Task<TaskbarAutomationProbeResult<int>> timedOutTask = coordinator.TryRunAsync(
+        () => lateResult.Task,
+        timeout.Task);
+    timeout.TrySetResult(true);
+    TaskbarAutomationProbeResult<int> timedOut = await timedOutTask;
+    Assert(timedOut.Status == TaskbarAutomationProbeStatus.TimedOut,
+        "A UI Automation probe that misses its deadline must report a timeout.");
+    lateResult.TrySetResult(99);
+    TaskbarAutomationProbeResult<int> next = default;
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        next = await coordinator.TryRunAsync(
+            () => Task.FromResult(2),
+            Task.Delay(TimeSpan.FromSeconds(1)));
+        if (next.Status != TaskbarAutomationProbeStatus.Busy) break;
+        await Task.Delay(1);
+    }
+    Assert(next.Status == TaskbarAutomationProbeStatus.Completed && next.Value == 2,
+        "A late UI Automation result must be discarded and must not poison the next probe.");
+}
+
+{
+    IReadOnlyList<string> nativeAfterTimeout = TaskbarPanelPolicy.MergeSupplementalOccupancy(
+        new[] { "native" },
+        new TaskbarAutomationProbeResult<IReadOnlyList<string>>(
+            TaskbarAutomationProbeStatus.TimedOut, new[] { "late-uia" }));
+    IReadOnlyList<string> nativeAndCompleted = TaskbarPanelPolicy.MergeSupplementalOccupancy(
+        new[] { "native" },
+        new TaskbarAutomationProbeResult<IReadOnlyList<string>>(
+            TaskbarAutomationProbeStatus.Completed, new[] { "uia" }));
+    Assert(nativeAfterTimeout.SequenceEqual(new[] { "native" }),
+        "A UI Automation timeout must retain native occupancy and discard the late supplemental result.");
+    Assert(nativeAndCompleted.SequenceEqual(new[] { "native", "uia" }),
+        "A completed UI Automation probe must supplement native occupancy.");
+}
+
+{
+    TaskbarVisibilityRestoreAction repeated = TaskbarPanelPolicy.DecideVisibilityRestore(
+        new TaskbarVisibilityRestoreInputs(
+            HostAvailable: true,
+            PanelVisible: true,
+            PlacementVerified: true,
+            PlacementChanged: false,
+            Covered: false));
+    TaskbarVisibilityRestoreAction covered = TaskbarPanelPolicy.DecideVisibilityRestore(
+        new TaskbarVisibilityRestoreInputs(
+            HostAvailable: true,
+            PanelVisible: true,
+            PlacementVerified: true,
+            PlacementChanged: false,
+            Covered: true));
+    TaskbarVisibilityRestoreAction hidden = TaskbarPanelPolicy.DecideVisibilityRestore(
+        new TaskbarVisibilityRestoreInputs(
+            HostAvailable: true,
+            PanelVisible: false,
+            PlacementVerified: true,
+            PlacementChanged: false,
+            Covered: true));
+    TaskbarVisibilityRestoreAction hiddenMoved = TaskbarPanelPolicy.DecideVisibilityRestore(
+        new TaskbarVisibilityRestoreInputs(
+            HostAvailable: true,
+            PanelVisible: false,
+            PlacementVerified: true,
+            PlacementChanged: true,
+            Covered: false));
+    Assert(repeated == TaskbarVisibilityRestoreAction.None,
+        "Restoring an already visible and valid panel must not repeat ShowWindow or SetWindowPos.");
+    Assert(covered == TaskbarVisibilityRestoreAction.Reposition,
+        "A covered but otherwise valid panel must be repositioned once to restore visibility.");
+    Assert(hidden == TaskbarVisibilityRestoreAction.Show,
+        "A hidden panel must be shown even when another window also covers its verified placement.");
+    Assert(hiddenMoved == TaskbarVisibilityRestoreAction.ShowAndReposition,
+        "A hidden panel whose verified placement changed must be shown and moved to the new slot.");
+}
+
+Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, and prevents parallel UI Automation probes.");
 
 static TaskbarHostCandidate Candidate(long handle, string className,
     bool isTopLevel = true, bool visible = true, string ownerExecutable = "explorer.exe",

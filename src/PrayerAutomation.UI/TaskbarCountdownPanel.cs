@@ -41,7 +41,8 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private readonly IntPtr _host;
     private readonly Action _openDetail;
     private readonly Action<string>? _publishStatus;
-    private readonly Func<IntPtr, TaskbarPanelSnapshot> _capture;
+    private readonly Func<IntPtr, Task<TaskbarPanelSnapshot>> _capture;
+    private readonly TaskbarCaptureCoordinator _captureCoordinator = new(TimeSpan.FromMilliseconds(250));
     private readonly Dispatcher _dispatcher;
     /// <summary>The renderer mode of the panel (always "popup").</summary>
     internal string RendererMode { get; }
@@ -56,7 +57,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private readonly Grid _grid;
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private IntPtr _trackedHost, _eventHook, _foregroundHook;
-    private int _layoutVersion, _captureVersion;
+    private long _captureVersion;
     private bool _vertical, _compact, _layoutConfigured;
     private bool _hostGeometryKnown;
     private long _lastLayoutVerifiedTicks;
@@ -77,7 +78,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
     /// <param name="content">Initial shared countdown content.</param>
     internal TaskbarHostRenderer(IntPtr host, Action openDetail, Action<string>? publishStatus,
-        Func<IntPtr, TaskbarPanelSnapshot> capture, Dispatcher dispatcher, TaskbarPanelContent content)
+        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
     {
         _host = host;
         _openDetail = openDetail;
@@ -126,13 +127,14 @@ internal sealed class TaskbarHostRenderer : IDisposable
                 TaskbarPanelLayout.Native.GetAncestor(window, 2) != _trackedHost)) return;
             // Caret/cursor objects have no occupied taskbar surface.
             if (objectId is -8 or -9) return;
-            _layoutVersion++;
+            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             // Shell subtree relayout invalidates discovery, not an independently safe
             // installed placement. Actual host visibility/geometry loss still hides.
             if (PanelHandle != IntPtr.Zero) HideForPendingLayout();
             RequestCapture();
         };
         ApplyContent(_content);
+        _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
     }
 
     /// <summary>Applies shared countdown content to this host-specific renderer.</summary>
@@ -181,14 +183,14 @@ internal sealed class TaskbarHostRenderer : IDisposable
         CompleteCapture();
     }
 
-    /// <summary>Starts an asynchronous taskbar layout capture if none is in flight.</summary>
+    /// <summary>Starts an asynchronous taskbar layout capture after the quiet period.</summary>
     private void RequestCapture()
     {
         if (_disposed || _captureTask is not null) return;
-        if (_hostGeometryKnown) HideForPendingLayout();
+        if (!_captureCoordinator.TryStartCapture(DateTimeOffset.UtcNow, out long generation)) return;
         IntPtr own = PanelHandle;
         _captureStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-        _captureVersion = _layoutVersion;
+        _captureVersion = generation;
         _captureTask = Task.Run(() => _capture(own));
         _ = _captureTask.ContinueWith(completed =>
         {
@@ -212,7 +214,6 @@ internal sealed class TaskbarHostRenderer : IDisposable
     /// <summary>Applies the completed capture result, handling staleness and timeouts.</summary>
     private void CompleteCapture()
     {
-        if (_hostGeometryKnown) HideForPendingLayout();
         if (_captureTask is null) return;
         if (!_captureTask.IsCompleted)
         {
@@ -225,13 +226,15 @@ internal sealed class TaskbarHostRenderer : IDisposable
         }
         Task<TaskbarPanelSnapshot> completed = _captureTask;
         _captureTask = null;
-        if (_captureVersion != _layoutVersion)
+        bool timedOut = System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted) > TimeSpan.FromSeconds(3);
+        TaskbarCaptureResultDecision decision = _captureCoordinator.CompleteCapture(_captureVersion, timedOut);
+        if (decision == TaskbarCaptureResultDecision.DiscardStale)
         {
             _ = completed.Exception;
             RequestCapture();
             return;
         }
-        if (System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted) > TimeSpan.FromSeconds(3))
+        if (decision == TaskbarCaptureResultDecision.RetainAfterTimeout)
         {
             if (!HasUnchangedHostGeometry()) HideForPendingLayout();
             Status("Posisi taskbar belum diperbarui. Panel menunggu pembacaan baru.");
@@ -240,7 +243,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
         try { ApplySnapshot(completed.GetAwaiter().GetResult()); }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or COMException or ArgumentException)
         {
-            RemoveChild();
+            if (!HasUnchangedHostGeometry()) RemoveChild();
             Status("Panel taskbar belum dapat ditampilkan. Taskbar Windows dan konfigurasi tidak diubah.");
         }
     }
@@ -288,7 +291,8 @@ internal sealed class TaskbarHostRenderer : IDisposable
             return;
         }
         if (_source is not null && !HasPopupOwnership(snapshot.Parent)) RemoveChild();
-        if (_source is null)
+        bool sourceCreated = _source is null;
+        if (sourceCreated)
         {
             // Owned popup follows a verified free rectangle; Explorer is never modified.
             IntPtr context = TaskbarPanelLayout.Native.GetWindowDpiAwarenessContext(snapshot.Parent);
@@ -317,12 +321,44 @@ internal sealed class TaskbarHostRenderer : IDisposable
             }
             finally { TaskbarPanelLayout.Native.SetThreadDpiAwarenessContext(previous); }
         }
-        IntPtr own = _source.Handle;
+        IntPtr own = (_source ?? throw new InvalidOperationException("Popup taskbar belum tersedia.")).Handle;
+        int desiredLeft = (int)(snapshot.ScreenBounds.Left + slot.Left);
+        int desiredTop = (int)(snapshot.ScreenBounds.Top + slot.Top);
+        int desiredWidth = (int)slot.Width;
+        int desiredHeight = (int)slot.Height;
+        bool panelVisible = !sourceCreated && TaskbarPanelLayout.Native.IsWindowVisible(own);
+        bool placementChanged = sourceCreated;
+        bool covered = false;
+        if (!sourceCreated)
+        {
+            if (TaskbarPanelLayout.Native.GetWindowRect(own, out var currentBounds))
+            {
+                placementChanged = currentBounds.Left != desiredLeft || currentBounds.Top != desiredTop ||
+                    currentBounds.Right - currentBounds.Left != desiredWidth ||
+                    currentBounds.Bottom - currentBounds.Top != desiredHeight;
+                covered = panelVisible && TaskbarPanelLayout.GetPanelCoverState(
+                    snapshot.Parent, currentBounds.ToRect(), own) == TaskbarPanelLayout.CoverState.Covered;
+            }
+            else placementChanged = true;
+        }
+        TaskbarVisibilityRestoreAction visibilityAction = TaskbarPanelPolicy.DecideVisibilityRestore(
+            new TaskbarVisibilityRestoreInputs(
+                HostAvailable: true,
+                PanelVisible: panelVisible,
+                PlacementVerified: true,
+                PlacementChanged: placementChanged,
+                Covered: covered));
+
         // Only our HWND moves; neither taskbar nor application buttons are repositioned.
-        if (!TaskbarPanelLayout.Native.SetWindowPos(own, new IntPtr(-1),
-            (int)(snapshot.ScreenBounds.Left + slot.Left), (int)(snapshot.ScreenBounds.Top + slot.Top),
-            (int)slot.Width, (int)slot.Height, 0x0010 | 0x0040 | 0x0200) || !HasPopupOwnership(snapshot.Parent))
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (visibilityAction is TaskbarVisibilityRestoreAction.Reposition or TaskbarVisibilityRestoreAction.ShowAndReposition)
+        {
+            if (!TaskbarPanelLayout.Native.SetWindowPos(own, new IntPtr(-1),
+                desiredLeft, desiredTop, desiredWidth, desiredHeight, 0x0010 | 0x0040 | 0x0200) ||
+                !HasPopupOwnership(snapshot.Parent))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        if (visibilityAction is TaskbarVisibilityRestoreAction.Show or TaskbarVisibilityRestoreAction.ShowAndReposition)
+            TaskbarPanelLayout.Native.ShowWindow(own, 8); // SW_SHOWNA: no activation.
         Matrix transform = _source.CompositionTarget.TransformFromDevice;
         var size = new Size(slot.Width * transform.M11, slot.Height * transform.M22);
         _root.Width = size.Width;
@@ -482,17 +518,39 @@ internal sealed class TaskbarHostRenderer : IDisposable
         _publishStatus?.Invoke(text);
     }
 
-    /// <summary>Re-pins the owned popup topmost without replaying ShowWindow when already visible.</summary>
+    /// <summary>Restores the owned popup only when its current visibility is not already valid.</summary>
     /// <returns>True when the popup remains visible.</returns>
     private bool RestorePopupVisibility()
     {
         if (_disposed || RendererMode != "popup" || !HasUnchangedHostGeometry()) return false;
-        // Keep a visible layered surface installed; repeated ShowWindow can churn Shell transitions.
-        // A genuinely hidden popup still recovers without requiring a desktop click.
-        if (!TaskbarPanelLayout.Native.IsWindowVisible(PanelHandle))
+        bool visible = TaskbarPanelLayout.Native.IsWindowVisible(PanelHandle);
+        bool covered = TaskbarPanelLayout.GetPanelCoverState(_trackedHost, GetPanelScreenRect(), PanelHandle) ==
+            TaskbarPanelLayout.CoverState.Covered;
+        TaskbarVisibilityRestoreAction action = TaskbarPanelPolicy.DecideVisibilityRestore(
+            new TaskbarVisibilityRestoreInputs(
+                HostAvailable: true,
+                PanelVisible: visible,
+                PlacementVerified: true,
+                PlacementChanged: false,
+                Covered: covered));
+        if (action == TaskbarVisibilityRestoreAction.None) return visible;
+        if (action is TaskbarVisibilityRestoreAction.Show or TaskbarVisibilityRestoreAction.ShowAndReposition)
             TaskbarPanelLayout.Native.ShowWindow(PanelHandle, 8); // SW_SHOWNA: no activation.
-        return TaskbarPanelLayout.Native.SetWindowPos(PanelHandle, new IntPtr(-1), 0, 0, 0, 0,
-            0x0001 | 0x0002 | 0x0010 | 0x0200) && TaskbarPanelLayout.Native.IsWindowVisible(PanelHandle);
+        if (action is TaskbarVisibilityRestoreAction.Reposition or TaskbarVisibilityRestoreAction.ShowAndReposition)
+        {
+            if (!TaskbarPanelLayout.Native.SetWindowPos(PanelHandle, new IntPtr(-1), 0, 0, 0, 0,
+                0x0001 | 0x0002 | 0x0010 | 0x0200)) return false;
+        }
+        return TaskbarPanelLayout.Native.IsWindowVisible(PanelHandle);
+    }
+
+    /// <summary>Returns the owned popup bounds in screen coordinates.</summary>
+    /// <returns>The panel screen rectangle.</returns>
+    private Rect GetPanelScreenRect()
+    {
+        if (PanelHandle == IntPtr.Zero || !TaskbarPanelLayout.Native.GetWindowRect(PanelHandle, out var bounds))
+            return Rect.Empty;
+        return bounds.ToRect();
     }
 
     /// <summary>Hides the panel while layout is pending, or re-pins it when geometry is unchanged.</summary>
@@ -587,8 +645,8 @@ internal sealed class TaskbarCountdownPanel : IDisposable
         _renderers = new TaskbarPanelHostRegistry<TaskbarHostRenderer>(
             host => new TaskbarHostRenderer(host, openDetail, publishStatus,
                 capture is null
-                    ? ownChild => TaskbarPanelLayout.CaptureHost(host, ownChild)
-                    : ownChild => capture(ownChild),
+                    ? ownChild => TaskbarPanelLayout.CaptureHostAsync(host, ownChild)
+                    : ownChild => Task.FromResult(capture(ownChild)),
                 dispatcher, TaskbarPanelContent.Unavailable),
             renderer => renderer.Dispose());
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -23,6 +24,9 @@ internal readonly record struct TaskbarPanelPlacement(Rect Bounds, bool Compact,
 /// <summary>Read-only discovery and placement math for the taskbar countdown panel; never modifies Explorer.</summary>
 internal static class TaskbarPanelLayout
 {
+    private static readonly TaskbarAutomationProbeCoordinator AutomationProbeCoordinator = new();
+    private static readonly TimeSpan UiAutomationTimeout = TimeSpan.FromSeconds(1);
+
     /// <summary>Finds a free slot in the taskbar; shorthand for <see cref="FindPlacement"/> bounds.</summary>
     /// <param name="width">Taskbar client width.</param>
     /// <param name="height">Taskbar client height.</param>
@@ -193,36 +197,91 @@ internal static class TaskbarPanelLayout
     }
 
     // Read-only discovery. Never move, resize, subclass or inject into Explorer.
-    /// <summary>Reads the taskbar host and its occupied regions; returns a placement snapshot or an explanatory message.</summary>
-    /// <param name="ownChild">The app-owned popup handle to exclude from occupied regions, or zero.</param>
-    /// <returns>The capture result.</returns>
-    internal static TaskbarPanelSnapshot Capture(IntPtr ownChild)
-    {
-        IReadOnlyList<TaskbarHostCandidate> hosts = DiscoverHosts(TaskbarScreenMode.Primary);
-        TaskbarHostCandidate? host = hosts.FirstOrDefault();
-        if (host is null)
-            return Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
-        return CaptureHost(host.Handle, ownChild);
-    }
-
     /// <summary>Reads one validated taskbar host and its occupied regions.</summary>
     /// <param name="parent">Validated taskbar host handle.</param>
     /// <param name="ownChild">The app-owned popup handle to exclude from occupied regions, or zero.</param>
     /// <returns>The capture result.</returns>
-    internal static TaskbarPanelSnapshot CaptureHost(IntPtr parent, IntPtr ownChild)
+    internal static async Task<TaskbarPanelSnapshot> CaptureHostAsync(IntPtr parent, IntPtr ownChild)
     {
-        if (!TaskbarPanelPolicy.EvaluateHost(InspectHost(parent)).Accepted)
+        IntPtr awarenessContext = Native.GetWindowDpiAwarenessContext(parent);
+        IntPtr previousContext = Native.SetThreadDpiAwarenessContext(awarenessContext);
+        if (previousContext == IntPtr.Zero)
             return Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
-        if (!Native.GetWindowRect(parent, out Native.Bounds screen) ||
-            !Native.GetClientRect(parent, out Native.Bounds client))
-            return Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
-        int dpi = (int)Native.GetDpiForWindow(parent);
-        if (dpi <= 0) dpi = 96;
-        Rect screenBounds = screen.ToRect();
-        if (!Native.IsWindowVisible(parent))
-            return new(parent, screenBounds, dpi, null, "Taskbar tersembunyi. Panel ikut disembunyikan.");
-        if (!IsHostOnMonitor(parent, screenBounds))
-            return new(parent, screenBounds, dpi, null, "Taskbar tersembunyi. Panel ikut disembunyikan.");
+
+        TaskbarPanelSnapshot? earlySnapshot = null;
+        Rect screenBounds = Rect.Empty;
+        Rect clientBounds = Rect.Empty;
+        int dpi = 96;
+        IReadOnlyList<Rect> nativeOccupancy = [];
+        Rect? previous = null;
+        try
+        {
+            if (!TaskbarPanelPolicy.EvaluateHost(InspectHost(parent)).Accepted)
+                earlySnapshot = Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
+            else if (!Native.GetWindowRect(parent, out Native.Bounds screen) ||
+                !Native.GetClientRect(parent, out Native.Bounds client))
+                earlySnapshot = Missing("Taskbar Windows belum tersedia; widget desktop tetap dapat digunakan.");
+            else
+            {
+                screenBounds = screen.ToRect();
+                clientBounds = new(0, 0, client.Right - client.Left, client.Bottom - client.Top);
+                int reportedDpi = (int)Native.GetDpiForWindow(parent);
+                if (reportedDpi > 0) dpi = reportedDpi;
+                if (!Native.IsWindowVisible(parent))
+                    earlySnapshot = new(parent, screenBounds, dpi, null,
+                        "Taskbar tersembunyi. Panel ikut disembunyikan.");
+                else if (!IsHostOnMonitor(parent, screenBounds))
+                    earlySnapshot = new(parent, screenBounds, dpi, null,
+                        "Taskbar tersembunyi. Panel ikut disembunyikan.");
+                else
+                {
+                    nativeOccupancy = CollectNativeOccupancy(parent, ownChild, screenBounds, clientBounds);
+                    previous = ownChild != IntPtr.Zero && Native.GetWindowRect(ownChild, out var oldBounds)
+                        ? new Rect(oldBounds.Left - screenBounds.Left, oldBounds.Top - screenBounds.Top,
+                            oldBounds.Right - oldBounds.Left, oldBounds.Bottom - oldBounds.Top)
+                        : null;
+                }
+            }
+        }
+        finally { Native.SetThreadDpiAwarenessContext(previousContext); }
+        if (earlySnapshot is not null) return earlySnapshot;
+
+        TaskbarAutomationProbeResult<IReadOnlyList<Rect>> supplemental = await AutomationProbeCoordinator
+            .TryRunAsync(
+                () => Task.Run(() => CollectAutomationOccupancy(parent, awarenessContext)),
+                Task.Delay(UiAutomationTimeout))
+            .ConfigureAwait(false);
+        IReadOnlyList<Rect> supplementalClientOccupancy = supplemental.Status == TaskbarAutomationProbeStatus.Completed
+            ? supplemental.Value
+                .Select(rectangle => ToClientRectangle(rectangle, screenBounds, clientBounds))
+                .Where(rectangle => !rectangle.IsEmpty)
+                .ToArray()
+            : [];
+        IReadOnlyList<Rect> occupied = TaskbarPanelPolicy.MergeSupplementalOccupancy(
+            nativeOccupancy,
+            new TaskbarAutomationProbeResult<IReadOnlyList<Rect>>(
+                supplemental.Status,
+                supplementalClientOccupancy));
+
+        TaskbarPanelPlacement? placement = FindPlacementForAlignment(clientBounds.Width, clientBounds.Height,
+            dpi / 96d, occupied, previous, ReadCenteredAlignment());
+        if (placement is not TaskbarPanelPlacement selected)
+            return new(parent, screenBounds, dpi, null, "Taskbar penuh. Panel menunggu posisi baru.");
+        Rect slot = selected.Bounds;
+        return new(parent, screenBounds, dpi, slot, selected.Compact
+            ? "Panel ringkas aktif. Klik untuk membuka Detail."
+            : "Panel taskbar aktif. Klik untuk membuka Detail.") { Compact = selected.Compact, Vertical = selected.Vertical };
+    }
+
+    /// <summary>Collects occupied taskbar regions from native child windows.</summary>
+    /// <param name="parent">Validated taskbar host handle.</param>
+    /// <param name="ownChild">The app-owned popup handle to exclude, or zero.</param>
+    /// <param name="screenBounds">Host bounds in screen coordinates.</param>
+    /// <param name="clientBounds">Host client bounds in client coordinates.</param>
+    /// <returns>Occupied client rectangles.</returns>
+    private static List<Rect> CollectNativeOccupancy(IntPtr parent, IntPtr ownChild,
+        Rect screenBounds, Rect clientBounds)
+    {
         var occupied = new List<Rect>();
         Native.EnumWindow callback = (window, _) =>
         {
@@ -233,11 +292,26 @@ internal static class TaskbarPanelLayout
             if (className is "Windows.UI.Composition.DesktopWindowContentBridge" or
                 "Windows.UI.Input.InputSite.WindowClass" or "Windows.UI.Core.CoreWindow") return true;
             if (Native.GetWindowRect(window, out Native.Bounds bounds))
-                Add(bounds.ToRect());
+            {
+                Rect rectangle = ToClientRectangle(bounds.ToRect(), screenBounds, clientBounds);
+                if (!rectangle.IsEmpty) occupied.Add(rectangle);
+            }
             return true;
         };
         Native.EnumChildWindows(parent, callback, IntPtr.Zero);
         GC.KeepAlive(callback);
+        return occupied;
+    }
+
+    /// <summary>Collects supplemental occupied regions from UI Automation.</summary>
+    /// <param name="parent">Validated taskbar host handle.</param>
+    /// <param name="awarenessContext">DPI awareness context of the taskbar host.</param>
+    /// <returns>Occupied rectangles in screen coordinates.</returns>
+    private static IReadOnlyList<Rect> CollectAutomationOccupancy(IntPtr parent, IntPtr awarenessContext)
+    {
+        IntPtr previousContext = Native.SetThreadDpiAwarenessContext(awarenessContext);
+        if (previousContext == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
             AutomationElement root = AutomationElement.FromHandle(parent);
@@ -248,49 +322,33 @@ internal static class TaskbarPanelLayout
                 ControlType.Image, ControlType.Text
             }.Select(t => (System.Windows.Automation.Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, t)).ToArray());
             AutomationElementCollection elements = root.FindAll(TreeScope.Descendants, interactive);
-            if (elements.Count == 0)
-                return Unavailable("Isi taskbar belum terdeteksi. Panel menunggu pembacaan baru.");
+            var occupied = new List<Rect>();
             foreach (AutomationElement element in elements)
             {
                 var current = element.Current;
                 if (current.ProcessId != Environment.ProcessId && !current.IsOffscreen)
-                    Add(current.BoundingRectangle);
+                {
+                    Rect rectangle = current.BoundingRectangle;
+                    if (!rectangle.IsEmpty && rectangle.Width > 0 && rectangle.Height > 0) occupied.Add(rectangle);
+                }
             }
+            return occupied;
         }
-        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
-        {
-            return Unavailable("Isi taskbar belum dapat dibaca. Panel menunggu pembacaan baru.");
-        }
-        Rect? previous = ownChild != IntPtr.Zero && Native.GetWindowRect(ownChild, out var oldBounds)
-            ? new Rect(oldBounds.Left - screenBounds.Left, oldBounds.Top - screenBounds.Top,
-                oldBounds.Right - oldBounds.Left, oldBounds.Bottom - oldBounds.Top) : null;
-        TaskbarPanelPlacement? placement = FindPlacementForAlignment(client.Right - client.Left, client.Bottom - client.Top,
-            dpi / 96d, occupied, previous, ReadCenteredAlignment());
-        if (placement is not TaskbarPanelPlacement selected)
-            return new(parent, screenBounds, dpi, null, "Taskbar penuh. Panel menunggu posisi baru.");
-        Rect slot = selected.Bounds;
-        return new(parent, screenBounds, dpi, slot, selected.Compact
-            ? "Panel ringkas aktif. Klik untuk membuka Detail."
-            : "Panel taskbar aktif. Klik untuk membuka Detail.") { Compact = selected.Compact, Vertical = selected.Vertical };
+        finally { Native.SetThreadDpiAwarenessContext(previousContext); }
+    }
 
-        TaskbarPanelSnapshot Unavailable(string message)
-        {
-            // Diagnostic occupancy evidence, not authority to hide an installed panel.
-            Rect? old = ownChild != IntPtr.Zero && Native.GetWindowRect(ownChild, out var oldBounds)
-                ? new Rect(oldBounds.Left - screenBounds.Left, oldBounds.Top - screenBounds.Top,
-                    oldBounds.Right - oldBounds.Left, oldBounds.Bottom - oldBounds.Top) : null;
-            bool overlap = old is Rect installed && occupied.Any(r => r.IntersectsWith(installed));
-            return new(parent, screenBounds, dpi, null, message) { OccupancyUnavailable = !overlap };
-        }
-
-        void Add(Rect rectangle)
-        {
-            if (rectangle.IsEmpty || rectangle.Width <= 0 || rectangle.Height <= 0 ||
-                !double.IsFinite(rectangle.Left) || !double.IsFinite(rectangle.Top)) return;
-            rectangle.Offset(-screenBounds.Left, -screenBounds.Top);
-            rectangle.Intersect(new Rect(0, 0, client.Right - client.Left, client.Bottom - client.Top));
-            if (!rectangle.IsEmpty && rectangle.Width > 0 && rectangle.Height > 0) occupied.Add(rectangle);
-        }
+    /// <summary>Converts a screen rectangle to bounded taskbar-client coordinates.</summary>
+    /// <param name="rectangle">Rectangle in screen coordinates.</param>
+    /// <param name="screenBounds">Host bounds in screen coordinates.</param>
+    /// <param name="clientBounds">Host client bounds in client coordinates.</param>
+    /// <returns>The bounded client rectangle, or an empty rectangle.</returns>
+    private static Rect ToClientRectangle(Rect rectangle, Rect screenBounds, Rect clientBounds)
+    {
+        if (rectangle.IsEmpty || rectangle.Width <= 0 || rectangle.Height <= 0 ||
+            !double.IsFinite(rectangle.Left) || !double.IsFinite(rectangle.Top)) return Rect.Empty;
+        rectangle.Offset(-screenBounds.Left, -screenBounds.Top);
+        rectangle.Intersect(clientBounds);
+        return rectangle.IsEmpty || rectangle.Width <= 0 || rectangle.Height <= 0 ? Rect.Empty : rectangle;
     }
 
     /// <summary>Builds a snapshot for the case where the taskbar host is unavailable.</summary>

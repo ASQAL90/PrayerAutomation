@@ -200,6 +200,174 @@ internal enum TaskbarCaptureResultDecision
     RetainAfterTimeout
 }
 
+/// <summary>Outcome of one coordinated UI Automation probe.</summary>
+internal enum TaskbarAutomationProbeStatus
+{
+    /// <summary>The probe completed before its deadline.</summary>
+    Completed,
+    /// <summary>The probe exceeded its deadline; its eventual result must be discarded.</summary>
+    TimedOut,
+    /// <summary>Another probe was already running.</summary>
+    Busy,
+    /// <summary>The probe failed before producing a result.</summary>
+    Failed
+}
+
+/// <summary>Result of one coordinated UI Automation probe.</summary>
+/// <typeparam name="T">Value produced by the probe.</typeparam>
+/// <param name="Status">Probe outcome.</param>
+/// <param name="Value">Produced value when the status is Completed.</param>
+internal readonly record struct TaskbarAutomationProbeResult<T>(
+    TaskbarAutomationProbeStatus Status,
+    T Value);
+
+/// <summary>Serializes UI Automation probes and discards results that arrive after timeout.</summary>
+internal sealed class TaskbarAutomationProbeCoordinator
+{
+    private int _probeInFlight;
+
+    /// <summary>Runs one probe unless another probe is still running.</summary>
+    /// <typeparam name="T">Value produced by the probe.</typeparam>
+    /// <param name="probe">Probe operation.</param>
+    /// <param name="timeoutSignal">Task that marks the probe deadline.</param>
+    /// <returns>The probe outcome.</returns>
+    internal async Task<TaskbarAutomationProbeResult<T>> TryRunAsync<T>(
+        Func<Task<T>> probe,
+        Task timeoutSignal)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        ArgumentNullException.ThrowIfNull(timeoutSignal);
+        if (Interlocked.CompareExchange(ref _probeInFlight, 1, 0) != 0)
+            return new(TaskbarAutomationProbeStatus.Busy, default!);
+
+        Task<T> probeTask;
+        try
+        {
+            probeTask = probe() ?? throw new InvalidOperationException("Probe UI Automation tidak dapat dimulai.");
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _probeInFlight, 0);
+            return new(TaskbarAutomationProbeStatus.Failed, default!);
+        }
+
+        Task completed = await Task.WhenAny(probeTask, timeoutSignal).ConfigureAwait(false);
+        if (completed == probeTask)
+        {
+            try
+            {
+                T value = await probeTask.ConfigureAwait(false);
+                Interlocked.Exchange(ref _probeInFlight, 0);
+                return new(TaskbarAutomationProbeStatus.Completed, value);
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _probeInFlight, 0);
+                return new(TaskbarAutomationProbeStatus.Failed, default!);
+            }
+        }
+
+        _ = probeTask.ContinueWith(completedProbe =>
+        {
+            _ = completedProbe.Exception;
+            Interlocked.Exchange(ref _probeInFlight, 0);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return new(TaskbarAutomationProbeStatus.TimedOut, default!);
+    }
+}
+
+/// <summary>Coordinates debounced taskbar captures and their layout generations.</summary>
+internal sealed class TaskbarCaptureCoordinator
+{
+    private readonly TimeSpan _quietPeriod;
+    private DateTimeOffset _lastLayoutChanged;
+    private long _generation;
+    private bool _captureInFlight;
+    private bool _capturePending;
+
+    /// <summary>Initializes a capture coordinator.</summary>
+    /// <param name="quietPeriod">Minimum delay after the latest layout change.</param>
+    internal TaskbarCaptureCoordinator(TimeSpan quietPeriod)
+    {
+        if (quietPeriod < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(quietPeriod));
+        _quietPeriod = quietPeriod;
+    }
+
+    /// <summary>Records one accepted layout change and requests one future capture.</summary>
+    /// <param name="changedAt">Time of the layout change.</param>
+    /// <returns>The new layout generation.</returns>
+    internal long NotifyLayoutChanged(DateTimeOffset changedAt)
+    {
+        _lastLayoutChanged = changedAt;
+        _generation++;
+        _capturePending = true;
+        return _generation;
+    }
+
+    /// <summary>Starts a capture when the quiet period has elapsed and no capture is running.</summary>
+    /// <param name="now">Current time.</param>
+    /// <param name="generation">Started capture generation.</param>
+    /// <returns>True when a capture may start.</returns>
+    internal bool TryStartCapture(DateTimeOffset now, out long generation)
+    {
+        if (_captureInFlight || !_capturePending || now - _lastLayoutChanged < _quietPeriod)
+        {
+            generation = _generation;
+            return false;
+        }
+        _captureInFlight = true;
+        _capturePending = false;
+        generation = _generation;
+        return true;
+    }
+
+    /// <summary>Completes the active capture and decides whether its result may be applied.</summary>
+    /// <param name="resultGeneration">Generation used by the capture.</param>
+    /// <param name="timedOut">Whether the capture exceeded its deadline.</param>
+    /// <returns>The capture result decision.</returns>
+    internal TaskbarCaptureResultDecision CompleteCapture(long resultGeneration, bool timedOut)
+    {
+        _captureInFlight = false;
+        if (resultGeneration != _generation)
+        {
+            _capturePending = true;
+            return TaskbarCaptureResultDecision.DiscardStale;
+        }
+        _capturePending = false;
+        return timedOut
+            ? TaskbarCaptureResultDecision.RetainAfterTimeout
+            : TaskbarCaptureResultDecision.Apply;
+    }
+}
+
+/// <summary>Current facts used to decide whether panel visibility must be restored.</summary>
+/// <param name="HostAvailable">Whether the Explorer taskbar host is still valid.</param>
+/// <param name="PanelVisible">Whether the owned panel is visible.</param>
+/// <param name="PlacementVerified">Whether the current placement is verified.</param>
+/// <param name="PlacementChanged">Whether the verified placement changed.</param>
+/// <param name="Covered">Whether another visible window covers the panel.</param>
+internal readonly record struct TaskbarVisibilityRestoreInputs(
+    bool HostAvailable,
+    bool PanelVisible,
+    bool PlacementVerified,
+    bool PlacementChanged,
+    bool Covered);
+
+/// <summary>Action needed to restore taskbar panel visibility.</summary>
+internal enum TaskbarVisibilityRestoreAction
+{
+    /// <summary>No native visibility call is needed.</summary>
+    None,
+    /// <summary>Show the existing owned panel.</summary>
+    Show,
+    /// <summary>Reposition the existing owned panel.</summary>
+    Reposition,
+    /// <summary>Show and reposition the existing owned panel.</summary>
+    ShowAndReposition,
+    /// <summary>Hide the panel because its host or placement is no longer safe.</summary>
+    Hide
+}
+
 /// <summary>Pure decisions for taskbar host selection, refresh, and capture coordination.</summary>
 internal static class TaskbarPanelPolicy
 {
@@ -337,10 +505,41 @@ internal static class TaskbarPanelPolicy
     internal static TaskbarCaptureResultDecision DecideCaptureResult(
         long resultVersion, long currentVersion, bool timedOut)
     {
-        if (timedOut) return TaskbarCaptureResultDecision.RetainAfterTimeout;
-        return resultVersion == currentVersion
-            ? TaskbarCaptureResultDecision.Apply
-            : TaskbarCaptureResultDecision.DiscardStale;
+        if (resultVersion != currentVersion) return TaskbarCaptureResultDecision.DiscardStale;
+        return timedOut
+            ? TaskbarCaptureResultDecision.RetainAfterTimeout
+            : TaskbarCaptureResultDecision.Apply;
+    }
+
+    /// <summary>Chooses the native visibility action needed for the current panel state.</summary>
+    /// <param name="inputs">Current host, placement, and visibility facts.</param>
+    /// <returns>The minimum visibility action.</returns>
+    internal static TaskbarVisibilityRestoreAction DecideVisibilityRestore(
+        TaskbarVisibilityRestoreInputs inputs)
+    {
+        if (!inputs.HostAvailable || !inputs.PlacementVerified) return TaskbarVisibilityRestoreAction.Hide;
+        if (!inputs.PanelVisible)
+            return inputs.PlacementChanged
+                ? TaskbarVisibilityRestoreAction.ShowAndReposition
+                : TaskbarVisibilityRestoreAction.Show;
+        if (inputs.PlacementChanged) return TaskbarVisibilityRestoreAction.Reposition;
+        if (inputs.Covered) return TaskbarVisibilityRestoreAction.Reposition;
+        return TaskbarVisibilityRestoreAction.None;
+    }
+
+    /// <summary>Merges supplemental occupancy only when the probe completed before its deadline.</summary>
+    /// <typeparam name="T">Occupied-region item type.</typeparam>
+    /// <param name="nativeOccupancy">Occupied regions found through native child windows.</param>
+    /// <param name="supplemental">Supplemental UI Automation probe result.</param>
+    /// <returns>Native occupancy alone after timeout or failure, otherwise both sources.</returns>
+    internal static IReadOnlyList<T> MergeSupplementalOccupancy<T>(
+        IReadOnlyList<T> nativeOccupancy,
+        TaskbarAutomationProbeResult<IReadOnlyList<T>> supplemental)
+    {
+        ArgumentNullException.ThrowIfNull(nativeOccupancy);
+        if (supplemental.Status != TaskbarAutomationProbeStatus.Completed ||
+            supplemental.Value is null) return nativeOccupancy;
+        return nativeOccupancy.Concat(supplemental.Value).ToArray();
     }
 
     private static TaskbarHostDecision Reject(TaskbarHostRejectionReason reason) =>
