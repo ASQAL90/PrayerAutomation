@@ -26,6 +26,10 @@ internal static class Program
     private static readonly List<object> Layouts = [];
     /// <summary>Consequential settings flags forced false for the synthetic fixture.</summary>
     private static readonly string[] SafetyFlags = ["RemindersEnabled", "AutoLockEnabled", "LockScreenEnabled", "LockScreenOptIn", "StartupEnabled", "WidgetEnabled"];
+    /// <summary>Last harness phase reached, kept in the report to localize unexpected crashes.</summary>
+    private static string Phase = "init";
+    /// <summary>Full exception text when the harness aborts unexpectedly.</summary>
+    private static string? CrashDetail;
     /// <summary>TextBlock fields expected to use the shared paragraph help typography.</summary>
     private static readonly string[] HelpFields = ["OverviewCalculationNote", "OverviewCalendarStatus", "SelectedDateDetail", "HijriSelectedDateDetail", "SettingsScheduleDateLabel", "SettingsSchedulePreviewStatus", "NetworkLocationStatus", "GpsLocationStatus", "OfflineReverseGeocodeStatus", "LockScreenSafetyText"];
     /// <summary>Production field-specific overrides of the shared paragraph margin.</summary>
@@ -60,9 +64,11 @@ internal static class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             application.DispatcherUnhandledException += (_, e) => { Failures.Add("Dispatcher: " + e.Exception.GetType().Name + ": " + e.Exception.Message); e.Handled = true; };
             Type appType = typeof(ProductUi::PrayerAutomation.UI.App);
+            Phase = "resources";
             appType.GetMethod("InitializeComponent", Members)!.Invoke(application, null);
             Assembly assembly = appType.Assembly;
             Type settingsType = assembly.GetType("PrayerAutomation.UI.AppSettings", true)!;
+            Phase = "settings";
             object settings = Activator.CreateInstance(settingsType, nonPublic: true)!;
             foreach (string name in SafetyFlags) settingsType.GetProperty(name, Members)!.SetValue(settings, false);
             foreach (string name in SafetyFlags)
@@ -70,6 +76,7 @@ internal static class Program
                     throw new InvalidOperationException("Fail closed: synthetic settings must disable " + name + ".");
             appType.GetProperty("Settings", Members)!.SetValue(application, settings);
             Type themeType = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!;
+            Phase = "theme";
             themeType.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [application, "light"]);
             Type windowType = assembly.GetType("PrayerAutomation.UI.MainWindow", true)!;
             Type safetyType = assembly.GetType("PrayerAutomation.UI.LockScreenSafetyInfo", true)!;
@@ -78,6 +85,7 @@ internal static class Program
             object supportedSafety = CreateSyntheticSafety(safetyType, pictureMode, false, true);
             object unsupportedSafety = CreateSyntheticSafety(safetyType, pictureMode, false, false);
             var safetyHolder = new SyntheticSafetyHolder { Current = supportedSafety };
+            Phase = "window";
             window = CreateSyntheticWindow(windowType, settingsType, settings, safetyHolder);
             foreach (FieldInfo field in windowType.GetFields(Members))
                 if (field.GetValue(window) is DispatcherTimer timer) timer.Stop();
@@ -86,10 +94,12 @@ internal static class Program
             window.ShowActivated = false;
             window.IsHitTestVisible = false;
             window.Topmost = false;
+            Phase = "show";
             window.Show();
             Pump();
             VerifyStartupAbsent(application);
             isolated = true;
+            Phase = "help-fields";
             TabControl tabs = Field<TabControl>(window, "MainTabs");
             Check(window.TryFindResource("FormHelpText") is Style, "Descriptions need one shared FormHelpText style.");
             Check(window.TryFindResource("FormBodyText") is Style, "Labels and paragraphs need a shared readable body style.");
@@ -105,12 +115,14 @@ internal static class Program
                 Check(text.Margin == expectedMargin,
                     field + " must keep its production paragraph inset/gap; actual " + text.Margin + ".");
             }
+            Phase = "checkbox-fields";
             foreach (string field in CheckboxFields)
             {
                 CheckBox check = Field<CheckBox>(window, field);
                 Check(check.Content is TextBlock label && label.TextWrapping == TextWrapping.Wrap && label.LineHeight == 20 && label.FontSize == 14,
                     field + " needs a short, wrapped label without replacing the default checkbox template.");
             }
+            Phase = "corrections";
             tabs.SelectedIndex = 3;
             Pump();
             FrameworkElement correctionsRow = Field<FrameworkElement>(window, "CorrectionsRow");
@@ -124,6 +136,7 @@ internal static class Program
                   correctionHelp.TextWrapping == TextWrapping.Wrap && correctionHelp.TextAlignment == TextAlignment.Left &&
                   IsAllowedDescriptionMargin(correctionHelp.Margin),
                 "Prayer correction guidance must share the paragraph typography and a production paragraph margin.");
+            Phase = "schedule-error";
             MethodInfo? errorTextFactory = windowType.GetMethod("CreateScheduleErrorText", Members);
             if (errorTextFactory is null)
                 Check(false, "Schedule error paragraphs need the actual shared production text builder so both error paths can be checked without logging or inducing a native failure.");
@@ -141,6 +154,7 @@ internal static class Program
                     "Shared error typography must preserve the theme's error foreground.");
             }
             object safety = safetyHolder.Current!;
+            Phase = "safety-refresh";
             string safetyDetail = (string)safety.GetType().GetProperty("ModeDetail")!.GetValue(safety)!;
             windowType.GetMethod("RefreshLockScreenSafety", Members)!.Invoke(window, [null]);
             Pump();
@@ -159,10 +173,12 @@ internal static class Program
             Check(Field<TextBlock>(window, "LockScreenStatus").Text == syntheticStatus && Field<TextBlock>(window, "LockScreenStatus").Visibility == Visibility.Visible && safetyText.Text == safetyDetail,
                 "A scheduler status must not hide the current mode/API/recovery safety reason.");
             string settingsBefore = JsonSerializer.Serialize(settings, settingsType);
+            Phase = "safety-controls";
             VerifyLockScreenControls(window, windowType, settings, safety, safetyText, statusText,
                 syntheticStatus, safetyHolder, unsupportedSafety);
             foreach (double width in new[] { 940d, 1180d })
             {
+                Phase = "layout-" + width.ToString(CultureInfo.InvariantCulture);
                 window.Width = width;
                 window.Height = width == 940 ? 650 : 820;
                 tabs.SelectedIndex = 3;
@@ -243,7 +259,9 @@ internal static class Program
                 TextBlock[] fieldLabels = Descendants(content).OfType<TextBlock>().Where(t => ReferenceEquals(t.Style, window.TryFindResource("FieldLabel"))).ToArray();
                 foreach (TextBlock label in fieldLabels)
                     Check(label.TextAlignment == TextAlignment.Left && label.TextWrapping == TextWrapping.Wrap && IsAllowedFieldLabelMargin(label.Margin), "Field labels need a known production inset and room before their input: " + Short(label.Text) + " actual " + label.Margin + ".");
+                Phase = "layout-spacing-" + width.ToString(CultureInfo.InvariantCulture);
                 object spacing = VerifyFormSpacing(content, window);
+                Phase = "layout-capture-" + width.ToString(CultureInfo.InvariantCulture);
                 Capture(content, Path.Combine(output, "settings-" + width + ".png"));
                 Capture(Field<CheckBox>(window, "ReminderEnabledCheckBox"), Path.Combine(output, "checkbox-" + width + ".png"));
                 Capture(Field<ComboBox>(window, "MethodBox"), Path.Combine(output, "method-" + width + ".png"));
@@ -258,16 +276,22 @@ internal static class Program
             }
             Check(JsonSerializer.Serialize(settings, settingsType) == settingsBefore, "Layout/copy tests must not change synthetic saved settings.");
             bool managedByPolicy = safety.GetType().GetProperty("ManagedByPolicy", Members)!.GetValue(safety) is true;
+            Phase = "theme-surfaces";
             VerifyThemeSurfaces(window, application, assembly, tabs, managedByPolicy, output);
+            Phase = "callout-layout";
             VerifyCalloutLayoutAndAccessibility(window, assembly);
+            Phase = "mode-pill-policy";
             VerifyModePillPolicyFollowsTheme(application, assembly, settings);
             Check(JsonSerializer.Serialize(settings, settingsType) == settingsBefore, "Callout tests must not change synthetic saved settings.");
+            Phase = "dropdown";
             VerifyDropdownText(window, application, assembly, tabs, output);
             VerifyStartupAbsent(application);
+            Phase = "done";
         }
         catch (Exception ex)
         {
             while (ex is TargetInvocationException { InnerException: not null }) ex = ex.InnerException;
+            CrashDetail = Phase + Environment.NewLine + ex;
             Failures.Add(ex.GetType().Name + ": " + ex.Message);
         }
         finally
@@ -278,10 +302,11 @@ internal static class Program
                 window.Close();
             }
         }
-        var report = new { complete = Failures.Count == 0, isolated_startup = isolated, main_app_run = false, synthetic_safety_flags_disabled = SafetyFlags, layouts = Layouts, failures = Failures.Distinct().ToArray(), screenshots = Directory.GetFiles(output, "*.png") };
+        var report = new { complete = Failures.Count == 0, isolated_startup = isolated, main_app_run = false, synthetic_safety_flags_disabled = SafetyFlags, phase = Phase, crash = CrashDetail, layouts = Layouts, failures = Failures.Distinct().ToArray(), screenshots = Directory.GetFiles(output, "*.png") };
         File.WriteAllText(Path.Combine(output, "results.json"), JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("FORM_TYPOGRAPHY_EVIDENCE " + Path.Combine(output, "results.json"));
-        Console.WriteLine(JsonSerializer.Serialize(new { complete = Failures.Count == 0, isolated_startup = isolated, layouts = Layouts.Count, failures = Failures.Distinct().Count() }));
+        Console.WriteLine(JsonSerializer.Serialize(new { complete = Failures.Count == 0, isolated_startup = isolated, layouts = Layouts.Count, failures = Failures.Distinct().Count(), phase = Phase }));
+        if (CrashDetail is not null) Console.WriteLine("FORM_TYPOGRAPHY_CRASH " + CrashDetail);
         foreach (string failure in Failures.Distinct()) Console.WriteLine("FAIL: " + failure);
         return Failures.Count == 0 ? 0 : 1;
     }
