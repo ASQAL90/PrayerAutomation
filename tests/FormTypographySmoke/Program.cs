@@ -3,14 +3,17 @@ extern alias ProductUi;
 using System.Collections;
 using System.Globalization;
 using System.IO;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Expression = System.Linq.Expressions.Expression;
 
 /// <summary>Smoke test verifying shared settings-form typography, spacing, focus, and dropdown contrast in a real WPF window.</summary>
 internal static class Program
@@ -237,7 +240,11 @@ internal static class Program
                 Check(settingsScroll.VerticalOffset >= settingsScroll.ScrollableHeight - 1, "The complete settings content must remain reachable by scrolling.");
             }
             Check(JsonSerializer.Serialize(settings, settingsType) == settingsBefore, "Layout/copy tests must not change synthetic saved settings.");
-            VerifyThemeSurfaces(window, application, assembly, tabs);
+            bool managedByPolicy = safety.GetType().GetProperty("ManagedByPolicy", Members)!.GetValue(safety) is true;
+            VerifyThemeSurfaces(window, application, assembly, tabs, managedByPolicy, output);
+            VerifyCalloutLayoutAndAccessibility(window, assembly);
+            VerifyModePillPolicyFollowsTheme(application, assembly, settings);
+            Check(JsonSerializer.Serialize(settings, settingsType) == settingsBefore, "Callout tests must not change synthetic saved settings.");
             VerifyDropdownText(window, application, assembly, tabs, output);
             VerifyStartupAbsent(application);
         }
@@ -440,12 +447,15 @@ internal static class Program
         return measured.DesiredSize.Height;
     }
 
-    /// <summary>Verifies the derived callout and settings-card header surfaces across all themes.</summary>
+    /// <summary>Verifies the callout visual contract and settings-card header surfaces across all themes.</summary>
     /// <param name="window">Main window under test.</param>
     /// <param name="application">Application used to apply theme presets.</param>
     /// <param name="assembly">Product assembly containing the theme catalog.</param>
     /// <param name="tabs">Main tab control.</param>
-    private static void VerifyThemeSurfaces(Window window, Application application, Assembly assembly, TabControl tabs)
+    /// <param name="managedByPolicy">Whether the active lock-screen state is managed by policy.</param>
+    /// <param name="output">Output directory for focused screenshots.</param>
+    private static void VerifyThemeSurfaces(Window window, Application application, Assembly assembly, TabControl tabs,
+        bool managedByPolicy, string output)
     {
         Type manager = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!;
         MethodInfo apply = manager.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!;
@@ -455,69 +465,338 @@ internal static class Program
         MethodInfo calloutOf = catalogType.GetMethod("CalloutBackground", BindingFlags.Public | BindingFlags.Static)!;
         MethodInfo headerBackgroundOf = catalogType.GetMethod("CardGroupHeaderBackground", BindingFlags.Public | BindingFlags.Static)!;
         MethodInfo headerThicknessOf = catalogType.GetMethod("CardGroupHeaderThickness", BindingFlags.Public | BindingFlags.Static)!;
-        Border callout = (Border)window.FindName("LockScreenHistoryCallout")!;
+        Border reminder = (Border)window.FindName("ReminderPreviewCallout")!;
+        Border history = (Border)window.FindName("LockScreenHistoryCallout")!;
+        Border settingsMode = (Border)window.FindName("LockScreenModePill")!;
+        Border status = FindBorderContainingText(window, "Status uji dan pemulihan") ??
+            throw new InvalidOperationException("The lock-screen test-status callout is missing.");
+        Border repair = FindBorderContainingText(window, "Layar kunci tidak sesuai mode?") ??
+            throw new InvalidOperationException("The lock-screen repair callout is missing.");
+        Window repairWindow = CreateRepairWindow(assembly);
+        Border repairMode = (Border)repairWindow.FindName("ModePill")!;
         GroupBox storage = (GroupBox)window.FindName("StorageDiagnosticsGroup")!;
         tabs.SelectedIndex = 3;
         Pump();
         storage.ApplyTemplate();
         storage.UpdateLayout();
         Pump();
-        int themes = 0, calloutChecks = 0, headerChecks = 0;
-        foreach (object theme in catalog)
+        int themes = 0, calloutChecks = 0, headerChecks = 0, contrastChecks = 0;
+        try
         {
-            string id = (string)theme.GetType().GetProperty("Id")!.GetValue(theme)!;
-            apply.Invoke(null, [application, id]);
-            Pump();
-            themes++;
-
-            Brush surface = (Brush)window.FindResource("SurfaceBrush");
-            Brush surfaceAlt = (Brush)window.FindResource("SurfaceAltBrush");
-            Check(callout.Background is SolidColorBrush && surfaceAlt is SolidColorBrush && surface is SolidColorBrush,
-                id + ": callout and surface brushes must be solid.");
-            if (callout.Background is SolidColorBrush calloutInk && surfaceAlt is SolidColorBrush altInk && surface is SolidColorBrush surfaceInk)
+            foreach (object theme in catalog)
             {
+                string id = (string)theme.GetType().GetProperty("Id")!.GetValue(theme)!;
+                apply.Invoke(null, [application, id]);
+                Pump();
+                themes++;
+
+                Brush calloutBackground = (Brush)window.FindResource("CalloutBackgroundBrush");
+                Brush surface = (Brush)window.FindResource("SurfaceBrush");
+                Brush surfaceAlt = (Brush)window.FindResource("SurfaceAltBrush");
+                Brush appBorder = (Brush)window.FindResource("AppBorderBrush");
+                Brush accent = (Brush)window.FindResource("AccentBrush");
+                Brush warning = (Brush)window.FindResource("WarningTextBrush");
+                Brush primary = (Brush)window.FindResource("PrimaryTextBrush");
+                Brush muted = (Brush)window.FindResource("MutedTextBrush");
                 string expectedCallout = (string)calloutOf.Invoke(null, [theme])!;
-                Check(calloutInk.Color == (Color)ColorConverter.ConvertFromString(expectedCallout),
-                    id + ": callout background must match the derived theme color.");
-                if (id is "dark" or "nord" or "dracula")
+                Check(calloutBackground is SolidColorBrush calloutInk &&
+                      calloutInk.Color == (Color)ColorConverter.ConvertFromString(expectedCallout),
+                    id + ": CalloutBackgroundBrush must match the derived theme color.");
+                if (calloutBackground is SolidColorBrush calloutSurfaceInk && surface is SolidColorBrush surfaceInk &&
+                    surfaceAlt is SolidColorBrush surfaceAltInk)
                 {
-                    double ratio = Contrast(calloutInk.Color, surfaceInk.Color);
-                    Check(ratio >= 1.25, id + ": callout contrast " +
-                        ratio.ToString("0.00", CultureInfo.InvariantCulture) + ":1 must be at least 1.25:1.");
+                    if (id is "dark" or "nord" or "dracula")
+                    {
+                        double surfaceRatio = Contrast(calloutSurfaceInk.Color, surfaceInk.Color);
+                        Check(surfaceRatio >= 1.25, id + ": callout contrast against the main surface must be at least 1.25:1; actual=" +
+                            surfaceRatio.ToString("0.00", CultureInfo.InvariantCulture) + ":1.");
+                    }
+                    else Check(calloutSurfaceInk.Color == surfaceAltInk.Color, id + ": non-dark callout must stay SurfaceAlt.");
                 }
-                else
+                else Check(false, id + ": callout, surface, and alternate-surface brushes must be solid.");
+                if (calloutBackground is SolidColorBrush calloutColor && primary is SolidColorBrush primaryInk &&
+                    muted is SolidColorBrush mutedInk)
                 {
-                    Check(calloutInk.Color == altInk.Color, id + ": non-dark callout must stay SurfaceAlt.");
+                    double primaryRatio = Contrast(primaryInk.Color, calloutColor.Color);
+                    double mutedRatio = Contrast(mutedInk.Color, calloutColor.Color);
+                    Check(primaryRatio >= 4.5, id + ": primary text contrast against the callout must be at least 4.5:1; actual=" +
+                        primaryRatio.ToString("0.000", CultureInfo.InvariantCulture) + ":1.");
+                    Check(mutedRatio >= 4.5, id + ": muted text contrast against the callout must be at least 4.5:1; actual=" +
+                        mutedRatio.ToString("0.000", CultureInfo.InvariantCulture) + ":1.");
+                    contrastChecks += 2;
                 }
-                calloutChecks++;
-            }
+                else Check(false, id + ": callout, primary text, and muted text brushes must be solid.");
 
-            DependencyObject? headerText = Descendants(storage)
-                .Where(element => element is TextBlock or AccessText)
-                .FirstOrDefault(element => element switch
+                VerifyCalloutAppearance(reminder, calloutBackground, appBorder, new Thickness(1), id + " reminder callout");
+                VerifyCalloutAppearance(history, calloutBackground, appBorder, new Thickness(1), id + " history callout");
+                VerifyCalloutAppearance(settingsMode, calloutBackground,
+                    managedByPolicy ? warning : accent, new Thickness(3, 0, 0, 0), id + " settings mode pill");
+                VerifyCalloutAppearance(status, calloutBackground, accent, new Thickness(3, 0, 0, 0), id + " status callout");
+                VerifyCalloutAppearance(repair, calloutBackground, accent, new Thickness(3, 0, 0, 0), id + " repair callout");
+                VerifyCalloutAppearance(repairMode, calloutBackground, accent, new Thickness(3, 0, 0, 0), id + " repair-window mode pill");
+                calloutChecks += 6;
+
+                if (id is "light" or "dark" or "classic" or "dracula")
                 {
-                    TextBlock textBlock => textBlock.Text == "Penyimpanan & diagnostik",
-                    AccessText accessText => accessText.Text == "Penyimpanan & diagnostik",
-                    _ => false
-                });
-            Border? headerBox = headerText is null ? null : Ancestors(headerText).OfType<Border>().FirstOrDefault();
-            Check(headerBox is not null, id + ": the settings card header must render inside a Border.");
-            if (headerBox?.Background is SolidColorBrush headerInk)
-            {
-                string expectedHeader = (string)headerBackgroundOf.Invoke(null, [theme])!;
-                double expectedThickness = (double)headerThicknessOf.Invoke(null, [theme])!;
-                Check(headerInk.Color == (Color)ColorConverter.ConvertFromString(expectedHeader),
-                    id + ": card header background must match the theme.");
-                Check(headerBox.BorderThickness.Left == expectedThickness,
-                    id + ": card header border thickness must match the theme.");
-                headerChecks++;
+                    Capture(reminder, Path.Combine(output, "callout-reminder-" + id + ".png"));
+                    Capture(settingsMode, Path.Combine(output, "callout-settings-mode-" + id + ".png"));
+                    Capture(status, Path.Combine(output, "callout-status-" + id + ".png"));
+                    Capture(repair, Path.Combine(output, "callout-repair-" + id + ".png"));
+                    repairMode.Measure(new Size(258, 52));
+                    repairMode.Arrange(new Rect(0, 0, 258, 52));
+                    repairMode.UpdateLayout();
+                    Capture(repairMode, Path.Combine(output, "callout-repair-mode-" + id + ".png"));
+                }
+
+                DependencyObject? headerText = Descendants(storage)
+                    .Where(element => element is TextBlock or AccessText)
+                    .FirstOrDefault(element => element switch
+                    {
+                        TextBlock textBlock => textBlock.Text == "Penyimpanan & diagnostik",
+                        AccessText accessText => accessText.Text == "Penyimpanan & diagnostik",
+                        _ => false
+                    });
+                Border? headerBox = headerText is null ? null : Ancestors(headerText).OfType<Border>().FirstOrDefault();
+                Check(headerBox is not null, id + ": the settings card header must render inside a Border.");
+                if (headerBox?.Background is SolidColorBrush headerInk)
+                {
+                    string expectedHeader = (string)headerBackgroundOf.Invoke(null, [theme])!;
+                    double expectedThickness = (double)headerThicknessOf.Invoke(null, [theme])!;
+                    Check(headerInk.Color == (Color)ColorConverter.ConvertFromString(expectedHeader),
+                        id + ": card header background must match the theme.");
+                    Check(headerBox.BorderThickness.Left == expectedThickness,
+                        id + ": card header border thickness must match the theme.");
+                    headerChecks++;
+                }
             }
         }
-        apply.Invoke(null, [application, "light"]);
-        Pump();
-        Check(themes == 8 && calloutChecks == 8 && headerChecks == 8,
-            "Theme surface checks must cover all eight themes: themes=" + themes +
-            ", callout=" + calloutChecks + ", header=" + headerChecks + ".");
+        finally
+        {
+            repairWindow.Close();
+            apply.Invoke(null, [application, "light"]);
+            Pump();
+        }
+        Check(themes == 8 && calloutChecks == 48 && headerChecks == 8 && contrastChecks == 16,
+            "Theme surface checks must cover six callouts, eight themes, and readable text: themes=" + themes +
+            ", callout=" + calloutChecks + ", header=" + headerChecks + ", contrast=" + contrastChecks + ".");
+    }
+
+    /// <summary>Finds the nearest rendered Border containing the supplied text marker.</summary>
+    /// <param name="root">Visual root to search.</param>
+    /// <param name="markerText">Text that identifies the callout.</param>
+    /// <returns>The containing Border, or null when the marker is absent.</returns>
+    private static Border? FindBorderContainingText(DependencyObject root, string markerText)
+    {
+        TextBlock? marker = Descendants(root).OfType<TextBlock>()
+            .FirstOrDefault(text => text.Text.Contains(markerText, StringComparison.Ordinal));
+        return marker is null ? null : Ancestors(marker).OfType<Border>().FirstOrDefault();
+    }
+
+    /// <summary>Verifies the rendered background, border, and thickness of a callout.</summary>
+    /// <param name="element">Callout Border to inspect.</param>
+    /// <param name="expectedBackground">Expected background brush.</param>
+    /// <param name="expectedBorder">Expected border brush.</param>
+    /// <param name="expectedThickness">Expected border thickness.</param>
+    /// <param name="label">Human-readable assertion label.</param>
+    private static void VerifyCalloutAppearance(Border element, Brush expectedBackground,
+        Brush expectedBorder, Thickness expectedThickness, string label)
+    {
+        Check(element.Background is SolidColorBrush, label + " must render a solid background.");
+        Check(element.BorderBrush is SolidColorBrush, label + " must render a solid border.");
+        Check(BrushMatches(element.Background, expectedBackground), label + " background must match the active theme resource.");
+        Check(BrushMatches(element.BorderBrush, expectedBorder), label + " border must match the active theme resource.");
+        Check(element.BorderThickness == expectedThickness,
+            label + " border thickness must be " + expectedThickness + "; actual=" + element.BorderThickness + ".");
+    }
+
+    /// <summary>Compares two brushes by their rendered solid color.</summary>
+    /// <param name="actual">Rendered brush.</param>
+    /// <param name="expected">Expected brush.</param>
+    /// <returns>True when both brushes render the same solid color.</returns>
+    private static bool BrushMatches(Brush? actual, Brush? expected) =>
+        actual is SolidColorBrush actualInk && expected is SolidColorBrush expectedInk &&
+        actualInk.Color == expectedInk.Color;
+
+    /// <summary>Creates the repair window without showing it or starting its native refresh.</summary>
+    /// <param name="assembly">Product assembly containing the window type.</param>
+    /// <returns>An inert repair window suitable for visual inspection.</returns>
+    private static Window CreateRepairWindow(Assembly assembly)
+    {
+        Type repairType = assembly.GetType("PrayerAutomation.UI.LockScreenModeRepairWindow", true)!;
+        ConstructorInfo constructor = repairType.GetConstructor(Members, null, [typeof(Func<bool>)], null) ??
+            throw new InvalidOperationException("The inert repair-window constructor is missing.");
+        return (Window)constructor.Invoke([(Func<bool>)(() => false)]);
+    }
+
+    /// <summary>Verifies callout layout, semantic result banners, and accessibility contracts.</summary>
+    /// <param name="window">Main window under test.</param>
+    /// <param name="assembly">Product assembly containing the repair window.</param>
+    private static void VerifyCalloutLayoutAndAccessibility(Window window, Assembly assembly)
+    {
+        Border reminder = (Border)window.FindName("ReminderPreviewCallout")!;
+        Border settingsMode = (Border)window.FindName("LockScreenModePill")!;
+        Border status = FindBorderContainingText(window, "Status uji dan pemulihan") ??
+            throw new InvalidOperationException("The lock-screen test-status callout is missing.");
+        Border repair = FindBorderContainingText(window, "Layar kunci tidak sesuai mode?") ??
+            throw new InvalidOperationException("The lock-screen repair callout is missing.");
+        Border history = (Border)window.FindName("LockScreenHistoryCallout")!;
+        Check(reminder.Margin == new Thickness(8, 0, 0, 0), "Reminder callout must keep its left margin.");
+        Check(reminder.CornerRadius == new CornerRadius(4), "Reminder callout must keep its four-DIP corner radius.");
+        Check(reminder.Padding == new Thickness(12), "Reminder callout must keep its 12-DIP padding.");
+        Check(settingsMode.CornerRadius == new CornerRadius(4), "Settings mode pill must keep its four-DIP corner radius.");
+        Check(settingsMode.Padding == new Thickness(9, 6, 9, 6), "Settings mode pill must keep its 9-by-6-DIP padding.");
+        Check(settingsMode.Margin == new Thickness(0, 8, 0, 6), "Settings mode pill must keep its surrounding margins.");
+        Check(status.Height == 96, "Lock-screen status callout must keep its 96-DIP height.");
+        Check(status.CornerRadius == new CornerRadius(4), "Lock-screen status callout must keep its four-DIP corner radius.");
+        Check(status.Padding == new Thickness(10, 8, 10, 8), "Lock-screen status callout must keep its 10-by-8-DIP padding.");
+        Check(status.Margin == new Thickness(0, 8, 0, 0), "Lock-screen status callout must keep its top margin.");
+        Check(repair.CornerRadius == new CornerRadius(4), "Lock-screen repair callout must keep its four-DIP corner radius.");
+        Check(repair.Padding == new Thickness(10, 8, 10, 8), "Lock-screen repair callout must keep its 10-by-8-DIP padding.");
+        Check(repair.Margin == new Thickness(0, 10, 0, 0), "Lock-screen repair callout must keep its top margin.");
+        CornerRadius cardRadius = (CornerRadius)window.FindResource("CardCornerRadius");
+        Check(history.CornerRadius == cardRadius, "Lock-screen history callout must keep the shared card corner radius.");
+        Check(history.Padding == new Thickness(10, 10, 10, 10), "Lock-screen history callout must keep its 10-DIP padding.");
+        Check(history.Margin == new Thickness(0, 10, 0, 0), "Lock-screen history callout must keep its top margin.");
+        Check(Descendants(reminder).All(element => AutomationProperties.GetLiveSetting(element) == AutomationLiveSetting.Off),
+            "Reminder callout and its descendants must not create a live region.");
+
+        TextBlock lockScreenStatus = Field<TextBlock>(window, "LockScreenStatus");
+        Check(AutomationProperties.GetLiveSetting(lockScreenStatus) == AutomationLiveSetting.Polite,
+            "Lock-screen status must remain a polite live region.");
+
+        Window repairWindow = CreateRepairWindow(assembly);
+        try
+        {
+            Border repairMode = (Border)repairWindow.FindName("ModePill")!;
+            Check(repairMode.Width == 258 && repairMode.Height == 52,
+                "Repair-window mode pill must keep its 258-by-52-DIP size.");
+            Check(repairMode.CornerRadius == new CornerRadius(6), "Repair-window mode pill must keep its six-DIP corner radius.");
+            Check(repairMode.Padding == new Thickness(9, 5, 9, 5), "Repair-window mode pill must keep its 9-by-5-DIP padding.");
+
+            Brush calloutBackground = (Brush)repairWindow.FindResource("CalloutBackgroundBrush");
+            Brush success = (Brush)repairWindow.FindResource("SuccessTextBrush");
+            Brush warning = (Brush)repairWindow.FindResource("WarningTextBrush");
+            Border done = (Border)repairWindow.FindName("DoneBanner")!;
+            VerifyCalloutAppearance(done, calloutBackground, success, new Thickness(1), "repair success banner");
+            TextBlock? doneTitle = Descendants(done).OfType<TextBlock>()
+                .FirstOrDefault(text => text.Text == "✓ Perbaikan selesai");
+            Check(doneTitle is not null && BrushMatches(doneTitle.Foreground, success),
+                "Repair success banner title must keep the semantic success foreground.");
+            Border warn = (Border)repairWindow.FindName("WarnBox")!;
+            VerifyCalloutAppearance(warn, calloutBackground, warning, new Thickness(1), "repair warning banner");
+        }
+        finally
+        {
+            repairWindow.Close();
+        }
+    }
+
+    /// <summary>Verifies policy state and theme changes on the rendered settings mode pill.</summary>
+    /// <param name="application">Application used to apply theme presets.</param>
+    /// <param name="assembly">Product assembly containing the main window and safety record.</param>
+    /// <param name="settings">Synthetic settings fixture that must remain unchanged.</param>
+    private static void VerifyModePillPolicyFollowsTheme(Application application, Assembly assembly, object settings)
+    {
+        Type settingsType = settings.GetType();
+        Type safetyType = assembly.GetType("PrayerAutomation.UI.LockScreenSafetyInfo", true)!;
+        Type backgroundModeType = assembly.GetType("PrayerAutomation.UI.LockScreenBackgroundMode", true)!;
+        object pictureMode = Enum.Parse(backgroundModeType, "Picture");
+        object normalSafety = CreateSyntheticSafety(safetyType, pictureMode, false);
+        object policySafety = CreateSyntheticSafety(safetyType, pictureMode, true);
+        var holder = new SyntheticSafetyHolder { Current = normalSafety };
+        Type saveType = typeof(Action<>).MakeGenericType(settingsType);
+        ParameterExpression candidate = Expression.Parameter(settingsType, "candidate");
+        Delegate save = Expression.Lambda(saveType, Expression.Empty(), candidate).Compile();
+        Type inspectType = typeof(Func<>).MakeGenericType(safetyType);
+        Delegate inspect = Expression.Lambda(inspectType,
+            Expression.Convert(Expression.Property(Expression.Constant(holder), nameof(SyntheticSafetyHolder.Current)), safetyType)).Compile();
+        Type windowType = assembly.GetType("PrayerAutomation.UI.MainWindow", true)!;
+        ConstructorInfo constructor = windowType.GetConstructor(Members, null,
+            [settingsType, saveType, typeof(Action<bool, bool>), typeof(Func<bool>), inspectType], null) ??
+            throw new InvalidOperationException("The five-argument MainWindow constructor is missing.");
+        object syntheticSettings = JsonSerializer.Deserialize(JsonSerializer.Serialize(settings, settingsType), settingsType)!;
+        Window second = (Window)constructor.Invoke([syntheticSettings, save,
+            (Action<bool, bool>)((_, _) => { }), (Func<bool>)(() => false), inspect]);
+        try
+        {
+            foreach (FieldInfo field in windowType.GetFields(Members))
+                if (field.GetValue(second) is DispatcherTimer timer) timer.Stop();
+            MethodInfo refresh = windowType.GetMethod("RefreshLockScreenSafety", Members) ??
+                throw new InvalidOperationException("RefreshLockScreenSafety is missing.");
+            MethodInfo apply = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!
+                .GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!;
+            Border modePill = (Border)second.FindName("LockScreenModePill")!;
+
+            refresh.Invoke(second, [null]);
+            Pump();
+            Check(BrushMatches(modePill.BorderBrush, (Brush)second.FindResource("AccentBrush")),
+                "Normal lock-screen policy must render the active accent border.");
+
+            holder.Current = policySafety;
+            refresh.Invoke(second, [null]);
+            Pump();
+            Check(BrushMatches(modePill.BorderBrush, (Brush)second.FindResource("WarningTextBrush")),
+                "Policy-managed lock-screen state must render the active warning border.");
+
+            apply.Invoke(null, [application, "dark"]);
+            Pump();
+            Check(BrushMatches(modePill.BorderBrush, (Brush)second.FindResource("WarningTextBrush")),
+                "A theme change must update the policy warning border without another safety refresh.");
+
+            holder.Current = normalSafety;
+            refresh.Invoke(second, [null]);
+            Pump();
+            Check(BrushMatches(modePill.BorderBrush, (Brush)second.FindResource("AccentBrush")),
+                "Returning to normal policy must restore the active accent border.");
+
+            apply.Invoke(null, [application, "nord"]);
+            Pump();
+            Check(BrushMatches(modePill.BorderBrush, (Brush)second.FindResource("AccentBrush")),
+                "A theme change must update the normal accent border without another safety refresh.");
+        }
+        finally
+        {
+            foreach (FieldInfo field in windowType.GetFields(Members))
+                if (field.GetValue(second) is DispatcherTimer timer) timer.Stop();
+            windowType.GetMethod("AllowClose", Members)!.Invoke(second, null);
+            second.Close();
+            Type manager = assembly.GetType("PrayerAutomation.UI.ThemeManager", true)!;
+            manager.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [application, "light"]);
+            Pump();
+        }
+    }
+
+    /// <summary>Creates one inert lock-screen safety record for the synthetic policy window.</summary>
+    /// <param name="safetyType">Internal safety record type.</param>
+    /// <param name="pictureMode">Resolved Picture enum value.</param>
+    /// <param name="managedByPolicy">Whether policy manages the lock-screen state.</param>
+    /// <returns>An inert safety record with eleven ordered constructor arguments.</returns>
+    private static object CreateSyntheticSafety(Type safetyType, object pictureMode, bool managedByPolicy)
+    {
+        ConstructorInfo constructor = safetyType.GetConstructors(Members)
+            .Single(candidate => candidate.GetParameters().Length == 11);
+        object?[] arguments =
+        [
+            true,
+            pictureMode,
+            false,
+            false,
+            false,
+            "Synthetic safety fixture: no native lock-screen operation was performed.",
+            managedByPolicy,
+            null,
+            "Mode Windows saat ini: Picture (gambar)",
+            "Synthetic policy fixture.",
+            true
+        ];
+        return constructor.Invoke(arguments);
+    }
+
+    /// <summary>Holds the safety record returned by the synthetic inspection delegate.</summary>
+    private sealed class SyntheticSafetyHolder
+    {
+        /// <summary>Current inert safety record.</summary>
+        public object? Current { get; set; }
     }
 
     /// <summary>Verifies dropdown popup item contrast across all themes, selectors, and item states.</summary>
