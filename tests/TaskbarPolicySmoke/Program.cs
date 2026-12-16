@@ -366,7 +366,80 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         "A hidden panel whose verified placement changed must be shown and moved to the new slot.");
 }
 
-Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, and prevents parallel UI Automation probes.");
+{
+    var disposed = new List<FakeRenderer>();
+    var registry = new TaskbarPanelHostRegistry<FakeRenderer>(
+        handle => new FakeRenderer(handle),
+        renderer => disposed.Add(renderer));
+    registry.Reconcile([new IntPtr(101)]);
+    TaskbarHostReconciliation removal = registry.Reconcile([]);
+    Assert(removal.Removed.SequenceEqual([new IntPtr(101)]) &&
+           disposed.Count == 1 &&
+           disposed[0].Handle == new IntPtr(101) &&
+           registry.Renderers.Count == 0,
+        "When no valid Explorer taskbar host remains, the taskbar panel must be released instead of left at stale coordinates.");
+}
+
+{
+    TaskbarHostAvailabilityDecision missingHost = TaskbarWidgetSupport.EvaluateHostAvailability(false);
+    TaskbarHostAvailabilityDecision availableHost = TaskbarWidgetSupport.EvaluateHostAvailability(true);
+    Assert(!missingHost.ShowTaskbarPanel &&
+           missingHost.Status ==
+           "Widget di taskbar tidak ditampilkan karena taskbar Windows tidak ditemukan. Widget desktop tetap tersedia.",
+        "A missing taskbar must fail closed while preserving the desktop widget and explaining the fallback to the user.");
+    Assert(!missingHost.Status.Contains("explorer.exe", StringComparison.OrdinalIgnoreCase),
+        "Primary taskbar status text must not expose Explorer process details.");
+    Assert(availableHost.ShowTaskbarPanel && availableHost.Status.Length == 0,
+        "An accepted Explorer taskbar host must allow the panel without an error status.");
+
+    var statusState = new TaskbarHostStatusState();
+    Assert(statusState.Update(missingHost),
+        "Losing the taskbar host must publish the missing-host status once.");
+    Assert(!statusState.Update(missingHost),
+        "Repeated missing-host discovery must not publish the same status again.");
+    Assert(statusState.Update(availableHost),
+        "Recovering the taskbar host must publish a status transition that clears the missing-host message.");
+    Assert(!statusState.Update(availableHost),
+        "A recovered taskbar host must not publish repeated empty-status transitions.");
+}
+
+{
+    var limiter = new TaskbarDiagnosticRateLimiter(TimeSpan.FromSeconds(30));
+    DateTimeOffset start = new(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+    Assert(limiter.ShouldWrite("capture:normal", start),
+        "The first matching diagnostic must be written.");
+    Assert(!limiter.ShouldWrite("capture:normal", start + TimeSpan.FromSeconds(29)),
+        "A repeated diagnostic must be suppressed during the rate-limit window.");
+    Assert(limiter.ShouldWrite("capture:normal", start + TimeSpan.FromSeconds(30)),
+        "A repeated diagnostic must be allowed after the rate-limit window.");
+    Assert(limiter.ShouldWrite("hide:host-unavailable", start),
+        "A different diagnostic reason must not be blocked by another reason's rate limit.");
+}
+
+{
+    TaskbarHostCandidate technicalHost = Candidate(987654321, "Shell_TrayWnd",
+        ownerExecutable: @"C:\Program Files\WindowsApps\explorer.exe");
+    TaskbarDiagnosticEvent hostEvent = TaskbarDiagnosticEvents.HostSelection(
+        TaskbarScreenMode.All, [technicalHost]);
+    TaskbarDiagnosticEvent captureEvent = TaskbarDiagnosticEvents.Capture(
+        TimeSpan.FromMilliseconds(125), timedOut: true,
+        TaskbarCaptureResultDecision.RetainAfterTimeout);
+    TaskbarDiagnosticEvent layoutEvent = TaskbarDiagnosticEvents.Layout(
+        TaskbarVisibilityRestoreAction.ShowAndReposition);
+    TaskbarDiagnosticEvent hideEvent = TaskbarDiagnosticEvents.Hide(
+        TaskbarHideReason.HostUnavailable);
+    Assert(hostEvent.Message ==
+           "mode=all count=1 hosts=[kind=primary class=Shell_TrayWnd owner=explorer.exe]",
+        "Host-selection logs must keep technical Explorer names without exposing executable paths or window handles.");
+    Assert(captureEvent.Message == "durationMs=125 timeout=true decision=retain-after-timeout",
+        "Capture logs must record duration, timeout state, and the applied decision.");
+    Assert(layoutEvent.Message == "decision=show-and-reposition",
+        "Layout logs must record the minimum native visibility action.");
+    Assert(hideEvent.Message == "reason=host-unavailable",
+        "Hide logs must record a stable technical reason.");
+}
+
+Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, prevents parallel UI Automation probes, fails closed without a host, and emits rate-limited privacy-safe diagnostics.");
 
 static TaskbarHostCandidate Candidate(long handle, string className,
     bool isTopLevel = true, bool visible = true, string ownerExecutable = "explorer.exe",

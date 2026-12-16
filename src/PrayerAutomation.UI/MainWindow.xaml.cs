@@ -2178,6 +2178,18 @@ public partial class MainWindow : Window
         RefreshLockScreenSafety(message);
     }
 
+    /// <summary>Sets the taskbar widget status text; marshals to the UI thread when needed.</summary>
+    /// <param name="message">Status message to display.</param>
+    internal void SetTaskbarWidgetStatus(string message)
+    {
+        if (!_uiDispatcher.CheckAccess())
+        {
+            _uiDispatcher.BeginInvoke(() => SetTaskbarWidgetStatus(message));
+            return;
+        }
+        TaskbarWidgetStatus.Text = message;
+    }
+
     /// <summary>Applies a taskbar appearance preview when taskbar options change.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>

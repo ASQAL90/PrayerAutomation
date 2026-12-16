@@ -41,6 +41,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private readonly IntPtr _host;
     private readonly Action _openDetail;
     private readonly Action<string>? _publishStatus;
+    private readonly Action<TaskbarDiagnosticEvent>? _publishDiagnostic;
     private readonly Func<IntPtr, Task<TaskbarPanelSnapshot>> _capture;
     private readonly TaskbarCaptureCoordinator _captureCoordinator = new(TimeSpan.FromMilliseconds(250));
     private readonly Dispatcher _dispatcher;
@@ -74,15 +75,18 @@ internal sealed class TaskbarHostRenderer : IDisposable
     /// <param name="host">Taskbar host owned by this renderer.</param>
     /// <param name="openDetail">Callback to open the Detail dashboard.</param>
     /// <param name="publishStatus">Optional status message sink.</param>
+    /// <param name="publishDiagnostic">Optional technical diagnostic sink.</param>
     /// <param name="capture">Host-specific taskbar capture callback.</param>
     /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
     /// <param name="content">Initial shared countdown content.</param>
     internal TaskbarHostRenderer(IntPtr host, Action openDetail, Action<string>? publishStatus,
+        Action<TaskbarDiagnosticEvent>? publishDiagnostic,
         Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
     {
         _host = host;
         _openDetail = openDetail;
         _publishStatus = publishStatus;
+        _publishDiagnostic = publishDiagnostic;
         _capture = capture;
         _dispatcher = dispatcher;
         _content = content;
@@ -217,8 +221,11 @@ internal sealed class TaskbarHostRenderer : IDisposable
         if (_captureTask is null) return;
         if (!_captureTask.IsCompleted)
         {
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted) > TimeSpan.FromSeconds(3))
+            TimeSpan elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted);
+            if (elapsed > TimeSpan.FromSeconds(3))
             {
+                WriteDiagnostic(TaskbarDiagnosticEvents.Capture(
+                    elapsed, timedOut: true, TaskbarCaptureResultDecision.RetainAfterTimeout));
                 if (!HasUnchangedHostGeometry()) HideForPendingLayout();
                 Status("Taskbar sedang tidak merespons. Panel ditahan; widget desktop tetap tersedia.");
             }
@@ -226,8 +233,10 @@ internal sealed class TaskbarHostRenderer : IDisposable
         }
         Task<TaskbarPanelSnapshot> completed = _captureTask;
         _captureTask = null;
-        bool timedOut = System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted) > TimeSpan.FromSeconds(3);
+        TimeSpan captureDuration = System.Diagnostics.Stopwatch.GetElapsedTime(_captureStarted);
+        bool timedOut = captureDuration > TimeSpan.FromSeconds(3);
         TaskbarCaptureResultDecision decision = _captureCoordinator.CompleteCapture(_captureVersion, timedOut);
+        WriteDiagnostic(TaskbarDiagnosticEvents.Capture(captureDuration, timedOut, decision));
         if (decision == TaskbarCaptureResultDecision.DiscardStale)
         {
             _ = completed.Exception;
@@ -243,7 +252,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
         try { ApplySnapshot(completed.GetAwaiter().GetResult()); }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or COMException or ArgumentException)
         {
-            if (!HasUnchangedHostGeometry()) RemoveChild();
+            if (!HasUnchangedHostGeometry()) HideForPendingLayout(TaskbarHideReason.CaptureFailed);
             Status("Panel taskbar belum dapat ditampilkan. Taskbar Windows dan konfigurasi tidak diubah.");
         }
     }
@@ -258,13 +267,13 @@ internal sealed class TaskbarHostRenderer : IDisposable
         if (snapshot.Parent != _host || !TaskbarPanelLayout.Native.IsWindow(snapshot.Parent) ||
             !TaskbarPanelLayout.Native.IsWindowVisible(snapshot.Parent))
         {
-            RemoveChild();
+            HidePanel(TaskbarHideReason.HostUnavailable);
             Status("Taskbar Windows tidak ditemukan. Widget desktop tetap dapat digunakan.");
             return;
         }
         if (snapshot.Slot is not Rect slot)
         {
-            RemoveChild();
+            HidePanel(TaskbarHideReason.PlacementUnavailable);
             Status(snapshot.Message);
             return;
         }
@@ -279,18 +288,20 @@ internal sealed class TaskbarHostRenderer : IDisposable
             slot.Left < 0 || slot.Top < 0 ||
             slot.Right > client.Right || slot.Bottom > client.Bottom || slot.Width <= 0 || slot.Height <= 0)
         {
-            Status(HideForPendingLayout() ? "Panel tetap aktif. Posisi taskbar menunggu pembacaan baru."
+            Status(HideForPendingLayout(TaskbarHideReason.PlacementUnavailable)
+                ? "Panel tetap aktif. Posisi taskbar menunggu pembacaan baru."
                 : "Posisi taskbar berubah atau tersembunyi. Panel menunggu posisi baru.");
             return;
         }
         WatchHost(snapshot.Parent);
         if (TaskbarPanelLayout.Native.GetAncestor(snapshot.Parent, 2) != snapshot.Parent)
         {
-            RemoveChild();
+            HidePanel(TaskbarHideReason.HostUnavailable);
             Status("Host taskbar bukan jendela tingkat atas. Panel menunggu host baru.");
             return;
         }
-        if (_source is not null && !HasPopupOwnership(snapshot.Parent)) RemoveChild();
+        if (_source is not null && !HasPopupOwnership(snapshot.Parent))
+            HidePanel(TaskbarHideReason.OwnershipLost);
         bool sourceCreated = _source is null;
         if (sourceCreated)
         {
@@ -348,6 +359,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
                 PlacementVerified: true,
                 PlacementChanged: placementChanged,
                 Covered: covered));
+        WriteDiagnostic(TaskbarDiagnosticEvents.Layout(visibilityAction));
 
         // Only our HWND moves; neither taskbar nor application buttons are repositioned.
         if (visibilityAction is TaskbarVisibilityRestoreAction.Reposition or TaskbarVisibilityRestoreAction.ShowAndReposition)
@@ -518,6 +530,18 @@ internal sealed class TaskbarHostRenderer : IDisposable
         _publishStatus?.Invoke(text);
     }
 
+    /// <summary>Publishes one technical diagnostic event.</summary>
+    /// <param name="diagnostic">Diagnostic event.</param>
+    private void WriteDiagnostic(TaskbarDiagnosticEvent diagnostic) => _publishDiagnostic?.Invoke(diagnostic);
+
+    /// <summary>Hides and releases the owned popup for a technical reason.</summary>
+    /// <param name="reason">Reason the panel is no longer safe to display.</param>
+    private void HidePanel(TaskbarHideReason reason)
+    {
+        WriteDiagnostic(TaskbarDiagnosticEvents.Hide(reason));
+        RemoveChild();
+    }
+
     /// <summary>Restores the owned popup only when its current visibility is not already valid.</summary>
     /// <returns>True when the popup remains visible.</returns>
     private bool RestorePopupVisibility()
@@ -554,8 +578,9 @@ internal sealed class TaskbarHostRenderer : IDisposable
     }
 
     /// <summary>Hides the panel while layout is pending, or re-pins it when geometry is unchanged.</summary>
+    /// <param name="hideReason">Optional technical reason when the panel is actually hidden.</param>
     /// <returns>True when the panel remains visible.</returns>
-    private bool HideForPendingLayout()
+    private bool HideForPendingLayout(TaskbarHideReason? hideReason = null)
     {
         // Discovery/cover rejection does not hide an independently valid placement.
         // Popup retention re-pins without replaying ShowWindow on an already-visible surface.
@@ -566,8 +591,12 @@ internal sealed class TaskbarHostRenderer : IDisposable
             _source is not null && HasPopupOwnership(_trackedHost))
         {
             TaskbarPanelLayout.Native.ShowWindow(PanelHandle, 0);
+            if (hideReason is TaskbarHideReason reason)
+                WriteDiagnostic(TaskbarDiagnosticEvents.Hide(reason));
             return false;
         }
+        if (hideReason is TaskbarHideReason releaseReason)
+            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(releaseReason));
         RemoveChild();
         return false;
     }
@@ -606,6 +635,10 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly TaskbarPanelHostRegistry<TaskbarHostRenderer> _renderers;
     private readonly Dictionary<DateTime, IReadOnlyList<PrayerEntry>> _schedules = [];
+    private readonly Action<string>? _publishStatus;
+    private readonly Action<TaskbarDiagnosticEvent>? _publishDiagnostic;
+    private readonly TaskbarDiagnosticRateLimiter _diagnosticLimiter = new(TimeSpan.FromSeconds(30));
+    private readonly TaskbarHostStatusState _hostStatusState = new();
     private DateTime _scheduleDay;
     private TaskbarScreenMode _screenMode;
     private bool _disposed;
@@ -620,7 +653,7 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     /// <param name="capture">Optional taskbar capture override (for testing).</param>
     internal TaskbarCountdownPanel(AppSettings settings, Action openDetail, Action<string>? publishStatus,
         Func<IntPtr, TaskbarPanelSnapshot>? capture = null)
-        : this(settings, openDetail, publishStatus, capture, null, null, true, null) { }
+        : this(settings, openDetail, publishStatus, capture, null, null, true, null, null) { }
 
     /// <summary>Initializes the panel; optionally starts the timer immediately.</summary>
     /// <param name="settings">Application settings.</param>
@@ -631,19 +664,23 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     /// <param name="schedule">Optional schedule provider override (for testing).</param>
     /// <param name="start">Start the timer and process an immediate tick when true.</param>
     /// <param name="discoverHosts">Optional host discovery override (for testing).</param>
+    /// <param name="publishDiagnostic">Optional technical diagnostic sink.</param>
     internal TaskbarCountdownPanel(AppSettings settings, Action openDetail, Action<string>? publishStatus,
         Func<IntPtr, TaskbarPanelSnapshot>? capture, Func<DateTime>? clock,
         Func<DateTime, IReadOnlyList<PrayerEntry>>? schedule, bool start,
-        Func<TaskbarScreenMode, IReadOnlyList<TaskbarHostCandidate>>? discoverHosts = null)
+        Func<TaskbarScreenMode, IReadOnlyList<TaskbarHostCandidate>>? discoverHosts = null,
+        Action<TaskbarDiagnosticEvent>? publishDiagnostic = null)
     {
         _settings = settings;
         _clock = clock;
         _schedule = schedule;
+        _publishStatus = publishStatus;
+        _publishDiagnostic = publishDiagnostic;
         _screenMode = TaskbarPanelPolicy.NormalizeScreenMode(settings.TaskbarWidgetMonitorMode);
         _discoverHosts = discoverHosts ?? TaskbarPanelLayout.DiscoverHosts;
         Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         _renderers = new TaskbarPanelHostRegistry<TaskbarHostRenderer>(
-            host => new TaskbarHostRenderer(host, openDetail, publishStatus,
+            host => new TaskbarHostRenderer(host, openDetail, publishStatus, WriteDiagnostic,
                 capture is null
                     ? ownChild => TaskbarPanelLayout.CaptureHostAsync(host, ownChild)
                     : ownChild => Task.FromResult(capture(ownChild)),
@@ -694,6 +731,25 @@ internal sealed class TaskbarCountdownPanel : IDisposable
         if (_disposed) return;
         IReadOnlyList<TaskbarHostCandidate> hosts = _discoverHosts(_screenMode);
         _renderers.Reconcile(hosts.Select(host => host.Handle).Where(handle => handle != IntPtr.Zero));
+        WriteDiagnostic(TaskbarDiagnosticEvents.HostSelection(_screenMode, hosts));
+        TaskbarHostAvailabilityDecision availability =
+            TaskbarWidgetSupport.EvaluateHostAvailability(hosts.Count > 0);
+        if (_hostStatusState.Update(availability)) PublishStatus(availability.Status);
+        if (!availability.ShowTaskbarPanel)
+            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(TaskbarHideReason.HostUnavailable));
+    }
+
+    /// <summary>Publishes a manager-level status.</summary>
+    /// <param name="text">Status text.</param>
+    private void PublishStatus(string text) => _publishStatus?.Invoke(text);
+
+    /// <summary>Publishes one rate-limited technical diagnostic event.</summary>
+    /// <param name="diagnostic">Diagnostic event.</param>
+    private void WriteDiagnostic(TaskbarDiagnosticEvent diagnostic)
+    {
+        if (_publishDiagnostic is null ||
+            !_diagnosticLimiter.ShouldWrite(diagnostic.Key, DateTimeOffset.UtcNow)) return;
+        _publishDiagnostic(diagnostic);
     }
 
     /// <summary>Calculates shared content once and updates every renderer.</summary>

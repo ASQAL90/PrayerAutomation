@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarWidgetSupport.cs" Link="TaskbarWidgetSupport.cs" />
   </ItemGroup>
 </Project>

@@ -35,6 +35,7 @@ public partial class App : Application
     private ScheduleWidgetWindow? _taskbarWidget;
     private TaskbarCountdownPanel? _taskbarPanel;
     private (bool Enabled, string Mode, string MonitorMode)? _taskbarAppearancePreview;
+    private string _taskbarStatus = string.Empty;
     /// <summary>Gets the taskbar widget enabled state, honoring an active preview over saved settings.</summary>
     private bool EffectiveTaskbarWidgetEnabled => _taskbarAppearancePreview?.Enabled ?? Settings.TaskbarWidgetEnabled;
     /// <summary>Gets the taskbar widget mode, honoring an active preview over saved settings.</summary>
@@ -257,6 +258,7 @@ public partial class App : Application
     private MainWindow CreateMainWindow()
     {
         var window = new MainWindow(Settings);
+        window.SetTaskbarWidgetStatus(_taskbarStatus);
         string? updateFailure = UpdateApplier.FindLastFailure();
         if (updateFailure is not null)
             window.SetStorageStatus("Pembaruan terakhir gagal dan sudah dikembalikan: " + updateFailure + ".");
@@ -474,7 +476,8 @@ public partial class App : Application
         {
             string mode = EffectiveTaskbarWidgetMode;
             string monitorMode = EffectiveTaskbarWidgetMonitorMode;
-            if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && TaskbarWidgetSupport.Inspect().CanEnable)
+            TaskbarWidgetAvailability availability = TaskbarWidgetSupport.Inspect();
+            if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && availability.CanEnable)
             {
                 if (_taskbarPanel is not null && _taskbarPanel.RendererMode != mode)
                 {
@@ -489,10 +492,11 @@ public partial class App : Application
                         TaskbarWidgetMode = mode,
                         TaskbarWidgetMonitorMode = monitorMode
                     },
-                        ShowTaskbarDetail, null,
+                        ShowTaskbarDetail, PublishTaskbarStatus,
                         null, () => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
                             PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId)).DateTime,
-                        date => PrayerScheduleService.ForDate(date, Settings), true);
+                        date => PrayerScheduleService.ForDate(date, Settings), true,
+                        publishDiagnostic: PublishTaskbarDiagnostic);
                 else
                 {
                     _taskbarPanel.SetScreenMode(TaskbarPanelPolicy.NormalizeScreenMode(monitorMode));
@@ -506,6 +510,10 @@ public partial class App : Application
                 _taskbarPanel = null;
                 _taskbarWidget?.ClosePermanently();
                 _taskbarWidget = null;
+                if (!_isShuttingDown)
+                    PublishTaskbarStatus(EffectiveTaskbarWidgetEnabled && !availability.CanEnable
+                        ? availability.Message
+                        : string.Empty);
             }
         }
         catch (Exception ex)
@@ -516,6 +524,19 @@ public partial class App : Application
             _taskbarPanel = null;
         }
     }
+
+    /// <summary>Publishes the taskbar widget status to the Settings window.</summary>
+    /// <param name="status">User-facing status text.</param>
+    private void PublishTaskbarStatus(string status)
+    {
+        _taskbarStatus = status;
+        _mainWindow?.SetTaskbarWidgetStatus(status);
+    }
+
+    /// <summary>Writes one privacy-safe technical taskbar diagnostic.</summary>
+    /// <param name="diagnostic">Diagnostic event.</param>
+    private static void PublishTaskbarDiagnostic(TaskbarDiagnosticEvent diagnostic) =>
+        AppLogger.WriteInfo(diagnostic.Context, diagnostic.Message);
 
     /// <summary>Shows the taskbar dashboard detail window, creating it if needed.</summary>
     private void ShowTaskbarDetail()

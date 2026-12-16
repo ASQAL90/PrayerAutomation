@@ -682,6 +682,7 @@
                                                 </ComboBox>
                                             </StackPanel>
                                             <TextBlock Name="TaskbarWidgetMonitorHelp" Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
+                                            <TextBlock Name="TaskbarWidgetStatus" AutomationProperties.AutomationId="TaskbarWidgetStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </Grid>
                                 </Grid>
