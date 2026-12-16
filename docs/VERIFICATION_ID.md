@@ -803,6 +803,15 @@ dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.cspro
 - **Tidak dijalankan:** runtime WPF, visual pada Windows, berbagai DPI dan lebar layar, serta pengujian langsung popup di desktop. Status tetap `verification=build-only visual=unverified`.
 - Bukti yang masih diminta dari PC: buka kedua bagian Pengaturan pada DPI dan ukuran layar yang dipakai, periksa ketiga kolom dan callout, tekan **Tampilkan contoh popup**, lalu pastikan pengaturan dan jadwal tidak berubah.
 
+### Build 2.9.8 tahap 12 — 16 Desember 2026 (kotak status tanpa scrollbar internal)
+
+- Cakupan kode: `LockScreenStatusCallout` di `MainWindow.xaml` memakai `MinHeight="120"` tanpa `Height` atau `MaxHeight`, dan `ScrollViewer` internalnya dihapus sehingga `StackPanel` menjadi anak langsung `Border`. Radius `4`, padding `10,8`, margin `0,8,0,0`, teks, dan perilaku pemulihan tidak berubah.
+- Alasan perubahan: tinggi tetap 96 DIP dengan `ScrollViewer` internal memotong pesan status tiga sampai empat baris dan menangkap roda mouse saat kursor di atas kotak. Pengukuran dengan metrik Selawik 14 px pada lebar dalam 514 DIP memperkirakan 3 baris butuh sekitar 96,6 DIP, 4 baris sekitar 116,6 DIP, dan 5 baris berisi path sekitar 136,6 DIP. Tinggi minimum 120 DIP memuat pesan normal terpanjang, sedangkan pesan sangat panjang membuat kotak memanjang.
+- Regression test: `FormTypographySmoke` memeriksa `MinHeight` 120, tidak adanya `Height`/`MaxHeight`, tidak adanya `ScrollViewer` turunan, dan mengukur tiga pesan status nyata melalui layout WPF. Setiap sampel mencetak baris `FORM_STATUS_CALLOUT_HEIGHT`; dua pesan normal terpanjang harus muat dalam tinggi minimum, sedangkan pesan path tidak boleh terpotong. `LockScreenRestorePolicySmoke` dan `LockScreenHistoryDialogSmoke` memeriksa kontrak XAML yang sama.
+- Verifikasi lokal: WPF Release x64 dan x86 selesai dengan 0 warning dan 0 error; 20 proyek smoke selain `SingleInstanceSmoke` berhasil dikompilasi dengan 0 error (satu peringatan CS0067 lama pada shim `LockScreenRestorePolicySmoke`); 10 smoke host lulus dengan exit code 0; `git diff --check` bersih. Log build: `/data/data/com.termux/files/home/AyoJamaah-build-2.9.8-fix8-callout/logs/fix-scrollbar/build-targeted.log` dan `/data/data/com.termux/files/home/AyoJamaah-build-2.9.8-fix8-callout2/logs/final/`.
+- Dokumen yang diperbarui: `docs/release-notes/2.9.8.md`, `docs/CHANGELOG.md`, `docs/UI_ACCEPTANCE_ID.md` (U20), serta catatan pembaruan di dokumen desain dan rencana callout.
+- **Tidak dijalankan:** runtime WPF, pengukuran `FORM_STATUS_CALLOUT_HEIGHT`, roda mouse di atas kotak status, DPI campuran, dan tampilan tema di Windows. Status tetap `verification=build-only visual=unverified` sampai hasil Windows atau GitHub Actions tersedia.
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.

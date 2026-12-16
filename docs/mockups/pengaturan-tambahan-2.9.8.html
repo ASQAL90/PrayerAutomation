@@ -91,9 +91,9 @@
   .after .actions-cell { grid-area: actions; min-width: 0; }
   .after .repair-cell { grid-area: repair; min-width: 0; }
 
-  /* Tinggi baris 1 dipatok oleh pratinjau 16:9 di kiri; ruang status diberi tinggi tetap
-     supaya pesan pendek/panjang tidak menggeser baris 2. */
-  .after .statusbox { min-height: 96px; }
+  /* Tinggi baris 1 dipatok oleh pratinjau 16:9 di kiri; ruang status diberi tinggi minimum
+     120 px supaya pesan normal muat tanpa scrollbar sendiri. */
+  .after .statusbox { min-height: 120px; }
   .after .repairbox { margin-top: 0; }
 
   .col { min-width: 0; }
@@ -329,7 +329,7 @@
   <h3>Catatan desain (bukan bagian jendela)</h3>
   <ul>
     <li><strong>Blok perbaikan sejajar tombol kiri:</strong> teks “Jika Windows masih menampilkan gambar lama…” dan tombol “Perbaiki mode layar kunci…” berada di baris grid yang sama dengan kumpulan tombol uji di kolom kiri. Karena tinggi baris pertama ditentukan pratinjau 16:9 (bukan teks), pesan status yang berubah panjang tidak lagi menggeser area tombol perbaikan naik-turun.</li>
-    <li><strong>Ruang status diberi tinggi tetap:</strong> kotak “Status uji dan pemulihan” memakai tinggi minimum yang menampung pesan terpanjang pada lebar ini, jadi pesan pendek tidak memperkecil kotak dan pesan normal tidak menambah tinggi.</li>
+    <li><strong>Ruang status punya tinggi minimum:</strong> kotak “Status uji dan pemulihan” memakai tinggi minimum 120 DIP yang menampung pesan normal terpanjang pada lebar ini, tanpa scrollbar sendiri. Pesan pendek tidak memperkecil kotak, sedangkan pesan sangat panjang seperti path membuat kotak memanjang.</li>
     <li><strong>Ruang kosong dihapus:</strong> <code>MinHeight 58</code> pada kolom kanan diganti isi nyata, jadi tidak ada area kosong besar di kanan saat kolom kiri lebih tinggi.</li>
     <li><strong>Mode dibuat menonjol:</strong> “Mode Windows saat ini: …” tampil sebagai pil beraksen (garis kiri 3 px, latar callout, teks tebal). Saat gambar aplikasi masih aktif atau mode dikelola kebijakan, pil berubah warna peringatan.</li>
     <li><strong>Saat sholat atau uji 1 menit:</strong> mode tetap tertulis <strong>Picture (gambar)</strong>, karena Windows memang memakai gambar. Label tambahan “gambar sholat aktif” dan status sisa waktu menjelaskan bahwa yang aktif adalah gambar sholat sementara, bukan foto pilihan pengguna.</li>

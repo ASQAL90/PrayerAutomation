@@ -18,6 +18,8 @@ Perubahan ini menyatukan callout dalam satu bahasa visual:
 
 Tujuan ini tidak mencakup perubahan layout, perilaku pengingat, pemulihan lockscreen, installer, atau updater.
 
+Pembaruan 16 Desember 2026: setelah uji PC, kotak **Status uji dan pemulihan** yang semula berukuran tetap 96 DIP dengan `ScrollViewer` internal tidak lagi memakai scrollbar sendiri. Kotak memakai tinggi minimum 120 DIP dan tumbuh bila pesan sangat panjang, sehingga pesan biasa muat tanpa gulir dan roda mouse di atasnya tetap menggulir halaman Pengaturan.
+
 ## Keputusan produk
 
 Pengguna melihat dua keluarga callout:

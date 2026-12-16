@@ -15,6 +15,7 @@
 - Versi produk tetap `2.9.8`.
 - Baseline produksi awal adalah `c3e1f96d1edfdae1d8efe50426d15e72e2518e0e`.
 - Teks, urutan, radius, padding, margin, lebar, tinggi, dan perilaku callout tidak berubah.
+- Pembaruan 16 Desember 2026 setelah uji PC: kotak **Status uji dan pemulihan** tidak lagi memakai tinggi tetap 96 DIP dengan `ScrollViewer` internal. Kotak memakai `MinHeight="120"`, tumbuh bila pesan sangat panjang, dan tidak menangkap roda mouse.
 - `ReminderPreviewCallout` dan `LockScreenHistoryCallout` memakai `InfoCallout`.
 - `LockScreenModePill`, `LockScreenStatusCallout`, `LockScreenRepairCallout`, dan `ModePill` memakai `StatusCallout` atau `WarningStatusCallout`.
 - `DoneBanner` dan `WarnBox` tetap memakai warna semantik serta border 1 px.
@@ -116,7 +117,7 @@ Pada loop yang sama, pastikan `PrimaryTextBrush` dan `MutedTextBrush` masing-mas
 | --- | --- |
 | `ReminderPreviewCallout` | Margin `8,0,0,0`, radius `4`, padding `12` |
 | `LockScreenModePill` | Radius `4`, padding `9,6`, margin `0,8,0,6` |
-| Kotak status uji | Tinggi `96`, radius `4`, padding `10,8`, margin `0,8,0,0` |
+| Kotak status uji | Tinggi minimum `120`, tanpa `MaxHeight`, tanpa `ScrollViewer` internal, radius `4`, padding `10,8`, margin `0,8,0,0` |
 | Kotak perbaikan | Radius `4`, padding `10,8`, margin `0,10,0,0` |
 | `LockScreenHistoryCallout` | Radius sama dengan resource `CardCornerRadius`, padding `10`, margin `0,10,0,0` |
 | `ModePill` jendela perbaikan | Ukuran `258x52`, radius `6`, padding `9,5` |
