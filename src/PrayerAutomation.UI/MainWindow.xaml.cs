@@ -189,7 +189,8 @@ public partial class MainWindow : Window
                 WindowState = _lastNonMinimizedWindowState;
                 return;
             }
-            if (!TrySaveSettings() && !ConfirmUnsavedSettingsChanges()) return;
+            // Never commit a valid draft silently on minimize: the prompt decides.
+            if (!ConfirmUnsavedSettingsChanges()) return;
             RestoreSavedSettingsPreview();
             Hide();
         };
@@ -239,10 +240,18 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    /// <summary>Re-measures storage and lock-screen state after the window is reopened from the tray.</summary>
+    internal void RefreshStorageAndSafety()
+    {
+        RefreshStorageSummary();
+        RefreshLockScreenSafety();
+    }
+
     /// <summary>Selects the settings tab, which is the last tab.</summary>
     internal void SelectSettingsTab()
     {
         MainTabs.SelectedIndex = 3;
+        RefreshStorageAndSafety();
         Activate();
     }
 
@@ -1667,10 +1676,38 @@ public partial class MainWindow : Window
     private async void LockScreenTestNow_Click(object sender, RoutedEventArgs e)
     {
         RefreshLockScreenSafety();
-        if (!LockScreenTestNowButton.IsEnabled) return;
+        if (_lockScreenTestInProgress) return;
         if (Application.Current is not App app)
         {
             LockScreenStatus.Text = "Uji hanya tersedia saat aplikasi berjalan penuh.";
+            return;
+        }
+
+        // The box can be ticked without pressing Save. Running the test then looked like
+        // it worked while the scheduler refused the write, so require saved consent and
+        // offer to save it right here.
+        LockScreenSafetyInfo safety = _inspectLockScreenSafety();
+        bool savedConsent = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
+        if (!savedConsent)
+        {
+            if (LockScreenCheckBox.IsChecked != true)
+            {
+                LockScreenStatus.Text = "Centang \"Izinkan aplikasi mengganti sementara gambar layar kunci\" " +
+                    "lebih dulu, lalu simpan pengaturan.";
+                return;
+            }
+            AppLogger.WriteInfo("lock-screen.test.gate", "result=skipped reason=unsaved-consent");
+            if (!ConfirmSavedConsentBeforeTest()) return;
+            RefreshLockScreenSafety();
+            savedConsent = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
+        }
+        if (!LockScreenSettingsGate.CanRunLiveTest(savedConsent, safety.ManagedByPolicy,
+                safety.CanChangeTemporarily, _lockScreenTestInProgress))
+        {
+            AppLogger.WriteInfo("lock-screen.test.gate", "result=skipped reason=not-allowed");
+            LockScreenStatus.Text = safety.ManagedByPolicy
+                ? "Perangkat ini dikelola kebijakan organisasi; gambar lock screen tidak diubah. Hubungi admin IT."
+                : "Uji belum bisa dijalankan karena Windows tidak mengizinkan gambar sementara di perangkat ini.";
             return;
         }
         if (!ConfirmDialog.Ask(this, "Coba gambar sholat",
@@ -1680,7 +1717,6 @@ public partial class MainWindow : Window
             return;
 
         RefreshLockScreenSafety();
-        if (!LockScreenTestNowButton.IsEnabled) return;
         _lockScreenTestInProgress = true;
         LockScreenTestNowButton.IsEnabled = false;
         LockScreenStatus.Text = "Memasang gambar uji selama satu menit…";
@@ -1718,7 +1754,8 @@ public partial class MainWindow : Window
             }
             else if (result == LockScreenTransactionResult.PreviousImageUnverified)
             {
-                LockScreenStatus.Text = LockScreenRestoreStatus.PreviousImageUnverified;
+                LockScreenStatus.Text = "Windows tidak memberi gambar layar kunci sebelumnya yang bisa dibuktikan, " +
+                    "jadi gambar uji tidak dipasang dan mode tidak diubah. Buka Perbaiki mode layar kunci untuk melihat penyebabnya.";
             }
             else
             {
@@ -1786,26 +1823,40 @@ public partial class MainWindow : Window
         bool alreadyEnabled = _settings.LockScreenOptIn && _settings.LockScreenEnabled;
         LockScreenCheckBox.IsEnabled = !safety.ManagedByPolicy && (safety.CanChangeTemporarily || alreadyEnabled);
         bool consentChecked = LockScreenCheckBox.IsChecked == true && LockScreenCheckBox.IsEnabled;
-        bool actionsEnabled = consentChecked && alreadyEnabled && !_lockScreenTestInProgress;
+        // The live test stays clickable so the handler can explain what is missing and
+        // offer to save the consent. Saved consent is enforced inside the handler.
         if (LockScreenTestNowButton is not null)
-            LockScreenTestNowButton.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
-        if (LockScreenDurationBox is not null) LockScreenDurationBox.IsEnabled = actionsEnabled && safety.CanChangeTemporarily;
+            LockScreenTestNowButton.IsEnabled = !_lockScreenTestInProgress && !safety.ManagedByPolicy &&
+                safety.CanChangeTemporarily;
+        if (LockScreenDurationBox is not null)
+            LockScreenDurationBox.IsEnabled = consentChecked && !_lockScreenTestInProgress &&
+                safety.CanChangeTemporarily;
+        // History cleanup is diagnostic. It must never depend on the consent checkbox or
+        // on resetting the settings; only its own running work disables it.
         if (ClearLockScreenHistoryButton is not null)
-            ClearLockScreenHistoryButton.IsEnabled = actionsEnabled && !_lockScreenHistoryInProgress;
-        LockScreenSafetyText.Text = safety.Message;
+            ClearLockScreenHistoryButton.IsEnabled = LockScreenSettingsGate.CanClearHistory(_lockScreenHistoryInProgress);
+        // The mode pill carries the headline; the old safety text keeps the detail so the
+        // history dialog and diagnostic export still read safety.Message untouched.
+        LockScreenSafetyModeText.Text = LockScreenModeNames.Describe(safety.BackgroundMode);
+        LockScreenModePill.Style = (Style)FindResource(
+            safety.ManagedByPolicy ? "WarningStatusCallout" : "StatusCallout");
+        LockScreenSafetyModeTag.Visibility =
+            safety.IsAppTemporaryImage && !safety.ManagedByPolicy ? Visibility.Visible : Visibility.Collapsed;
+        LockScreenSafetyText.Text = string.IsNullOrWhiteSpace(safety.ModeDetail) ? safety.Message : safety.ModeDetail;
         if (status is not null) LockScreenStatus.Text = status;
         if (LockScreenOptOutButton is not null)
         {
             LockScreenOptOutButton.Visibility = safety.ManagedByPolicy || alreadyEnabled
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            LockScreenOptOutButton.IsEnabled = actionsEnabled;
+            LockScreenOptOutButton.IsEnabled = alreadyEnabled && !_lockScreenTestInProgress;
         }
         if (LockScreenCancelRecoveryButton is not null)
         {
+            bool pendingRecovery = Application.Current is App currentApp && currentApp.HasPendingLockScreenRecovery;
             LockScreenCancelRecoveryButton.Visibility = Visibility.Visible;
-            LockScreenCancelRecoveryButton.IsEnabled = actionsEnabled &&
-                Application.Current is App app && app.HasPendingLockScreenRecovery;
+            LockScreenCancelRecoveryButton.IsEnabled = !safety.ManagedByPolicy &&
+                !_lockScreenTestInProgress && pendingRecovery;
         }
     }
 
@@ -1818,6 +1869,9 @@ public partial class MainWindow : Window
         if (!immediate && now < _nextLockScreenModeCheck) return;
         _nextLockScreenModeCheck = now + 5000;
         RefreshLockScreenSafety();
+        // The size line sits next to the mode text, so both must age together. Scans
+        // run only while the settings tab is visible and at most once per five seconds.
+        RefreshStorageSummary();
     }
 
     /// <summary>Restores the lock-screen image immediately, without waiting for the scheduled restore.</summary>
@@ -1839,12 +1893,13 @@ public partial class MainWindow : Window
         if (result == LockScreenTransactionResult.NoActiveTransaction)
             LockScreenStatus.Text = "Tidak ada gambar sholat sementara yang perlu dikembalikan.";
         RefreshLockScreenSafety(LockScreenStatus.Text);
+        RefreshStorageSummary();
     }
 
     /// <summary>Clears a stuck lock-screen restore journal after an explicit, informed confirmation.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
-    private void LockScreenCancelRecovery_Click(object sender, RoutedEventArgs e)
+    private async void LockScreenCancelRecovery_Click(object sender, RoutedEventArgs e)
     {
         if (Application.Current is not App app) return;
         if (!ConfirmDialog.Ask(this, "Batalkan pemulihan lock screen",
@@ -1854,7 +1909,7 @@ public partial class MainWindow : Window
             "tidak bisa dipastikan kembali.",
             "Batalkan pemulihan"))
             return;
-        app.CancelLockScreenRecovery();
+        await app.CancelLockScreenRecoveryAsync();
         LockScreenCheckBox.IsChecked = false;
         RefreshLockScreenSafety("Pemulihan lock screen dibatalkan; catatan pemulihan dihapus dan fitur gambar dimatikan.");
     }
@@ -1958,7 +2013,7 @@ public partial class MainWindow : Window
     private async void ClearCache_Click(object sender, RoutedEventArgs e)
     {
         if (!ConfirmDialog.Ask(this, "Bersihkan cache & log",
-            "Hapus log, unduhan pembaruan, dan salinan gambar milik aplikasi yang sudah tidak dipakai? Pembersihan ini tidak menunggu tujuh hari.\n\n" +
+            "Hapus log, unduhan pembaruan, dan salinan gambar milik aplikasi yang sudah tidak dipakai? Pembersihan ini tidak menunggu 48 jam.\n\n" +
             "Pengaturan, jadwal, gambar aktif, dan berkas pemulihan tetap disimpan. Untuk menghapus entri riwayat Windows, pilih Bersihkan riwayat gambar layar kunci.",
             "Bersihkan"))
             return;
@@ -1987,20 +2042,26 @@ public partial class MainWindow : Window
         LockScreenHistoryStatusText.Text = "Memeriksa riwayat…";
         try
         {
-            IReadOnlyList<LockScreenHistorySlot> slots = await app.GetLockScreenHistorySlotsAsync();
-            if (slots.Count == 0)
+            LockScreenHistoryView view = await app.GetLockScreenHistoryViewAsync();
+            if (view.IsEmpty && view.UnknownSlots.Count == 0)
             {
                 LockScreenHistoryStatusText.Text = "Tidak ada slot riwayat yang perlu dibersihkan.";
                 return;
             }
-            var dialog = new LockScreenHistoryCleanupWindow(slots) { Owner = this };
+            var dialog = new LockScreenHistoryCleanupWindow(view)
+            {
+                Owner = this,
+                ReloadAsync = _ => app.GetLockScreenHistoryViewAsync()
+            };
             if (dialog.ShowDialog() != true)
             {
                 LockScreenHistoryStatusText.Text = "Pembersihan dibatalkan.";
                 return;
             }
-            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(
-                slots.Where(slot => dialog.SelectedSlots.Contains(slot.SlotName, StringComparer.OrdinalIgnoreCase)).ToArray());
+            // Use the slot records the dialog last displayed: a reload may have
+            // replaced the generation read before the dialog opened.
+            LockScreenHistorySlot[] selected = dialog.SelectedSlotObjects.ToArray();
+            LockScreenHistoryCleanupOutcome outcome = await app.DeleteLockScreenHistorySlotsAsync(selected);
             LockScreenHistoryStatusText.Text = outcome.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -2014,7 +2075,24 @@ public partial class MainWindow : Window
         {
             _lockScreenHistoryInProgress = false;
             RefreshLockScreenSafety();
+            // Removing slots changes the lock-screen image folder size shown next to the mode.
+            RefreshStorageSummary();
         }
+    }
+
+    /// <summary>Opens the guided repair window for Picture, Slideshow, and Spotlight.</summary>
+    private void LockScreenModeRepair_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new LockScreenModeRepairWindow(() =>
+            Application.Current is App app && app.HasPendingLockScreenRecovery)
+        {
+            Owner = this
+        };
+        window.ShowDialog();
+        if (!string.IsNullOrWhiteSpace(window.ResultMessage))
+            LockScreenStatus.Text = window.ResultMessage;
+        RefreshLockScreenSafety();
+        RefreshStorageSummary();
     }
 
     /// <summary>Resets all settings to factory defaults after confirmation.</summary>
@@ -3227,6 +3305,18 @@ public partial class MainWindow : Window
     /// <param name="e">Routed event arguments.</param>
     private void SaveSettings_Click(object sender, RoutedEventArgs e) => TrySaveSettings();
 
+    /// <summary>Shows a sample prayer popup from the current form without saving the settings.</summary>
+    private void TryReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(ReminderMinutesBox.SelectedValue?.ToString(), out int minutes))
+            minutes = _settings.ReminderMinutes;
+        TimeSpan prayerTime = DateTime.Now.AddMinutes(minutes).TimeOfDay;
+        string message = ReminderDeliveryLogic.FormatMessage(ReminderMessageBox.Text,
+            "Dhuhr", "Dzuhur", prayerTime, minutes, LocationNameBox.Text);
+        ReminderPopup.Show("Dzuhur", message,
+            () => AppLogger.WriteInfo("reminder.preview", "key=Dhuhr"));
+    }
+
     /// <summary>Validates, normalizes, and persists the settings form; refreshes dependent views.</summary>
     /// <returns>True when settings were saved.</returns>
     private bool TrySaveSettings()
@@ -3752,6 +3842,35 @@ public partial class MainWindow : Window
         return dialog.Choice;
     }
 
+    /// <summary>
+    /// Offers to save the ticked lock-screen consent before a live test runs. The test
+    /// refuses to start with an unsaved permission, so the dialog names that reason and
+    /// keeps the usual save/discard/cancel choices.
+    /// </summary>
+    /// <returns>True when the settings were saved and the test may continue.</returns>
+    private bool ConfirmSavedConsentBeforeTest()
+    {
+        if (!IsVisible) Show();
+        Activate();
+        var dialog = new UnsavedChangesDialog(discardOnly: false,
+            message: "Izin gambar layar kunci baru dicentang di form dan belum disimpan. " +
+                "Uji satu menit hanya bisa berjalan setelah izin disimpan.",
+            saveLabel: "Simpan pengaturan", discardLabel: "Batalkan perubahan",
+            title: "Simpan izin sebelum uji") { Owner = this };
+        dialog.ShowDialog();
+        switch (dialog.Choice)
+        {
+            case UnsavedChangesChoice.Save:
+                return TrySaveSettings();
+            case UnsavedChangesChoice.Discard:
+                RestoreSavedSettingsPreview();
+                LockScreenStatus.Text = "Perubahan form dibatalkan; izin tersimpan tidak berubah.";
+                return false;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Requests application shutdown from the exit button.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
@@ -3834,7 +3953,8 @@ public partial class MainWindow : Window
             return;
         }
         e.Cancel = true;
-        if (!TrySaveSettings() && !ConfirmUnsavedSettingsChanges()) return;
+        // Closing to the tray must not commit a valid draft without asking.
+        if (!ConfirmUnsavedSettingsChanges()) return;
         RestoreSavedSettingsPreview();
         Hide();
         FooterStatus.Text = "Aplikasi tetap aktif di area notifikasi sistem.";

@@ -177,7 +177,7 @@ internal static class LockScreenNativeBoundarySmoke
     private static byte[] RedPixelBitmap() => Convert.FromHexString(
         "424D3A0000000000000036000000280000000100000001000000010018000000000004000000000000000000000000000000000000000000FF00");
 
-    internal static async Task VerifyMissingPictureImageUsesFallbackAsync(string root)
+    internal static async Task VerifyMissingPictureImageBlocksRestoreAsync(string root)
     {
         foreach (string fallback in new[] { "valid", "known-prayer", "invalid", "missing" })
         {
@@ -205,41 +205,41 @@ internal static class LockScreenNativeBoundarySmoke
             DateTimeOffset start = new(2026, 10, 22, 5, 0, 0, TimeSpan.Zero);
 
             Require(await transaction.BeginOrExtendAsync(prayerImage, start, CancellationToken.None)
-                == LockScreenTransactionResult.Applied && store.Load() is { PreviousImageUnavailable: true } snapshot &&
-                (snapshot.BridgeImageSource == LockScreenBridgeSource.WindowsFallback) == (fallback == "valid"),
-                "A missing Picture original still applies, accepting only a valid, independent Z copy: " + fallback);
+                == LockScreenTransactionResult.Applied && store.Load() is
+                { PreviousImageUnavailable: true, BridgeImageSource: LockScreenBridgeSource.None },
+                "A missing Picture original may apply, but an unproven Z copy must not become restore provenance: " + fallback);
             string? selectedMosque = store.Load()!.FallbackMosqueResource;
-            // Replace Windows' Z file after apply. Restore must use the already journaled copy.
-            if (fallback == "valid") File.WriteAllText(z, "windows-reused-z");
             DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
             Require(await transaction.RecoverAsync(true, expiry, CancellationToken.None) == LockScreenTransactionResult.PendingVerification &&
                     store.Load()?.MosqueImage?.Path == native.CurrentImagePath,
-                "While still locked, show the mosque even with a valid Z backup.");
+                "While still locked, show the mosque when no user-owned source is proven.");
             string? shownMosquePath = native.CurrentImagePath;
             locked = false;
-            Require(await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None) == LockScreenTransactionResult.Restored &&
-                transaction.LastRestoreUsedPictureFallback && native.ModeFlags == (0, 0) && store.Load() is null &&
-                File.Exists(native.CurrentImagePath), "Picture restoration must retain its active fallback.");
+            Require(await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None) ==
+                    LockScreenTransactionResult.PreviousImageUnverified &&
+                    store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                    native.ModeFlags == (0, 0) && native.CurrentImagePath == shownMosquePath,
+                "Unlock must keep the restore journal blocked instead of installing a cache fallback.");
             using Stream mosque = LockScreenBundledAssets.OpenFallbackMosque(selectedMosque);
-            string expectedHash = Convert.ToHexString(fallback == "valid" ? SHA256.HashData(originalFallback) : SHA256.HashData(mosque));
+            string expectedHash = Convert.ToHexString(SHA256.HashData(mosque));
             Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(native.CurrentImagePath!))) == expectedHash &&
-                (fallback == "valid" ? !File.Exists(shownMosquePath) : native.CurrentImagePath == shownMosquePath) &&
-                (fallback == "valid" ? File.ReadAllText(z) == "windows-reused-z" :
-                    fallback == "missing" ? !File.Exists(z) : File.ReadAllBytes(z).SequenceEqual(originalFallback)),
-                "Restore must choose the pre-apply Z copy or mosque without writing Windows' Z file.");
+                (fallback == "missing" ? !File.Exists(z) : File.ReadAllBytes(z).SequenceEqual(originalFallback)),
+                "A blocked restore must leave the Windows Z slot untouched and must not install its bytes.");
         }
-        Console.WriteLine("PASS: locked Picture shows the mosque; after unlock it restores the pre-apply Z copy or retains the active mosque.");
+        Console.WriteLine("PASS: locked Picture shows the mosque; an unproven cache fallback leaves the restore blocked and the Z slot untouched.");
     }
 
-    internal static async Task VerifyUnlockHistoryFallbackAsync(string root)
+    internal static async Task VerifyHistoryFallbackIsNeverRestoreSourceAsync(string root)
     {
         foreach (var mode in new[] { (0, 0), (1, 0), (0, 1) })
         {
-            string directory = Path.Combine(root, "unlock-history-" + mode);
+            string directory = Path.Combine(root, "history-not-restore-source-" + mode);
             string cache = Path.Combine(directory, "ReadOnly");
-            string eligible = WriteSlot("LockScreen_B", RedPixelBitmap());
+            byte[] eligibleBytes = RedPixelBitmap();
+            byte[] fallbackBytes = [0xFF, 0xD8, 0xFF, 0xE0];
+            string eligible = WriteSlot("LockScreen_B", eligibleBytes);
             string prayer = WriteSlot("LockScreen_A", [8, 4, 2, 1]);
-            WriteSlot("LockScreen_Z", [0xFF, 0xD8, 0xFF, 0xE0]);
+            string fallback = WriteSlot("LockScreen_Z", fallbackBytes);
             var native = new IsolatedLockScreenPlatform { ModeFlags = mode, FailCaptureStream = true };
             var store = new FileLockScreenRestoreStore(directory);
             bool locked = true;
@@ -248,16 +248,22 @@ internal static class LockScreenNativeBoundarySmoke
             DateTimeOffset start = DateTimeOffset.UtcNow;
             Require(await transaction.BeginOrExtendAsync(prayer, start, CancellationToken.None) == LockScreenTransactionResult.Applied,
                 "No original or Z must still allow apply.");
-            DateTimeOffset expiry = store.Load()!.RestoreAtUtc;
-            await transaction.RecoverAsync(true, expiry, CancellationToken.None);
-            string mosque = native.CurrentImagePath!;
+            int imageWriteCalls = native.ImageWriteCalls;
+            int modeWriteCalls = native.ModeWriteCalls;
+
             locked = false;
-            LockScreenTransactionResult restored = await transaction.RecoverAsync(true, expiry.AddSeconds(1), CancellationToken.None);
-            bool usesEligible = File.ReadAllBytes(native.CurrentImagePath!).SequenceEqual(File.ReadAllBytes(eligible));
-            Require(restored == LockScreenTransactionResult.Restored &&
-                native.ModeFlags == mode && store.Load() is null && !File.Exists(mosque) &&
-                usesEligible && File.Exists(prayer),
-                $"Unlock must restore {mode}; result={restored}, flags={native.ModeFlags}, history={usesEligible}, mosque-retained={File.Exists(mosque)}.");
+            LockScreenTransactionResult restored = await transaction.RestoreAsync(CancellationToken.None);
+
+            Require(restored == LockScreenTransactionResult.PreviousImageUnverified &&
+                store.Load() is { RestoreBlockedReason: LockScreenRestoreStatus.BlockedNoVerifiedSource } &&
+                native.ImageWriteCalls == imageWriteCalls && native.ModeWriteCalls == modeWriteCalls &&
+                File.ReadAllBytes(eligible).SequenceEqual(eligibleBytes) &&
+                File.ReadAllBytes(fallback).SequenceEqual(fallbackBytes) &&
+                native.CurrentImagePath is not null &&
+                !File.ReadAllBytes(native.CurrentImagePath).SequenceEqual(eligibleBytes) &&
+                File.Exists(prayer),
+                $"A Windows history slot must never become a restore source for {mode}; result={restored}, " +
+                $"image-writes={native.ImageWriteCalls}, mode-writes={native.ModeWriteCalls}.");
 
             string WriteSlot(string name, byte[] bytes)
             {
@@ -268,7 +274,7 @@ internal static class LockScreenNativeBoundarySmoke
                 return image;
             }
         }
-        Console.WriteLine("PASS: Picture, Slideshow and Spotlight use eligible history after unlock when original and Z are unavailable.");
+        Console.WriteLine("PASS: Windows history and fallback slots remain untouched and blocked when no user-owned restore source is proven.");
     }
 
     /// <summary>Verifies Picture mode capture stores a verified copy of the original image and restore returns it.</summary>
@@ -595,9 +601,18 @@ internal static class LockScreenNativeBoundarySmoke
 internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
 {
     internal bool SpotlightCreativeAvailable { get; set; } = true;
+    internal bool? SpotlightCreativeMatchOverride { get; set; }
+    internal int SpotlightCreativeMatchCalls { get; private set; }
+    internal string? LastSpotlightCreativeHash { get; private set; }
 
-    public bool MatchesSpotlightCreative(string sha256) => SpotlightCreativeAvailable &&
-        sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+    public bool MatchesSpotlightCreative(string sha256)
+    {
+        SpotlightCreativeMatchCalls++;
+        LastSpotlightCreativeHash = sha256;
+        if (SpotlightCreativeMatchOverride is { } overridden) return overridden;
+        return SpotlightCreativeAvailable &&
+            sha256 == Convert.ToHexString(SHA256.HashData(CaptureStreamBytes));
+    }
 
     /// <summary>Slideshow and spotlight mode flags currently reported by the fake.</summary>
     internal (int SlideshowEnabled, int SpotlightEnabled) ModeFlags { get; set; }
@@ -605,18 +620,24 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal string? CurrentImagePath { get; set; }
     /// <summary>Path that models a missing previous Picture source; reading it throws like the production native platform.</summary>
     internal string? MissingImagePath { get; set; }
+    /// <summary>Optional failure returned while reading the current local image path.</summary>
+    internal Exception? CurrentImagePathFailure { get; set; }
     /// <summary>When true, Spotlight mode hides the image URI after mode writes.</summary>
     internal bool HideImageInSpotlight { get; set; }
     /// <summary>Number of restore setters that should reject before falling back to the file setter.</summary>
     internal int RestoreWriteFailures { get; set; }
     /// <summary>When true, the first Spotlight mode write throws once after restoring Spotlight.</summary>
     internal bool FailOnceAfterSpotlightModeWrite { get; set; }
+    /// <summary>When true, a mode read after an image write throws a transient I/O failure.</summary>
+    internal bool FailModeReadAfterImageWrite { get; set; }
     /// <summary>Number of confirmed mode writes.</summary>
     internal int ModeWriteCalls { get; private set; }
     /// <summary>Number of individual mode-flag value writes.</summary>
     internal int ModeValueWriteCalls { get; private set; }
     /// <summary>Number of mode-flag value writes performed by the most recent <see cref="WriteModeFlags"/> call.</summary>
     internal int LastModeValueWriteCalls { get; private set; }
+    /// <summary>Number of mode-flag reads.</summary>
+    internal int ModeReadCalls { get; private set; }
     /// <summary>Number of ownership-guard invocations.</summary>
     internal int ModeGuardCalls { get; private set; }
     /// <summary>Number of compatibility reads for mode flag values.</summary>
@@ -643,13 +664,20 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     public bool IsSupported() => true;
     /// <summary>Returns the fake mode flags.</summary>
     /// <returns>The slideshow and spotlight mode flags.</returns>
-    public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags() => ModeFlags;
+    public (int SlideshowEnabled, int SpotlightEnabled) ReadModeFlags()
+    {
+        ModeReadCalls++;
+        if (FailModeReadAfterImageWrite && ImageWriteCalls > 0)
+            throw new IOException("Synthetic transient mode verification failure.");
+        return ModeFlags;
+    }
     /// <summary>Returns the fake current image path, counting the read.</summary>
     /// <returns>The current image path.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the synthetic image URI is unavailable.</exception>
     public string GetCurrentLocalImagePath()
     {
         ImageReadCalls++;
+        if (CurrentImagePathFailure is not null) throw CurrentImagePathFailure;
         if (CurrentImagePath is not null) return CurrentImagePath;
         if (MissingImagePath is not null)
             throw new FileNotFoundException("Synthetic missing lock-screen image file.", MissingImagePath);
@@ -660,6 +688,8 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     internal byte[] CaptureStreamBytes { get; set; } = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
     /// <summary>When true, the synthetic stream capture fails instead of writing bytes.</summary>
     internal bool FailCaptureStream { get; set; }
+    /// <summary>Optional failure returned while capturing the synthetic lock-screen stream.</summary>
+    internal Exception? CaptureStreamFailure { get; set; }
     /// <summary>Number of synthetic stream captures attempted.</summary>
     internal int CaptureStreamCalls { get; private set; }
     internal string? RenderedHashOverride { get; set; }
@@ -680,6 +710,7 @@ internal sealed class IsolatedLockScreenPlatform : ILockScreenNativePlatform
     {
         CaptureStreamCalls++;
         cancellationToken.ThrowIfCancellationRequested();
+        if (CaptureStreamFailure is not null) throw CaptureStreamFailure;
         if (FailCaptureStream) throw new InvalidOperationException("Synthetic lock-screen stream unavailable.");
         byte[] bytes = RenderedImagePath is null ? CaptureStreamBytes : File.ReadAllBytes(RenderedImagePath);
         await File.WriteAllBytesAsync(destinationPath, bytes, cancellationToken).ConfigureAwait(false);

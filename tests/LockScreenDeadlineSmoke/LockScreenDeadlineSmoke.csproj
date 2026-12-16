@@ -16,13 +16,22 @@
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="Production/LockScreenBackgroundMode.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="Production/LockScreenImageWorkflow.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="Production/LockScreenRestoreStatus.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreSourcePolicy.cs" Link="Production/LockScreenRestoreSourcePolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="Production/LockScreenRestoreStore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="Production/ILockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs" Link="Production/LockScreenNativePlatform.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WindowsLockScreenImageBackend.cs" Link="Production/WindowsLockScreenImageBackend.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="Production/LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairUiPolicy.cs" Link="Production/LockScreenRepairUiPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="Production/LockScreenRepairProvenanceStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="Production/LockScreenRepairCopyPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="Production/LockScreenRepairRecoveryPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenBundledAssets.cs" Link="Production/LockScreenBundledAssets.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="Production/LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="Production/LockScreenCacheAtomicReplacement.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="Production/LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="Production/LockScreenCacheProofPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="Production/LockScreenPathSafetyPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="Production/LockScreenCachePermissionClient.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionHelper.cs" Link="Production/LockScreenCachePermissionHelper.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanup.cs" Link="Production/LockScreenHistoryCleanup.cs" />

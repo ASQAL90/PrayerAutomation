@@ -243,6 +243,26 @@ internal static class Program
         Check("minimize_cancel_preserves_invalid_entire_draft",Control<TextBox>("ReminderMessageBox").Text == "Invalid draft retained when minimized" && Control<ComboBox>("ReminderMinutesBox").SelectedValue?.ToString() == "not a number");
         Check("minimize_dirty_check_never_validates_or_saves",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && Json() == saved);
     }
+    /// <summary>Verifies minimize with a valid dirty draft prompts before saving anything and honors Cancel.</summary>
+    static void MinimizePromptCase()
+    {
+        Invoke("RestoreSavedSettingsPreview");
+        string saved = Json();
+        Window.WindowState = WindowState.Normal; StateEvent();
+        Control<TextBox>("ReminderMessageBox").Text = "Valid draft must prompt when minimized";
+        Choice = "Cancel"; Prompts = 0;
+        int writes = SaveWrites, attempts = SaveAttempts, startups = StartupWrites;
+        bool savedBeforePrompt = true;
+        DuringPrompt = () => savedBeforePrompt = SaveWrites == writes && StartupWrites == startups;
+        Window.WindowState = WindowState.Minimized; StateEvent();
+        DuringPrompt = null;
+        Check("minimize_valid_draft_prompts_before_saving", Prompts == 1 && savedBeforePrompt);
+        Check("minimize_valid_draft_cancel_restores_state_and_keeps_draft",
+            Window.WindowState == WindowState.Normal &&
+            Control<TextBox>("ReminderMessageBox").Text == "Valid draft must prompt when minimized");
+        Check("minimize_valid_draft_cancel_never_persists",
+            SaveWrites == writes && SaveAttempts == attempts && StartupWrites == startups && Json() == saved);
+    }
     /// <summary>Verifies the Batal (discard) path prompts once and keeps the draft on Cancel.</summary>
     static void DiscardCancelCase()
     {
@@ -525,7 +545,7 @@ internal static class Program
     {
         try
         {
-            Require(args.Length == 2 && args[0] is "close-cancel" or "minimize-cancel" or "discard-cancel" or "exit-cancel" or "dirty" or "decisions" or "failures" or "save" or "dialog" or "all","allowlisted suite required");
+            Require(args.Length == 2 && args[0] is "close-cancel" or "minimize-cancel" or "minimize-prompt" or "discard-cancel" or "exit-cancel" or "dirty" or "decisions" or "failures" or "save" or "dialog" or "all","allowlisted suite required");
             string root = Path.GetFullPath(args[1]);
             string approvedScratch = Path.GetFullPath(Environment.GetEnvironmentVariable("SMOKE_SCRATCH") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PrayerAutomationSmoke", "scratch"));
             Require(root.StartsWith(approvedScratch + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "output outside approved scratch");
@@ -537,7 +557,7 @@ internal static class Program
             Product = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             Create();
-            foreach (var (name,action) in new (string,Action)[]{("close-cancel",CloseCancelCase),("minimize-cancel",MinimizeCancelCase),("discard-cancel",DiscardCancelCase),("exit-cancel",ExitCancelCase),("dirty",DirtyCase),("decisions",DecisionsCase),("failures",FailuresCase),("save",SaveCase),("dialog",DialogCase)})
+            foreach (var (name,action) in new (string,Action)[]{("close-cancel",CloseCancelCase),("minimize-cancel",MinimizeCancelCase),("minimize-prompt",MinimizePromptCase),("discard-cancel",DiscardCancelCase),("exit-cancel",ExitCancelCase),("dirty",DirtyCase),("decisions",DecisionsCase),("failures",FailuresCase),("save",SaveCase),("dialog",DialogCase)})
                 if (args[0] == name || args[0] == "all") RunCase(name,action);
             if (AppType.GetField("_isShuttingDown",I)!.GetValue(App) is false) Pump();
             Check("no_async_dispatcher_failures",Unhandled.Count == 0);

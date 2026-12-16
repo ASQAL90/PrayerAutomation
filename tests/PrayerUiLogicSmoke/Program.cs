@@ -287,14 +287,17 @@ Assert(!overviewTab!.Descendants(presentation + "Grid").Any(element =>
 
 var settingsTab = xaml.Descendants(presentation + "TabItem")
     .SingleOrDefault(element => (string?)element.Attribute("AutomationProperties.AutomationId") == "SettingsTab");
-var settingsStack = settingsTab?.Descendants(presentation + "ScrollViewer").SingleOrDefault()?.Element(presentation + "StackPanel");
+var settingsScroll = settingsTab?.Descendants(presentation + "ScrollViewer")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "SettingsScrollViewer" ||
+                                (string?)element.Attribute(xamlNamespace + "Name") == "SettingsScrollViewer");
+var settingsStack = settingsScroll?.Element(presentation + "StackPanel");
 string[] settingsSections = settingsStack?.Elements().Select(element =>
         (string?)element.Attribute("Name") ?? (string?)element.Attribute("Header") ?? "")
     .ToArray() ?? [];
 Assert(settingsSections.SequenceEqual(new[]
        {
            "Estimasi waktu sholat hari ini", "Lokasi dan standar perhitungan", "CorrectionsRow",
-            "Tema, pengingat, dan widget", "Pengingat tambahan",
+            "Tema dan widget", "Pengingat waktu sholat", "Pengingat tambahan",
        "Pengaturan tambahan", "Penyimpanan & diagnostik"
        }),
     "Settings sections must be grouped in the requested order.");
@@ -461,15 +464,14 @@ Assert(autoLock is not null &&
     "Auto-lock must be exposed as a separate, accessible five-prayer opt-in control.");
 
 var lockScreenButtonGrid = xaml.Descendants(presentation + "Grid")
-    .SingleOrDefault(element => element.Elements(presentation + "Button").Count() == 4 &&
-        element.Elements(presentation + "Button").Any(button =>
-            (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
+    .SingleOrDefault(element => element.Elements(presentation + "Button").Any(button =>
+        (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
 Assert(lockScreenButtonGrid is not null &&
        lockScreenButtonGrid.Element(presentation + "Grid.ColumnDefinitions")?
            .Elements(presentation + "ColumnDefinition").Count() == 2 &&
        lockScreenButtonGrid.Element(presentation + "Grid.RowDefinitions")?
            .Elements(presentation + "RowDefinition").Count() == 2,
-    "The four lock-screen actions must share one aligned two-column grid.");
+    "The four lock-screen actions must share one aligned two-by-two grid.");
 foreach ((string name, string row, string column) in new[]
          {
              ("LockScreenTestNowButton", "0", "0"),
@@ -482,9 +484,25 @@ foreach ((string name, string row, string column) in new[]
         (string?)element.Attribute("Name") == name);
     Assert(button is not null &&
            (string?)button.Attribute("Grid.Row") == row &&
-           (string?)button.Attribute("Grid.Column") == column,
+           (string?)button.Attribute("Grid.Column") == column &&
+           button.Attribute("Grid.ColumnSpan") is null,
         $"Lock-screen button '{name}' must stay aligned in row {row}, column {column}.");
 }
+var repairButton = xaml.Descendants(presentation + "Button")
+    .Single(element => (string?)element.Attribute("Name") == "LockScreenModeRepairButton");
+Assert(!lockScreenButtonGrid!.Elements(presentation + "Button").Contains(repairButton),
+    "The repair button must leave the action grid so the second row keeps its two buttons.");
+var staleImageCallout = xaml.Descendants(presentation + "Border")
+    .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
+        (string?)text.Attribute("Text") == "Layar kunci tidak sesuai mode?"))
+    .OrderBy(element => element.Descendants().Count())
+    .FirstOrDefault();
+Assert(staleImageCallout is not null &&
+       staleImageCallout.Descendants(presentation + "Button").Contains(repairButton) &&
+       staleImageCallout.Descendants(presentation + "TextBlock").Any(text =>
+           ((string?)text.Attribute("Text"))?.Contains("Slideshow", StringComparison.Ordinal) == true &&
+           (string?)text.Attribute("TextWrapping") == "Wrap"),
+    "The mode callout must explain the abnormal modes and contain the repair button.");
 var resetButton = xaml.Descendants(presentation + "Button")
     .SingleOrDefault(element => (string?)element.Attribute("AutomationProperties.AutomationId") == "ResetConfigButton");
 Assert(resetButton is not null &&
@@ -677,12 +695,12 @@ var unguardedModeWrites = lockScreenModeWriteCalls.Cast<System.Text.RegularExpre
     .Where(write => !write.Groups[1].Value.Contains("canWrite:", StringComparison.Ordinal)).ToArray();
 int forcedStart = lockScreenBackend.IndexOf("ForceRestoreAsync", StringComparison.Ordinal);
 int forcedEnd = lockScreenBackend.IndexOf("/// <inheritdoc/>", forcedStart, StringComparison.Ordinal);
-Assert(lockScreenModeWriteCalls.Count > 1 && unguardedModeWrites is [var forcedModeWrite] &&
-       forcedStart >= 0 && forcedEnd > forcedStart &&
-       forcedModeWrite.Index > forcedStart && forcedModeWrite.Index < forcedEnd &&
-       string.Equals(forcedModeWrite.Groups[1].Value.Trim(),
-           "snapshot.PreviousSlideshowEnabled, snapshot.PreviousSpotlightEnabled", StringComparison.Ordinal),
-    "Apply, maintenance and restore must each pass an ownership guard; only ForceRestoreAsync may write unguarded.");
+string forcedRestoreBody = forcedStart >= 0 && forcedEnd > forcedStart
+    ? lockScreenBackend[forcedStart..forcedEnd]
+    : string.Empty;
+Assert(lockScreenModeWriteCalls.Count > 1 && unguardedModeWrites.Length == 0 &&
+       forcedRestoreBody.Contains("RestoreJournaledAsync", StringComparison.Ordinal),
+    "Apply, maintenance, and every restore path must pass an ownership guard, including forced update restore.");
 Assert(lockScreenWorkflow.Contains("TemporaryDuration = TimeSpan.FromMinutes(60)", StringComparison.Ordinal) &&
        lockScreenWorkflow.Contains("CheckTemporaryImage", StringComparison.Ordinal) &&
        lockScreenWorkflow.Contains("IsRestored", StringComparison.Ordinal) &&

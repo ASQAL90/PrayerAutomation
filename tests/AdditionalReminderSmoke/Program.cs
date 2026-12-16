@@ -170,6 +170,24 @@ Assert(AdditionalReminderLogic.DueCycle(scheduled.AddMinutes(15), scheduled, 300
 Assert(AdditionalReminderLogic.DueCycle(scheduled.AddMinutes(15), scheduled, 300, 0) == 0,
     "Jadwal terlewat tetap muncul sekali walaupun pengulangan dimatikan.");
 
+Assert(ReminderDeliveryLogic.Decide(180, 3, false) == ReminderDeliveryAction.Show &&
+       ReminderDeliveryLogic.Decide(1, 3, false) == ReminderDeliveryAction.Show,
+    "Pengingat tampil pada batas awal dan akhir jendela menit yang dipilih.");
+Assert(ReminderDeliveryLogic.Decide(0, 3, false) == ReminderDeliveryAction.Skip &&
+       ReminderDeliveryLogic.Decide(-1, 3, false) == ReminderDeliveryAction.Skip &&
+       ReminderDeliveryLogic.Decide(181, 3, false) == ReminderDeliveryAction.Skip &&
+       ReminderDeliveryLogic.Decide(60, 0, false) == ReminderDeliveryAction.Skip,
+    "Waktu yang sudah lewat, di luar jendela, atau menit nol tidak menghasilkan pengingat baru.");
+Assert(ReminderDeliveryLogic.Decide(120, 3, true) == ReminderDeliveryAction.Defer &&
+       ReminderDeliveryLogic.Decide(120, 3, null) == ReminderDeliveryAction.Show,
+    "Sesi terkunci menunda pengingat; status kunci yang tidak diketahui tidak menahannya.");
+Assert(ReminderDeliveryLogic.FormatMessage("{prayer} {time} {minutes_before} {location} {prayer_key}",
+        "Dhuhr", "Dzuhur", new TimeSpan(12, 15, 0), 3, "Bandung") == "Dzuhur 12:15 3 Bandung Dhuhr",
+    "Pratinjau dan pengingat nyata memakai pemformat pesan yang sama.");
+Assert(ReminderDeliveryLogic.FormatMessage(" ", "Dhuhr", "Dzuhur", new TimeSpan(12, 15, 0), 3, "Bandung")
+        .Contains("Dzuhur", StringComparison.Ordinal),
+    "Templat kosong jatuh ke pesan bawaan yang menyebut nama sholat.");
+
 string popupSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ReminderPopup.cs"));
 Assert(popupSource.Contains("public static void ShowCustom", StringComparison.Ordinal) &&
        popupSource.Contains("Hentikan pengingat ini untuk hari ini", StringComparison.Ordinal) &&
@@ -190,16 +208,28 @@ Assert(popupSource.Contains("ReminderPopupNavigate", StringComparison.Ordinal) &
        popupSource.Contains("_onNavigate?.Invoke()", StringComparison.Ordinal) &&
        popupSource.Contains("if (popup._stopKey is null) popup._closeTimer?.Start();", StringComparison.Ordinal),
     "Tombol buka dzikir tersedia dan timer auto-close 12 detik hanya berjalan saat popup sholat tampil.");
+Assert(popupSource.Contains("Action? onShown", StringComparison.Ordinal) &&
+       popupSource.Contains("popup._onShown?.Invoke();", StringComparison.Ordinal) &&
+       popupSource.IndexOf("popup.Opacity = 1;", StringComparison.Ordinal) <
+       popupSource.IndexOf("popup._onShown?.Invoke();", StringComparison.Ordinal),
+    "Callback log baru dipanggil setelah popup benar-benar terlihat, bukan saat masih dalam antrean.");
 string additionalSchedulerSource = File.ReadAllText(
     Path.Combine(AppContext.BaseDirectory, "AdditionalReminderScheduler.cs"));
 Assert(additionalSchedulerSource.Contains("now.Date.AddDays(1)", StringComparison.Ordinal) &&
        additionalSchedulerSource.Contains("OpenDzikirTab", StringComparison.Ordinal) &&
        additionalSchedulerSource.Contains("group.NavigationTarget", StringComparison.Ordinal),
     "Penjadwal memakai observansi besok dan meneruskan navigasi dzikir ke popup.");
+Assert(additionalSchedulerSource.Contains("reminder.additional.show", StringComparison.Ordinal),
+    "Popup pengingat tambahan yang benar-benar tampil dicatat di log.");
 string loggerSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ReminderScheduler.cs"));
 Assert(loggerSource.Contains("DateTimeOffset.Now:O} INFO", StringComparison.Ordinal) &&
        !loggerSource.Contains("DateTimeOffset.UtcNow:O} INFO", StringComparison.Ordinal),
     "Semua baris INFO log memakai waktu lokal sistem.");
+Assert(loggerSource.Contains("ReminderDeliveryLogic.Decide", StringComparison.Ordinal) &&
+       loggerSource.Contains("FlushDeferred", StringComparison.Ordinal) &&
+       loggerSource.Contains("reminder.deferred", StringComparison.Ordinal) &&
+       loggerSource.Contains("reminder.show", StringComparison.Ordinal),
+    "Penjadwal sholat menunda popup saat sesi terkunci dan mencatat tampil serta penundaannya.");
 string offlineSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "OfflineDataDownloadService.cs"));
 Assert(offlineSource.Contains("installed.json", StringComparison.Ordinal) &&
        offlineSource.Contains("WriteInstalledMetadata(staging, manifest)", StringComparison.Ordinal) &&
@@ -266,9 +296,12 @@ Assert(mainSource.Contains("RestoreLastTabs()", StringComparison.Ordinal) &&
        mainSource.Contains("MainTabs.SelectedIndex = 2", StringComparison.Ordinal) &&
        mainSource.Contains("MainTabs.SelectedIndex = 3", StringComparison.Ordinal),
     "Tab terakhir dipulihkan; Dzikir memakai indeks 2 dan Pengaturan menjadi tab terakhir (3).");
-Assert(mainSource.Contains("TrySaveSettings();", StringComparison.Ordinal) &&
+Assert(!mainSource.Contains("if (!TrySaveSettings() && !ConfirmUnsavedSettingsChanges()) return;", StringComparison.Ordinal) &&
        mainSource.Contains("InitializeReminderTimePickers()", StringComparison.Ordinal),
-    "Pengaturan disimpan saat menutup ke systray dan picker jam dipasang saat jendela dibuat.");
+    "Tutup ke tray dan minimize menanyakan draft sebelum menyimpan; picker jam dipasang saat jendela dibuat.");
+Assert(mainSource.Contains("TryReminder_Click", StringComparison.Ordinal) &&
+       mainSource.Contains("ReminderDeliveryLogic.FormatMessage", StringComparison.Ordinal),
+    "Tombol Tampilkan contoh popup memakai pesan form tanpa menjalankan penyimpanan pengaturan.");
 Assert(mainSource.Contains("candidate.NoFastReminderEnabled", StringComparison.Ordinal) &&
        mainSource.Contains("candidate.NoFastReminderTime", StringComparison.Ordinal) &&
        mainSource.Contains("destination.NoFastReminderTime", StringComparison.Ordinal) &&
@@ -283,6 +316,10 @@ Assert(mainSource.Contains("_hasHijriSelection", StringComparison.Ordinal) &&
     "Klik tanggal Hijriyah mewarnai ulang cell terpilih, dan tampilan pertama menyorot tanggal hari ini seperti kalender Masehi.");
 
 string mainXaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml"));
+Assert(mainXaml.Contains("AutomationProperties.AutomationId=\"TryReminderButton\"", StringComparison.Ordinal) &&
+       mainXaml.Contains("Content=\"Tampilkan contoh popup\"", StringComparison.Ordinal) &&
+       mainXaml.Contains("Click=\"TryReminder_Click\"", StringComparison.Ordinal),
+    "Tombol Tampilkan contoh popup tersedia di pengaturan dan terhubung ke handler.");
 string[] hourIds = ["SunnahFastingTimeBox", "PublicHolidayTimeBox", "IslamicHolidayTimeBox",
     "LaranganPuasaTimeBox", "MorningDzikirTimeBox", "EveningDzikirTimeBox"];
 string[] minuteIds = ["SunnahFastingMinuteBox", "PublicHolidayMinuteBox", "IslamicHolidayMinuteBox",
@@ -297,13 +334,14 @@ Assert(mainXaml.Contains("DzikirDoaLink", StringComparison.Ordinal) &&
        mainXaml.Contains("FontSize=\"20\"", StringComparison.Ordinal) &&
        mainXaml.Contains("SelectionChanged=\"DzikirDoaTabs_SelectionChanged\"", StringComparison.Ordinal),
     "Hyperlink mengikuti tema, judul doa terikat dan diperbesar, dan sub-tab dzikir tercatat.");
-Assert(mainXaml.Contains("Pengingat puasa untuk esok hari.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Pengingat larangan berpuasa untuk esok hari.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Batas waktu dzikir pagi.", StringComparison.Ordinal) &&
-       mainXaml.Contains("Pengingat peringatan Islam hari ini.", StringComparison.Ordinal) &&
+Assert(!mainXaml.Contains("Pengingat puasa untuk esok hari.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Pengingat larangan berpuasa untuk esok hari.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Batas waktu dzikir pagi.", StringComparison.Ordinal) &&
+       !mainXaml.Contains("Pengingat peringatan Islam hari ini.", StringComparison.Ordinal) &&
+       mainXaml.Split("Maksimal tiga jendela pengingat tampil sekaligus.", StringSplitOptions.None).Length - 1 == 1 &&
        !mainXaml.Contains("10 menit setelah jam masuk kantor", StringComparison.Ordinal) &&
        !mainXaml.Contains("selepas Ashar sebelum menjelang malam", StringComparison.Ordinal),
-    "Teks bantuan Pengaturan ringkas tanpa detail jam kantor atau jam default.");
+    "Baris bantuan per pengingat tidak diulang; catatan jadwal pengingat tampil sekali tanpa detail jam kantor atau jam default.");
 string legend = "Larangan puasa / Tasyrik";
 string islamicLegend = "Peringatan Islam";
 Assert(mainXaml.Split(legend, StringSplitOptions.None).Length - 1 == 2 &&
@@ -319,6 +357,18 @@ Assert(traySource.Contains("Pengaturan", StringComparison.Ordinal) &&
 Assert(appSource.Contains("internal void OpenDzikir()", StringComparison.Ordinal) &&
        appSource.Contains("internal void OpenDzikirTab(string target)", StringComparison.Ordinal),
     "App membuka tab Dzikir dari systray dan sub-tab dari popup pengingat.");
+Assert(appSource.Contains("_reminders?.FlushDeferred()", StringComparison.Ordinal) &&
+       appSource.Contains("SessionSwitchReason.SessionUnlock", StringComparison.Ordinal),
+    "Buka kunci sesi mengeluarkan pengingat sholat yang tertunda.");
+string diagnosticsSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StorageMaintenance.cs"));
+Assert(diagnosticsSource.Contains("Menit pengingat sholat", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("PublicHolidayReminderEnabled", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("IslamicHolidayReminderEnabled", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("SunnahFastingReminderEnabled", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("NoFastReminderEnabled", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("MorningDzikirReminderEnabled", StringComparison.Ordinal) &&
+       diagnosticsSource.Contains("EveningDzikirReminderEnabled", StringComparison.Ordinal),
+    "Ekspor diagnostik memuat menit dan keenam saklar pengingat tambahan.");
 
 using JsonDocument catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "dzikir-doa.json")));
 JsonElement root = catalog.RootElement;
@@ -362,22 +412,6 @@ foreach (JsonElement section in sections.EnumerateArray())
     Assert(count > 0, "Bagian " + sectionId + " tidak kosong.");
     Console.WriteLine("INFO: " + sectionId + " memuat " + count + " entri.");
 }
-
-IReadOnlyList<string> sevenSlots = ["A", "B", "C", "D", "E", "F", "G"];
-IReadOnlyList<string> paddedSeven = LockScreenHistoryGrid.PadToGrid(sevenSlots, 8, "kosong");
-Assert(paddedSeven.Count == 8 && paddedSeven[7] == "kosong" &&
-       paddedSeven.Take(7).SequenceEqual(sevenSlots),
-    "Tujuh slot dipadkan menjadi delapan sel tanpa mengubah urutan.");
-IReadOnlyList<string> eightSlots = ["A", "B", "C", "D", "E", "F", "G", "H"];
-Assert(LockScreenHistoryGrid.PadToGrid(eightSlots, 8, "kosong").Count == 8,
-    "Delapan slot tidak menambah sel kosong.");
-IReadOnlyList<string> nineSlots = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
-IReadOnlyList<string> paddedNine = LockScreenHistoryGrid.PadToGrid(nineSlots, 8, "kosong");
-Assert(paddedNine.Count == 16 && paddedNine[15] == "kosong" && paddedNine[8] == "I",
-    "Sembilan slot menjadi dua baris delapan sel.");
-Assert(LockScreenHistoryGrid.Rows(8, 8) == 1 && LockScreenHistoryGrid.Rows(9, 8) == 2 &&
-       LockScreenHistoryGrid.Rows(16, 8) == 2 && LockScreenHistoryGrid.Rows(17, 8) == 3,
-    "Jumlah baris dialog mengikuti jumlah sel dan kolom.");
 
 string[] darkThemeIds = ["dark", "nord", "dracula"];
 foreach (ThemePalette palette in ThemeCatalog.All)

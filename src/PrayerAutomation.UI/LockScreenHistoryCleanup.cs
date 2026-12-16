@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -170,7 +171,21 @@ internal sealed class LockScreenOwnedHistoryCleanup(string directory, Func<Windo
 /// </summary>
 internal sealed class WindowsLockScreenHistoryCleanup
 {
+    /// <summary>Prefix of legacy per-run quarantine folders.</summary>
     internal const string QuarantinePrefix = "HistoryQuarantine-";
+
+    /// <summary>Single quarantine folder used by new cleanup runs.</summary>
+    internal const string QuarantineFolderName = "HistoryQuarantine";
+
+    /// <summary>Slot Windows fills from a Group Policy or MDM image in the Local System tree.</summary>
+    internal const string PolicySlotName = "LockScreen_P";
+
+    /// <summary>How long a moved cache copy is kept for inspection.</summary>
+    internal static readonly TimeSpan QuarantineMaxAge = TimeSpan.FromHours(48);
+
+    /// <summary>Upper bound for the whole quarantine folder; oldest entries are dropped first.</summary>
+    internal const long QuarantineMaxBytes = 200L * 1024 * 1024;
+
     private readonly string _cacheRoot;
     private readonly string _quarantineRoot;
     private readonly ILockScreenCachePermission _permission;
@@ -183,8 +198,7 @@ internal sealed class WindowsLockScreenHistoryCleanup
         _cacheRoot = LockScreenCacheAccess.NormalizeCacheRoot(
             cacheRoot ?? LockScreenCacheAccess.CurrentUserCacheRoot());
         _quarantineRoot = Path.GetFullPath(quarantineRoot ?? Path.Combine(
-            LockScreenStatePaths.DefaultDirectory,
-            QuarantinePrefix + Guid.NewGuid().ToString("N")));
+            LockScreenStatePaths.DefaultDirectory, QuarantineFolderName));
         _permission = permission ?? new WindowsLockScreenCachePermission();
         _trace = trace;
     }
@@ -200,6 +214,9 @@ internal sealed class WindowsLockScreenHistoryCleanup
     {
         if (!Directory.Exists(_cacheRoot)) return [];
         var slots = new List<LockScreenHistorySlot>();
+        // One summary line per enumeration instead of one line per slot: the owned-history
+        // retry enumerates every few seconds and per-slot lines buried restore evidence.
+        var skips = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (string directory in Directory.EnumerateDirectories(_cacheRoot, "LockScreen_*",
                      SearchOption.TopDirectoryOnly))
         {
@@ -216,14 +233,18 @@ internal sealed class WindowsLockScreenHistoryCleanup
                 // derivative; both the preview and the dialog identity use it.
                 slots.Add(new LockScreenHistorySlot(slotName, files[0].Path, files[0].Sha256,
                     Directory.GetCreationTimeUtc(directory), files));
-                _trace?.Invoke("history-cleanup-slot",
-                    $"slot={slotName} files={files.Count} hash={Short(files[0].Sha256)}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                _trace?.Invoke("history-cleanup-skip", $"slot={slotName} category={ex.GetType().Name}");
+                string category = ex.GetType().Name;
+                skips[category] = skips.TryGetValue(category, out int count) ? count + 1 : 1;
             }
         }
+        string names = string.Join(",", slots.OrderBy(slot => slot.SlotName, StringComparer.OrdinalIgnoreCase)
+            .Select(slot => slot.SlotName.Replace("LockScreen_", "", StringComparison.Ordinal)));
+        _trace?.Invoke("history-cleanup-enumerate", $"slots={slots.Count} names={names} skip={skips.Sum(item => item.Value)}");
+        foreach ((string category, int count) in skips)
+            _trace?.Invoke("history-cleanup-skip", $"count={count} category={category}");
         return slots.OrderBy(slot => slot.SlotName, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -247,44 +268,148 @@ internal sealed class WindowsLockScreenHistoryCleanup
         foreach (LockScreenHistorySlot slot in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(slot.SlotName, PolicySlotName, StringComparison.OrdinalIgnoreCase))
+            {
+                skipped.Add($"{slot.SlotName}: gambar kebijakan organisasi tidak dibersihkan dari sini");
+                continue;
+            }
             try
             {
-                CheckGeneration(slot, readActive, isNeededForRecovery, cancellationToken);
-                QuarantineSlot(slot);
                 LockScreenActiveImages? active = CheckGeneration(slot, readActive, isNeededForRecovery, cancellationToken);
-                // Leave the master until last so a retry can still validate the generation.
-                foreach (LockScreenHistoryFile file in slot.Files.Reverse())
+                using QuarantineTargetLease quarantine = CreateQuarantineTarget(slot.SlotName);
+                string target = quarantine.Target;
+                var moved = new List<(string Source, string Target)>(slot.Files.Count);
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try { DeleteUnchangedFile(file, active); }
-                    catch (Exception ex) when (!requestAccess && !refreshedAccess && LockScreenCacheAccess.IsAccessDenied(ex))
+                    // Move the master last so a retry can still recognise the generation.
+                    foreach (LockScreenHistoryFile file in slot.Files.Reverse())
                     {
-                        // Windows may recreate cache files with a fresh ACL after the first grant.
-                        refreshedAccess = true;
-                        _permission.RefreshAccess();
-                        DeleteUnchangedFile(file, active);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, file.Path);
+                        if (ReadGeneration(file.Path) != file ||
+                            (readActive is not null && readActive() != active))
+                            throw new SlotKeptException("gambar berubah saat diperiksa");
+                        string destination = Path.Combine(target, Path.GetFileName(file.Path));
+                        try
+                        {
+                            MoveKnownFile(file.Path, destination);
+                        }
+                        catch (Exception ex) when (!requestAccess && !refreshedAccess &&
+                            LockScreenCacheAccess.IsAccessDenied(ex))
+                        {
+                            // Windows may recreate cache files with a fresh ACL after the first grant.
+                            refreshedAccess = true;
+                            _permission.RefreshAccess();
+                            MoveKnownFile(file.Path, destination);
+                        }
+                        moved.Add((file.Path, destination));
                     }
+                    removed++;
+                    _trace?.Invoke("history-cleanup-move",
+                        $"slot={slot.SlotName} files={slot.Files.Count} hash={Short(slot.Hash)} visual=unverified");
                 }
-                removed++;
-                _trace?.Invoke("history-cleanup-remove",
-                    $"slot={slot.SlotName} files={slot.Files.Count} hash={Short(slot.Hash)} visual=unverified");
+                catch
+                {
+                    RollbackMoves(moved);
+                    throw;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
             {
                 string reason = ex is SlotKeptException ? ex.Message : LockScreenCacheAccess.IsAccessDenied(ex)
-                    ? "akses Windows ditolak" : "slot tidak dapat dicadangkan atau dibersihkan";
+                    ? "akses Windows ditolak" : "slot tidak dapat dipindahkan ke karantina";
                 skipped.Add($"{slot.SlotName}: {reason}");
                 _trace?.Invoke("history-cleanup-skip", $"slot={slot.SlotName} category={ex.GetType().Name} message={ex.Message}");
             }
         }
-        return new LockScreenHistoryCleanupResult(removed, Math.Max(0, total - removed - skipped.Count), skipped);
-
-        void DeleteUnchangedFile(LockScreenHistoryFile file, LockScreenActiveImages? active)
+        // Keep the quarantine bounded after every cleanup run, not only at startup.
+        try
         {
-            LockScreenCacheAccess.ValidateCacheTarget(_cacheRoot, file.Path);
-            if (ReadGeneration(file.Path) != file || (readActive is not null && readActive() != active))
-                throw new SlotKeptException("gambar berubah saat diperiksa");
-            DeleteKnownFile(file.Path);
+            string? parent = Path.GetDirectoryName(_quarantineRoot);
+            if (parent is not null)
+                PruneQuarantine(parent, QuarantineMaxAge, DateTime.UtcNow, QuarantineMaxBytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            _trace?.Invoke("history-cleanup-prune-skip", $"message={ex.Message}");
+        }
+        return new LockScreenHistoryCleanupResult(removed, Math.Max(0, total - removed - skipped.Count), skipped);
+    }
+
+    /// <summary>Builds a unique quarantine folder for one slot, keeping the slot name readable.</summary>
+    private QuarantineTargetLease CreateQuarantineTarget(string slotName)
+    {
+        var handles = new List<SafeFileHandle>();
+        try
+        {
+            LockScreenPathSafetyPolicy.RejectReparseChain(_quarantineRoot);
+            Directory.CreateDirectory(_quarantineRoot);
+            LockScreenPathSafetyPolicy.RejectReparseChain(_quarantineRoot);
+            // Pin the fixed root before creating any child. OpenPinned rejects a junction
+            // or symlink and prevents the validated directory from being replaced while
+            // files are moved into it.
+            LockScreenCachePermissionHelper.OpenPinned(_quarantineRoot, isDirectory: true, handles);
+
+            string target = Path.Combine(_quarantineRoot, slotName);
+            if (Directory.Exists(target))
+            {
+                if (!LockScreenPathSafetyPolicy.IsReparseFree(File.GetAttributes(target)))
+                    throw new UnauthorizedAccessException("A quarantine slot target is a reparse point.");
+                // Readers expect the computer's own clock, not UTC, in the folder name.
+                string stamp = DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
+                for (int attempt = 1; attempt < 1000; attempt++)
+                {
+                    target = Path.Combine(_quarantineRoot, slotName + "-" + stamp +
+                        (attempt == 1 ? string.Empty : "-" + attempt.ToString(CultureInfo.InvariantCulture)));
+                    if (Directory.Exists(target)) continue;
+                    break;
+                }
+            }
+            LockScreenPathSafetyPolicy.RejectReparseChain(target);
+            Directory.CreateDirectory(target);
+            LockScreenPathSafetyPolicy.RejectReparseChain(target);
+            if (!LockScreenPathSafetyPolicy.IsReparseFree(File.GetAttributes(target)))
+                throw new UnauthorizedAccessException("A quarantine slot target changed into a reparse point.");
+            LockScreenCachePermissionHelper.OpenPinned(target, isDirectory: true, handles);
+            return new QuarantineTargetLease(target, handles);
+        }
+        catch (Win32Exception ex)
+        {
+            throw new UnauthorizedAccessException("A quarantine path could not be pinned safely.", ex);
+        }
+        catch
+        {
+            foreach (SafeFileHandle handle in handles) handle.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Keeps the validated quarantine root and slot target pinned for the whole MOVE transaction.</summary>
+    private sealed class QuarantineTargetLease(string target, List<SafeFileHandle> handles) : IDisposable
+    {
+        internal string Target { get; } = target;
+
+        public void Dispose()
+        {
+            foreach (SafeFileHandle handle in handles) handle.Dispose();
+            handles.Clear();
+        }
+    }
+
+    /// <summary>Restores files moved during a failed deletion attempt.</summary>
+    private void RollbackMoves(IReadOnlyList<(string Source, string Target)> moved)
+    {
+        for (int index = moved.Count - 1; index >= 0; index--)
+        {
+            (string source, string target) = moved[index];
+            try
+            {
+                if (File.Exists(target) && !File.Exists(source)) File.Move(target, source);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _trace?.Invoke("history-cleanup-rollback-failed", $"target={Path.GetFileName(target)} message={ex.Message}");
+            }
         }
     }
 
@@ -325,43 +450,37 @@ internal sealed class WindowsLockScreenHistoryCleanup
             File.GetLastWriteTimeUtc(stream.SafeFileHandle));
     }
 
-    /// <summary>Copies every supported image of a slot before deletion for later inspection.</summary>
-    private void QuarantineSlot(LockScreenHistorySlot slot)
+    /// <summary>
+    /// Reads the policy image cache from the Local System tree without elevating.
+    /// Returns null when Windows has no policy image; the reason explains unreadable cases.
+    /// </summary>
+    internal static LockScreenHistorySlot? TryReadPolicySlot(out string? unavailableReason)
     {
-        string target = Path.Combine(_quarantineRoot, slot.SlotName);
-        Directory.CreateDirectory(target);
-        foreach (LockScreenHistoryFile file in slot.Files)
+        unavailableReason = null;
+        try
         {
-            string copy = CopyKnownFile(_cacheRoot, file.Path, target);
-            if (ComputeSha256(copy) != file.Sha256)
-                throw new IOException("The quarantined image does not match the inspected cache image.");
+            string root = LockScreenCacheAccess.SystemCacheRoot();
+            string directory = Path.Combine(root, PolicySlotName);
+            if (!Directory.Exists(directory)) return null;
+            IReadOnlyList<string> paths = LockScreenCacheAccess.EnumerateSupportedImages(root, directory);
+            if (paths.Count == 0) return null;
+            var files = new List<LockScreenHistoryFile>(paths.Count);
+            foreach (string path in paths) files.Add(ReadGeneration(path));
+            return new LockScreenHistorySlot(PolicySlotName, files[0].Path, files[0].Sha256,
+                Directory.GetCreationTimeUtc(directory), files);
         }
+        catch (UnauthorizedAccessException) { unavailableReason = "butuh izin administrator"; return null; }
+        catch (IOException) { unavailableReason = "tidak dapat dibaca"; return null; }
+        catch (InvalidDataException) { unavailableReason = "isinya tidak dikenali"; return null; }
     }
 
-    /// <summary>Copies one validated cache file without following links.</summary>
-    private static string CopyKnownFile(string cacheRoot, string source, string targetDirectory)
+    /// <summary>Moves one validated cache file into quarantine without copying its bytes.</summary>
+    private static void MoveKnownFile(string source, string destination)
     {
-        LockScreenCacheAccess.ValidateCacheTarget(cacheRoot, source);
-        string copy = Path.Combine(targetDirectory, Path.GetFileName(source));
-        File.Copy(source, copy, overwrite: false);
-        return copy;
-    }
-
-    /// <summary>Deletes one cache file after clearing a read-only attribute.</summary>
-    private static void DeleteKnownFile(string path)
-    {
-        if (!File.Exists(path)) return;
-        FileAttributes attributes = File.GetAttributes(path);
+        FileAttributes attributes = File.GetAttributes(source);
         if ((attributes & FileAttributes.ReadOnly) != 0)
-            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-        File.Delete(path);
-    }
-
-    /// <summary>Computes the SHA-256 hex digest of a file.</summary>
-    private static string ComputeSha256(string path)
-    {
-        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        return Convert.ToHexString(SHA256.HashData(stream));
+            File.SetAttributes(source, attributes & ~FileAttributes.ReadOnly);
+        File.Move(source, destination, overwrite: false);
     }
 
     /// <summary>Returns the first eight hash characters used by diagnostic traces.</summary>
@@ -405,12 +524,14 @@ internal sealed class WindowsLockScreenHistoryCleanup
         }
     }
 
-    /// <summary>Deletes quarantine folders; an optional age applies to automatic maintenance.</summary>
+    /// <summary>Deletes expired quarantine entries and enforces the size cap on the fixed folder.</summary>
     /// <param name="lockScreenDirectory">Folder that owns the quarantine folders.</param>
-    /// <param name="minAge">Minimum age, or null for explicit cleanup.</param>
+    /// <param name="minAge">Minimum age, or null for explicit cleanup of everything.</param>
     /// <param name="utcNow">Reference time for the age comparison.</param>
+    /// <param name="maxBytes">Byte cap for the fixed quarantine folder; zero disables the cap.</param>
     /// <returns>Bytes freed, or zero when nothing was pruned.</returns>
-    internal static long PruneQuarantine(string lockScreenDirectory, TimeSpan? minAge, DateTime utcNow)
+    internal static long PruneQuarantine(string lockScreenDirectory, TimeSpan? minAge, DateTime utcNow,
+        long maxBytes = 0)
     {
         long freed = 0;
         var handles = new List<SafeFileHandle>();
@@ -418,12 +539,21 @@ internal sealed class WindowsLockScreenHistoryCleanup
         {
             var folder = new DirectoryInfo(lockScreenDirectory);
             if (!folder.Exists) return 0;
+            LockScreenPathSafetyPolicy.RejectReparseChain(folder.FullName);
             LockScreenCachePermissionHelper.OpenPinned(folder.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(folder.FullName);
             DateTime? cutoff = utcNow - minAge;
+            var fixedRoots = new List<DirectoryInfo>();
             foreach (DirectoryInfo quarantine in folder.EnumerateDirectories(
-                         QuarantinePrefix + "*", SearchOption.TopDirectoryOnly))
+                         QuarantineFolderName + "*", SearchOption.TopDirectoryOnly))
             {
                 if ((quarantine.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (quarantine.Name.Equals(QuarantineFolderName, StringComparison.OrdinalIgnoreCase))
+                {
+                    fixedRoots.Add(quarantine);
+                    continue;
+                }
+                // Legacy per-run folders are pruned as a whole by their own timestamp.
                 if (quarantine.LastWriteTimeUtc >= cutoff) continue;
                 try
                 {
@@ -432,6 +562,17 @@ internal sealed class WindowsLockScreenHistoryCleanup
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
                 {
                     // A stale quarantine that cannot be removed is retried on the next pass.
+                }
+            }
+            foreach (DirectoryInfo fixedRoot in fixedRoots)
+            {
+                try
+                {
+                    freed += PruneFixedQuarantine(fixedRoot, cutoff, maxBytes);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+                {
+                    // An entry that cannot be removed yet is retried on the next pass.
                 }
             }
         }
@@ -443,14 +584,99 @@ internal sealed class WindowsLockScreenHistoryCleanup
         return freed;
     }
 
+    /// <summary>Prunes individual slot entries inside the fixed quarantine folder by age and size.</summary>
+    private static long PruneFixedQuarantine(DirectoryInfo root, DateTime? cutoff, long maxBytes)
+    {
+        var handles = new List<SafeFileHandle>();
+        try
+        {
+            LockScreenPathSafetyPolicy.RejectReparseChain(root.FullName);
+            SafeFileHandle rootHandle = LockScreenCachePermissionHelper.OpenPinned(
+                root.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(root.FullName);
+            // Only slot folders created by this writer are pruned. Anything else is left
+            // alone but does not block pruning of the rest of the folder.
+            var entries = new List<(DirectoryInfo Directory, long Bytes, DateTime Write)>();
+            foreach (DirectoryInfo child in root.EnumerateDirectories())
+            {
+                if ((child.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!child.Name.StartsWith("LockScreen_", StringComparison.OrdinalIgnoreCase)) continue;
+                long bytes = 0;
+                bool supported = true;
+                foreach (DirectoryInfo nested in child.EnumerateDirectories())
+                {
+                    if ((nested.Attributes & FileAttributes.ReparsePoint) == 0) { supported = false; break; }
+                }
+                if (supported)
+                {
+                    foreach (FileInfo file in child.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+                    {
+                        if (!LockScreenCacheAccess.IsSupportedImageName(file.Name)) { supported = false; break; }
+                        if ((file.Attributes & FileAttributes.ReparsePoint) == 0) bytes += file.Length;
+                    }
+                }
+                if (!supported) continue;
+                child.Refresh();
+                entries.Add((child, bytes, child.LastWriteTimeUtc));
+            }
+
+            long freed = 0;
+            foreach ((DirectoryInfo directory, long bytes, DateTime write) in entries.ToArray())
+            {
+                if (cutoff is not null && write >= cutoff) continue;
+                freed += DeleteSlotDirectory(directory);
+                entries.Remove((directory, bytes, write));
+            }
+
+            if (maxBytes > 0 && entries.Count > 0)
+            {
+                long total = entries.Sum(entry => entry.Bytes);
+                foreach ((DirectoryInfo directory, long bytes, DateTime write) in
+                         entries.OrderBy(entry => entry.Write).ToArray())
+                {
+                    if (total <= maxBytes) break;
+                    freed += DeleteSlotDirectory(directory);
+                    total -= bytes;
+                }
+            }
+            return freed;
+        }
+        finally { foreach (SafeFileHandle handle in handles) handle.Dispose(); }
+    }
+
+    /// <summary>Deletes one supported slot entry after pinning it, returning its byte size.</summary>
+    private static long DeleteSlotDirectory(DirectoryInfo directory)
+    {
+        var handles = new List<SafeFileHandle>();
+        try
+        {
+            SafeFileHandle handle = LockScreenCachePermissionHelper.OpenPinned(
+                directory.FullName, isDirectory: true, handles);
+            var files = directory.EnumerateFiles("*", SearchOption.TopDirectoryOnly).ToList();
+            foreach (FileInfo file in files)
+            {
+                if (!LockScreenCacheAccess.IsSupportedImageName(file.Name) ||
+                    (file.Attributes & FileAttributes.ReparsePoint) != 0) return 0;
+            }
+            long bytes = files.Sum(file => file.Length);
+            foreach (FileInfo file in files) file.Delete();
+            handle.Dispose();
+            directory.Delete(recursive: false);
+            return bytes;
+        }
+        finally { foreach (SafeFileHandle handle in handles) handle.Dispose(); }
+    }
+
     /// <summary>Preflights one flat/slot-nested backup and pins directories before non-recursive deletion.</summary>
     private static long PruneOneQuarantine(DirectoryInfo quarantine, DateTime? cutoff)
     {
         var handles = new List<SafeFileHandle>();
         try
         {
+            LockScreenPathSafetyPolicy.RejectReparseChain(quarantine.FullName);
             SafeFileHandle quarantineHandle = LockScreenCachePermissionHelper.OpenPinned(
                 quarantine.FullName, isDirectory: true, handles);
+            LockScreenPathSafetyPolicy.RejectReparseChain(quarantine.FullName);
             quarantine.Refresh();
             if (quarantine.LastWriteTimeUtc >= cutoff) return 0;
             var files = quarantine.EnumerateFiles("*", SearchOption.TopDirectoryOnly).ToList();

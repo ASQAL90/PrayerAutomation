@@ -25,7 +25,7 @@ Gunakan satu PC uji dengan akun biasa. Tidak ada kebutuhan kredensial administra
 3. **Ringkasan** menampilkan jadwal, konteks metode, dan status pengingat.
 4. **Kalender** menyediakan **Masehi / Gregorian** dan **Hijriyah**. Hijriyah/peringatan kalender merupakan perkiraan lokal, bukan pengumuman resmi.
 5. **Pengaturan** mengatur lokasi, metode/koreksi, widget, tema, startup, auto-lock, dan consent gambar.
-6. Tombol X menyembunyikan jendela ke tray dan membuang preview tampilan yang belum disimpan. Gunakan **Keluar** dari tray untuk shutdown; restore aktif dapat membuat app tetap hidup untuk retry.
+6. Tombol X dan minimize menyembunyikan jendela ke tray. Bila ada perubahan yang belum disimpan, pilih **Simpan**, **Buang perubahan**, atau **Kembali mengedit**. Gunakan **Keluar** dari tray untuk shutdown; restore aktif dapat membuat app tetap hidup untuk retry.
 
 Tab mempertahankan bentuk default. **Simpan pengaturan tidak kembali ke Ringkasan.** Navigasi terjadi dari pilihan tab atau perintah tray yang secara eksplisit membuka tab tertentu.
 
@@ -33,8 +33,8 @@ Tab mempertahankan bentuk default. **Simpan pengaturan tidak kembali ke Ringkasa
 
 | Pilihan | Sebelum Simpan | Setelah Simpan / Batalkan |
 |---|---|---|
-| Tema | Terlihat langsung pada form dan widget | Simpan menetapkan baseline; Batalkan/tutup ke tray memulihkan tema tersimpan |
-| Mode, gerak, posisi, visibilitas widget | Mengubah jendela widget aktual melalui state sementara | Simpan menetapkan baseline baru; Batalkan/tutup ke tray mengembalikan tampilan dan visibilitas sebelum preview |
+| Tema | Terlihat langsung pada form dan widget | Simpan menetapkan baseline; Buang perubahan saat tutup ke tray memulihkan tema tersimpan |
+| Mode, gerak, posisi, visibilitas widget | Mengubah jendela widget aktual melalui state sementara | Simpan menetapkan baseline baru; Buang perubahan saat tutup ke tray mengembalikan tampilan dan visibilitas sebelum preview |
 | Lokasi, timezone, metode, koreksi | Estimasi dari nilai form; tidak mengganti konfigurasi jadwal aktif | Simpan menerapkan jadwal aktif dan me-refresh konsumen |
 | Startup, reminder, auto-lock, consent gambar | Nilai form; preview bukan izin melakukan tindakan Windows | Diterapkan lewat Simpan, bukan sekadar memilih checkbox |
 
@@ -48,7 +48,7 @@ Contoh uji setelah auto-lock/consent gambar dinonaktifkan oleh pengguna:
 2. Amati widget aktual sebelum Simpan.
 3. Pilih **Batalkan perubahan**: mode, posisi, tema, dan visibilitas kembali ke baseline.
 4. Ulangi pilihan, lalu **Simpan pengaturan**: tetap di Pengaturan dan pilihan itu menjadi baseline baru.
-5. Ubah lagi tanpa Simpan lalu tutup ke tray; saat dibuka ulang, yang tampil adalah baseline terakhir, bukan draft.
+5. Ubah lagi tanpa Simpan lalu tutup ke tray dan pilih **Buang perubahan**; saat dibuka ulang, yang tampil adalah baseline terakhir, bukan draft.
 
 ## 4. Lokasi, metode dan kalender
 
@@ -64,6 +64,10 @@ Core Rust menghitung jadwal lokal; build aktif tidak memerlukan AlAdhan untuk pe
 Koreksi waktu menggunakan menit bertanda `−30` sampai `+30`. Tombol koreksi penanggalan Hijriyah memiliki rentang `±7` hari dan hanya menggeser tampilan kalender Hijriyah, bukan tanggal perhitungan jadwal. Tanggal Masehi mengikuti tanggal komputer dan tidak lagi dapat dikoreksi. Semua helper `−/+` memakai style Button yang sama; dua helper tanggal tidak memiliki chrome terpisah.
 
 **Terbit dan Duha tidak memicu reminder, auto-lock, atau gambar sementara.** Ketiga scheduler memakai Subuh, Dzuhur, Ashar, Maghrib, dan Isya.
+
+Pengaturan dikelompokkan menurut penggunaannya. **Tema dan widget** terbagi menjadi tiga kolom: **Tema warna**, **Widget desktop**, dan **Opsi widget**. **Pengingat waktu sholat** memakai dua kolom, dengan pengaturan di kiri dan kotak **Diagnostik popup pengingat** di kanan.
+
+**Tampilkan contoh popup** menampilkan popup contoh dari pesan dan menit di form tanpa menyimpan pengaturan. Pengingat sholat yang jatuh tempo saat Windows terkunci ditampilkan setelah buka kunci dengan jam sholat aslinya, walaupun waktunya sudah lewat. Antrean itu hanya ada di memori dan hilang bila aplikasi ditutup sebelum buka kunci.
 
 ### Membaca pengaturan lanjutan
 

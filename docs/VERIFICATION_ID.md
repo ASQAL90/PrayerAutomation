@@ -199,7 +199,7 @@ Setelah build, ulangi pemeriksaan visual pada Windows: pilih kota tanpa jaringan
 - **Tidak dijalankan di Termux:** semua smoke test WPF/Windows-only, `dotnet run` smoke, publish, installer, dan uji visual Windows. Karena itu entri ini tidak memuat klaim RED→GREEN, hash ZIP/DLL final, atau hasil visual.
 - Perintah yang harus dijalankan di Windows/CI sebelum artefak 2.9.6 dicatat:
   - `cargo test --workspace --release --locked --target x86_64-pc-windows-gnu`, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-  - `dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release` — harus lulus antara lain `VerifySpotlightAssetProof`, `VerifyUnverifiedOriginalSkipsApplyAsync`, `VerifyUncorroboratedStreamSkipsAsync`, `VerifyCreativeChangeAtApplySkipsAsync`, `VerifyMissingPictureImageSkipsAsync`, `VerifyDynamicCacheDoesNotClaimSlots`, `VerifyPictureRestoreMasterGenerationAsync`, `VerifyIdenticalHistoryIsNotDeleted`, `VerifyActiveAndReusedSlotsArePreserved`, `VerifyFallbackSlotProtected`, `VerifyQuarantinePrune`, `VerifyNestedQuarantinePrune`, `VerifyNestedQuarantineSafety`, `VerifySupportedImagesGranted`, dan `VerifyRejectedTargets`
+  - `dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release` — harus lulus antara lain `VerifySpotlightAssetProof`, `VerifyMissingPictureImageBlocksRestoreAsync`, `VerifyMissingBridgeBlocksDynamicRestoreAsync`, `VerifyCreativeChangeAtApplySkipsAsync`, `VerifyMissingPictureImageSkipsAsync`, `VerifyDynamicCacheDoesNotClaimSlots`, `VerifyPictureRestoreMasterGenerationAsync`, `VerifyIdenticalHistoryIsNotDeleted`, `VerifyActiveAndReusedSlotsArePreserved`, `VerifyFallbackSlotProtected`, `VerifyQuarantinePrune`, `VerifyNestedQuarantinePrune`, `VerifyNestedQuarantineSafety`, `VerifySupportedImagesGranted`, dan `VerifyRejectedTargets`
   - `dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 --self-contained true -o ../AyoJamaah-build/portable-x64` dari direktori kosong, lalu catat hash DLL/ZIP
 - Uji penerimaan Windows: Picture — apply, lock/unlock, **Pulihkan**, lalu buka dialog riwayat dan hapus satu slot yang tidak aktif; harus muncul `history-cleanup-remove` dan berkas ada di karantina. Spotlight — hanya pada Windows yang benar-benar menampilkan foto native di layar jam dan PIN serta mengganti foto otomatis; bila verifikasi gagal, log harus memuat `snapshot-skipped reason=stream-source-unverified` dan tidak ada perubahan mode. Slideshow — apply/restore dan pemasangan ulang di tengah siklus. Slot `LockScreen_Z` harus tetap ada dan dilaporkan dilewati bila dipilih.
 - Risiko yang belum diuji: apakah stream Spotlight pada mesin pengguna benar-benar cocok dengan berkas Creative (di laptop uji tidak, sehingga apply dilewati); apakah `GetCurrentLocalImagePath()` tersedia di Slideshow pada mesin lain; perilaku LockApp setelah slot dihapus; ACL/UAC; serta apakah pemangkasan karantina bertingkat aman pada junction nyata.
@@ -596,6 +596,222 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 - Status paket lengkap menyebut lokasi, batas wilayah, dan zona waktu. Label lama yang hanya menyebut “paket akurasi global (tanggal)” dihapus.
 - Assertion statis ditambahkan di `AdditionalReminderSmoke` untuk folder netral, migrasi, dan gating versi. Assertion juga memeriksa bahwa `DownloadFullDataCheckBox_Changed` hanya memanggil `UpdateOfflineDataControls()` saat `_offlineDataDownloadCancellation` kosong, dan bahwa `DownloadFullData_Click` menonaktifkan `DownloadFullDataCheckBox` serta membiarkan tombol unduh aktif (`DownloadFullDataButton.IsEnabled = true`) sebagai tombol batal. Build UI proot dan smoke test Windows belum dijalankan; unduhan nyata, migrasi cache pada mesin pengguna, dan tampilan kontrol nonaktif masih harus diuji di Windows.
 
+## Build 2.9.8 — 13 Desember 2026 (proot Debian, build-only)
+
+- Cakupan kode: dialog riwayat sepuluh sel + karantina 48 jam/200 MB, penghentian rotasi `cache-unproven`, rekonsiliasi varian pasca-restore, pembacaan pohon cache mesin, dan jendela **Perbaiki mode layar kunci…**.
+- Build WPF: `dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64` → **0 error**, 2 warning `NU1900` (indeks NuGet tidak terjangkau, bukan kode).
+- Build smoke yang menyentuh perubahan: `LockScreenBackendSmoke` **0 error, 0 warning**; `LockScreenHistoryDialogSmoke` **0 error**, 2 warning `NU1900`; `LockScreenDeadlineSmoke` **0 error**. Seluruh smoke lain juga dikompilasi ulang pada 13 Desember (compile-only): `AdditionalReminderSmoke`, `LockScreenWorkflowSmoke`, `LockScreenPolicySmoke`, `UpdateLogicSmoke`, `FormTypographySmoke`, `WidgetLayoutSmoke`, `AboutWindowSmoke`, `LockScreenApiSmoke` — semuanya **0 error**; warning yang muncul hanya `NU1900` atau baseline tipografi.
+- Pemeriksaan ulang menutup dua sisa kode: `LockScreenHistoryGrid` (grid 8 kolom yang sudah digantikan sepuluh sel tetap) dihapus beserta assertion lamanya, dan pohon cache mesin kini benar-benar hanya dibaca — jalur tulis `RefreshMosqueVariants`/`ReconcileVariantsForMaster` hanya menyentuh pohon pengguna.
+- Publish portable x64 self-contained: pratinjau 239 berkas, `prune_publish.py --arch x64` PASS (16 berkas dihapus, 176,12 → 157,54 MiB). `AyoJamaah.exe` FileVersion **2.9.8.0**.
+- ZIP uji: `AyoJamaah-2.9.8-mode-repair-test-win-x64.zip`, **75.584.142 byte**, 239 berkas, `unzip -t` bersih, SHA-256 `88ac09d0299f2d4478de270997d800c016128cf3472c3f9543c6687243906c38`.
+- **Tidak dijalankan:** seluruh smoke test (butuh Windows/WPF), P/Invoke perbaikan LockApp, WinRT `LockScreen` setter, UAC/helper izin, installer, dan uji visual tiga mode. Status tetap `verification=build-only visual=unverified`.
+
+### Build 2.9.8 tahap 2 — 13 Desember 2026 (perbaikan pemulihan + jendela ditulis ulang)
+
+- Cakupan kode: A1–A12 dan B1–B3 dari rencana perbaikan 2.9.8 — pemulihan memasang gambar milik pengguna sebelum flag mode, artwork aplikasi tidak pernah jadi sumber pemulihan, jurnal terblokir tidak ditutup diam-diam, jendela Perbaiki mode ditulis ulang sesuai mock yang disetujui, blok perbaikan dipindah ke Pengaturan tambahan, dan log enumerasi diringkas.
+- Aturan pemilihan sumber pemulihan dipisah ke `LockScreenRestoreSourcePolicy.cs` dan dipakai backend. Smoke baru `tests/LockScreenRestorePolicySmoke` (target `net10.0`, tanpa WPF) **dijalankan di proot Debian** → `PASS: restore source policy installs only proven user-owned images and blocks everything else.` Smoke `LockScreenPolicySmoke` (juga `net10.0`) dijalankan ulang → **PASS**.
+- Build WPF: **0 error** (hanya 2 warning `NU1900`). Smoke Windows-target dikompilasi ulang: `LockScreenBackendSmoke`, `LockScreenHistoryDialogSmoke`, `LockScreenDeadlineSmoke`, `LockScreenPolicySmoke`, `LockScreenWorkflowSmoke`, `AdditionalReminderSmoke`, `UpdateLogicSmoke`, `FormTypographySmoke`, `WidgetLayoutSmoke`, `AboutWindowSmoke`, `LockScreenApiSmoke` — semuanya **0 error**.
+- Publish portable x64 self-contained → `prune_publish.py --arch x64` **PASS** (16 berkas dihapus, 176,17 → 157,58 MiB), 239 berkas setelah prune, `AyoJamaah.exe` FileVersion **2.9.8.0** (penanda UTF-16LE `2.9.8.0` ditemukan).
+- ZIP uji: `AyoJamaah-2.9.8-restore-fix-test-win-x64.zip`, **75.599.025 byte**, 239 berkas, `unzip -t` bersih, SHA-256 `065c56948d11b61e4d1c8744f8e5ba612a694d87e81409f65019e266f8181689` (sidecar `.sha256` disertakan).
+- **Tidak dijalankan:** smoke yang butuh Windows/WPF, P/Invoke perbaikan LockApp, WinRT `LockScreen` setter, UAC, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
+### Build 2.9.8 tahap 3 — 14 Desember 2026 (status kebijakan dan kegagalan perbaikan)
+
+- Cakupan kode: status kebijakan tidak terbaca dipisahkan dari “tidak dikelola”; apply terjadwal berhenti dengan `PendingVerification` sebelum snapshot, apply, atau jurnal baru; panel selesai dicabut setelah pemeriksaan gagal; kegagalan `SecurityException`, `ArgumentException`, `NotSupportedException`, `Win32Exception`, dan kegagalan I/O dari tindakan perbaikan dilaporkan tanpa menutup aplikasi; ekspor diagnostik dan log menulis `tidak dapat dipastikan`/`state=unreadable`; predicate penyelesaian meminta argumen kebijakan eksplisit.
+- Smoke host: `LockScreenPolicySmoke` dan `LockScreenRestorePolicySmoke` PASS. Regresi baru mencakup kelima gerbang layanan dengan status kebijakan tidak terbaca, predicate kegagalan yang dapat dipulihkan, dan teks ekspor/log.
+- Matriks serial: WPF Release x64 dan x86, ditambah 20 proyek smoke selain `SingleInstanceSmoke`, **0 error**. Dua puluh satu build **0 warning**; satu build (`LockScreenRestorePolicySmoke`) memuat warning lama `CS0067` pada shim `DispatcherTimer.Tick`.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --all --check` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` 14/14 PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`. Kegagalan awal pada skrip matriks berasal dari `LD_PRELOAD` proot yang tidak dapat dipakai `git` Termux, bukan whitespace.
+- Publish x64 self-contained: 239 berkas setelah prune (175,51 MiB menjadi 156,91 MiB; 16 berkas dihapus: PDB, assembly tak terpakai, dan simbol native). PE machine `0x8664`, FileVersion `2.9.8.0`.
+- Enrichment timezone pada salinan publish: `cities500.tsv.gz` 237.330 baris, `indonesia.tsv.gz` 257.738 baris, total 495.068 baris diperbarui, 0 gagal.
+- Receipt payload x64: 239 berkas, `ui_dll_sha256=3625b8fdf609a80a1ef4fa0116a15990ac9cb28122fd91cd3ee1721f9e7b9653`. Receipt divalidasi dua kali: pada folder publish dan pada hasil ekstrak ZIP.
+- ZIP uji: `AyoJamaah-2.9.8-restore-final-test-win-x64.zip`, 75.417.029 byte, 239 berkas, SHA-256 `1ecd7681fb700cea21783367b5b3d9e8b45f7185bd4f06a14ef43cb568ec99f4`. `unzip -t` melaporkan tidak ada error, dan sidecar cocok dengan hash ZIP.
+- Berkas pendamping di folder unduhan: `AyoJamaah-2.9.8-restore-final-TEST-NOTES.txt`, `...-receipt-x64.json`, `...-prune-x64.json`, dan `...-evidence.json`.
+- **Tidak dijalankan:** paket ZIP belum dijalankan di Windows. Seluruh isi bagian ini adalah bukti build dan pemeriksaan arsip di host Debian.
+- **Tidak dijalankan:** smoke WPF/Windows yang membutuhkan runtime, WinRT, P/Invoke, UAC, LockApp, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenPolicySmoke/LockScreenPolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogSmoke.csproj -c Release
+```
+
+`tests/SingleInstanceSmoke` menjalankan produk dengan profil nyata; tinjau dulu sebelum dijalankan.
+
+### Build 2.9.8 tahap 4 — 14 Desember 2026 (perbaikan dari uji PC)
+
+- Cakupan kode: apply berhenti sebelum mengubah apa pun bila Windows tidak memberi gambar sebelumnya yang bisa dibuktikan; stream native yang tidak bisa dicocokkan ke registry Creative tetap dipakai sebagai bridge selama isinya bukan artwork aplikasi; jurnal `no-verified-source` pada Spotlight atau Slideshow ditutup dengan mengembalikan flag mode saja; tombol uji bisa dipakai lagi setelah pembatalan eksplisit; tombol jendela Perbaiki mode digambar setelah pemeriksaan selesai; penyegaran tiga detik berhenti membangun ulang daftar langkah; warna baris mengikuti tema; label **gambar sholat aktif** hanya untuk mode Picture; tata letak Pengaturan tambahan memakai kolom tombol dan callout.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyUnverifiedCaptureSkipsApplyAsync` (apply berhenti tanpa jurnal), `VerifyBlockedDynamicJournalReleasesModeAsync` (Spotlight dan Slideshow dilepas lewat flag; kebijakan terkelola dan tidak terbaca tetap ditolak), `VerifyBlockedPictureJournalStaysBlockedAsync` (jurnal Picture tetap terblokir). `Task3PolicySmoke.VerifyTestApplyResumesAfterCancellationAsync` memeriksa uji satu menit setelah pembatalan eksplisit.
+- Smoke host: `LockScreenPolicySmoke` dan `LockScreenRestorePolicySmoke` PASS.
+- Matriks serial: WPF Release x64 dan x86, ditambah 20 proyek smoke selain `SingleInstanceSmoke`, **0 error** dan **0 warning** pada 22 build.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` 14/14 PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- Publish x64 self-contained: 239 berkas setelah prune (175,52 MiB menjadi 156,92 MiB; 16 berkas dihapus). PE machine `0x8664`, FileVersion `2.9.8.0`.
+- Enrichment timezone pada salinan publish: 495.068 baris diperbarui, 0 gagal.
+- Receipt payload x64: 239 berkas, `ui_dll_sha256=9cf6cb487801ae861b0b55ac09eeb4c23d56ad1155d5cc9c60bd5cf984eef358`. Receipt divalidasi pada folder publish dan pada hasil ekstrak ZIP.
+- ZIP uji: `AyoJamaah-2.9.8-uiux-fix-test-win-x64.zip`, 75.419.136 byte, 239 berkas, SHA-256 `bb60a022be25d36d54e00c9acc2e5d2613fe7dbb145592893e63a353af557e2d`. `unzip -t` tidak menemukan error, dan sidecar cocok dengan hash ZIP.
+- Berkas pendamping di folder unduhan: `AyoJamaah-2.9.8-uiux-fix-TEST-NOTES.txt`, `...-receipt-x64.json`, `...-prune-x64.json`, dan `...-evidence.json`.
+- **Tidak dijalankan:** paket ZIP belum dijalankan di Windows. `MatchesSpotlightAssetFolder`, `IsDynamicApplySourceUnchanged`, dan `TryRestoreDynamicModeAsync` berada di backend khusus Windows, jadi hanya terverifikasi kompilasi.
+- **Tidak dijalankan:** smoke WPF/Windows yang membutuhkan runtime, WinRT, P/Invoke, UAC, LockApp, installer, dan seluruh uji visual. Status tetap `verification=build-only visual=unverified`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenPolicySmoke/LockScreenPolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 5 — 14 Desember 2026 (keluhan UI dan perpindahan mode dari uji PC)
+
+- Cakupan kode: tombol langkah tidak lagi menelan klik saat pemeriksaan status berjalan; perpindahan mode dan cadangan state Spotlight tahap 1 tetap bisa dijalankan saat jurnal terblokir; panduan langsung pindah ke tahap 2 setelah **Cadangkan & reset**; tombol kategori, tombol langkah, dan kotak centang memakai gaya kontrol aplikasi; daftar langkah, baris status, dan catatan langkah diperbarui di tempat; callout **Gambar lama masih tampil?** menjadi satu baris; dialog riwayat menyegarkan sendiri tiap tiga detik.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyRecoveryActionScope` sekarang memeriksa `AllowsModeSwitch` untuk Picture/Slideshow/Spotlight saat jurnal terblokir dan `AllowsStageOnePrep`; `VerifyGuidedRepairXamlConstraints` memeriksa callout satu baris, `BasedOn` gaya tombol, latar jendela, dan `VerifyHistoryDialogRefreshesItself` memeriksa timer serta pemakaian ulang kartu.
+- Matriks serial (`matrix-298.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt` PASS, clippy `-D warnings` PASS, `cargo test --workspace --release --locked` PASS.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, perpindahan mode nyata, WinRT, LockApp, UAC, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: ekspor diagnostik setelah perpindahan mode dan restore, screenshot jendela Perbaiki mode pada tema terang dan gelap, serta cuplikan dialog riwayat sebelum dan sesudah gambar aktif berganti.
+
+### Build 2.9.8 tahap 6 — 15 Desember 2026 (keluhan UI dan uji gambar sholat)
+
+- Cakupan kode: empat tombol lock screen menjadi grid dua baris dua tombol; callout **Layar kunci tidak sesuai mode?** memuat tombol **Perbaiki mode layar kunci…**; label **gambar sholat aktif** hanya muncul bila jurnal pemulihan aktif menunjuk berkas yang sama; salinan perbaikan Picture dengan provenance pengguna (sumber pengguna, path dan hash cocok) diterima sebagai gambar sebelumnya; path gambar aktif pindah ke tooltip kotak pratinjau; daftar kategori dan panel **Catatan langkah** bisa digulir; tombol **Tutup** kembali memakai gaya tombol aplikasi; **Muat ulang LockApp** tanpa proses berjalan menjawab dengan panduan Win+L; **Cadangkan & reset** tanpa state lokal Spotlight melanjutkan ke Tahap 2.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifyAppliedImageTagRequiresJournal`, `VerifyRepairCopyRequiresUserProvenance`, `VerifyLockAppReloadWithoutProcessIsNotAFailure`, dan `VerifySpotlightResetWithoutLocalStateIsNotAFailure`. `VerifyGuidedRepairXamlConstraints` memeriksa callout, jarak label kotak centang, tooltip pratinjau, scrollbar catatan, dan gaya tombol Tutup. `PrayerUiLogicSmoke` memeriksa grid dua baris dan tombol perbaikan di dalam callout. `LockScreenBridgeSmoke` memeriksa salinan perbaikan berprovenance dan menolak salinan tanpa provenance, hash berubah, atau artwork aplikasi.
+- `LockScreenDeadlineSmoke` sekarang ikut mengompilasi `LockScreenRepairEvidencePolicy.cs`, `LockScreenRepairProvenanceStore.cs`, `LockScreenRepairCopyPolicy.cs`, dan `LockScreenRepairRecoveryPolicy.cs` karena backend memakai aturan provenance salinan perbaikan.
+- Matriks serial (`matrix-fix3c.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test). Binary test target `x86_64-pc-windows-gnu` tidak dapat dieksekusi di Linux (`Exec format error`), jadi yang dijalankan adalah test host.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: screenshot tata letak Pengaturan tambahan dan jendela Perbaiki mode pada tema terang dan gelap, hasil **Coba gambar sholat (1 menit)** setelah perbaikan Picture, hasil **Muat ulang LockApp** tanpa proses berjalan, hasil **Cadangkan & reset** tanpa state lokal Spotlight, serta ekspor diagnostik bila ada yang gagal.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenHistoryDialogSmoke/LockScreenHistoryDialogSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 7 — 15 Desember 2026 (perataan blok layar kunci dan catatan Menunggu Spotlight)
+
+- Cakupan kode: area gambar layar kunci tetap dua kolom, tetapi kedua kolom kini duduk di satu baris grid induk tanpa `RowSpan`. Kolom kanan memakai baris terakhir bertinggi `*` untuk kotak **Layar kunci tidak sesuai mode?**, jadi tepi bawah kotak itu mengikuti tepi bawah deretan tombol di kolom kiri. Pratinjau di kolom kiri memakai baris `*` supaya tingginya menyesuaikan sisa ruang. Tinggi tombol tidak diubah.
+- Jendela perbaikan: label **Pilih mode yang bermasalah…** memakai `HorizontalAlignment="Left"`, blok **Mode Windows saat ini** menjadi kotak 258×44 dengan dua baris rata kiri tanpa wrapping, dan nama mode memakai `LockScreenModeNames.Short` (Picture, Slideshow, Spotlight, atau “tidak dapat dipastikan”). `Describe` tetap dipakai di daftar kategori dan teks status.
+- Spotlight tanpa aset: `VerifySpotlightRestored` mengembalikan alasan baru `PendingSpotlightAssets` bila `Assets` dan `StagedAssets` sama-sama kosong. Pemeriksaan itu berjalan setelah jurnal, mode, gambar aktif, dan status kebijakan dibaca, tetapi sebelum pencocokan creative. `LockScreenRepairLogText.For` menulis awalan **Menunggu:** untuk keadaan itu, **OK:** untuk hasil benar, dan **Belum berhasil:** untuk kegagalan lain. Tidak ada penulisan mode atau gambar, dan panel **✓ Perbaikan selesai** tetap butuh bukti aset.
+- Seam uji: konstruktor `LockScreenModeRepair` menerima `spotlightAssetCounter` opsional, dipakai baik oleh `Inspect()` maupun `VerifySpotlightRestored()`. Regresi baru: `VerifyLockScreenColumnsShareTheBottomLine` dan `VerifySpotlightPendingAssetsMessage` di `LockScreenRestorePolicySmoke`, serta `VerifySpotlightPendingAssetsAsync` di `LockScreenBackendSmoke`.
+- Matriks serial (`matrix-fix4.sh`): WPF Release x64 dan x86 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build). Setelah penyederhanaan XAML terakhir, x64 dan x86 dibangun ulang dan keduanya PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` hanya dikompilasi; target `net10.0-windows10.0.26100.0` tidak bisa dieksekusi di Linux.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: screenshot tata letak Pengaturan tambahan sesudah callout digeser, screenshot jendela perbaikan pada tema terang dan gelap, hasil perintah PowerShell pemeriksa aset Spotlight, serta ekspor diagnostik bila catatan langkah masih tidak sesuai.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/PrayerUiLogicSmoke/PrayerUiLogicSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 8 — 15 Desember 2026 (bukti per mode dan perataan callout)
+
+- Cakupan kode: panel selesai tidak lagi memakai hitungan aset Content Delivery Manager. Spotlight dinilai dari gambar aktif yang cocok dengan berkas sah di `LockScreen_O` atau creative terdaftar; Slideshow dari gambar aktif yang cocok dengan salah satu slot A–G. Tombol **Muat ulang LockApp** hanya dorongan, jadi proses LockApp tidak perlu berjalan saat jendela diperiksa. Picture memakai provenance persisten dan hash isi, bukan penanda sesi, sehingga bukti tidak hilang saat jendela dibuka ulang. `LockScreenRepairFailureReason.PendingSpotlightAssets` berganti nama menjadi `PendingSpotlightEvidence`, dan pesan **Menunggu** menjelaskan bukti yang belum ditemukan.
+- Panel status jendela perbaikan mendapat baris **Bukti mode** yang menyebut berkas slot yang cocok. Baris itu tetap ada di daftar dan hanya disembunyikan saat kosong, sehingga jumlah baris tidak berubah ketika mode berganti. Di Pengaturan, callout **Layar kunci tidak sesuai mode?** dipindah ke baris terakhir setinggi isinya dengan `VerticalAlignment="Bottom"`; sisa ruang diletakkan di atasnya sehingga tidak ada rongga di dalam kotak. Kotak **Mode Windows saat ini** di jendela perbaikan menjadi 258×52 agar descender “g” pada Spotlight tidak terpotong.
+- Pengaturan tambahan: enam baris bantuan per pengingat dihapus, dan kalimat tentang jadwal pengingat dipindah ke kolom **Pengulangan pengingat tambahan**. Jarak bawah baris jam menjadi 4 piksel. Ini perubahan tata letak; tidak dicatat di CHANGELOG atau release notes.
+- Regresi baru di `LockScreenRestorePolicySmoke`: `VerifySpotlightWithoutImageEvidenceWaits`, `VerifySpotlightSlotEvidenceCompletes`, `VerifySlotEvidenceRejectsApplicationArtwork`, `VerifySlideshowRingEvidenceCompletesWithoutLockApp`, `VerifyPictureProvenanceMatchesByContentHash`, dan `VerifySlotMatchRejectsReparsePoints`. Uji slot berjalan di direktori cache terinjeksi dan memeriksa berkas konkret yang cocok. `Task3PolicySmoke` memeriksa ulang `IsSlideshowComplete` dan `IsSpotlightComplete` tanpa parameter LockApp atau hitungan aset. `LockScreenModeRepairSmoke` menyelaraskan skenario pending, sedangkan `AdditionalReminderSmoke` mengunci penghapusan baris bantuan dan keberadaan catatan jadwal sekali saja.
+- Matriks serial (`matrix-fix5.sh`): WPF Release x64 PASS, 20 proyek smoke selain `SingleInstanceSmoke` PASS (21 build). Setelah penyuntingan terakhir pada jendela perbaikan, `extra-fix5.sh` membangun ulang WPF x64, WPF x86, `LockScreenRestorePolicySmoke`, dan `LockScreenBackendSmoke`; semuanya PASS.
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic. Setelah penyuntingan terakhir, `AdditionalReminderSmoke`, `PrayerUiLogicSmoke`, dan `LockScreenRestorePolicySmoke` dibangun dan dijalankan ulang; hasilnya PASS. Uji slot membuat symbolic link dan lulus di host ini; pada Windows tanpa hak membuat link, bagian reparse itu mencatat SKIP, sedangkan pencocokan master tetap dijalankan.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` hanya dikompilasi; target `net10.0-windows10.0.26100.0` tidak bisa dieksekusi di Linux. `PrayerScheduleSmoke` juga compile-only karena memuat `prayer_core.dll` Windows.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`. Kesetaraan byte antara `GetImageStream` dan berkas slot O belum dibuktikan; karena itu pemeriksaan juga menerima path gambar aktif yang berada di dalam slot O.
+- Bukti yang masih diminta dari PC: screenshot callout Pengaturan setelah digeser, kotak mode pada mode Spotlight, tata letak Pengaturan tambahan tanpa baris bantuan, panel **Bukti mode** saat Spotlight aktif, hasil **Selesaikan reset** pada Spotlight yang berjalan, dan hasil Slideshow tanpa LockApp berjalan.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 9 — 15 Desember 2026 (alur perbaikan, izin uji, dan sumber pemulihan slot)
+
+- Cakupan kode: kategori jendela perbaikan diambil sekali dari mode Windows pertama yang terbaca dan tidak lagi diubah oleh penyegaran tiga detik. Pilihan pengguna di panel kiri mengunci kategori itu. Tombol **Periksa status sekarang** tidak lagi dinyalakan dan dimatikan saat refresh, sehingga kursor tidak berkedip di sekitarnya.
+- Bukti Spotlight menerima tiga sumber: berkas sah di slot O, creative yang terdaftar, dan hash stream yang dirender Windows. Keputusan dipisah menjadi selesai, menunggu, dan tanpa bukti. Status **Menunggu** dipakai saat Windows belum punya gambar yang bisa dicocokkan; **Belum berhasil** hanya untuk penolakan yang nyata.
+- Sumber pemulihan mode dinamis tidak lagi memakai stream yang berisi gambar bawaan Windows. `img100.jpg` ditolak berdasarkan hash dan path, lalu salinan diambil dari slot cache sesuai urutan Windows: Spotlight memakai O, Z, lalu A–G; Slideshow memakai Z lalu A–G. Salinan dibaca tanpa hak tulis, disimpan sebagai berkas ber-hash, dan ditolak bila cocok dengan artwork aplikasi. Jenis jembatan baru `CacheSlot` diterima oleh `LockScreenRestoreSourcePolicy` dan `LockScreenRestoreStore.ValidateCurrentImages`.
+- Tombol **Coba gambar sholat (1 menit)** hanya berjalan dengan izin yang sudah tersimpan. Bila kotak izin dicentang tetapi belum disimpan, handler menulis `lock-screen.test.gate result=skipped reason=unsaved-consent`, menampilkan dialog dengan pilihan **Simpan pengaturan** dan **Batalkan perubahan**, lalu berhenti. Tombol **Bersihkan riwayat gambar layar kunci** sekarang hanya bergantung pada pekerjaannya sendiri.
+- Ekspor diagnostik menambah path gambar aktif (disanitasi), hash berkas, hash stream, jumlah berkas di slot O, dan teks bukti Spotlight.
+- Regresi baru di `LockScreenRestorePolicySmoke` lewat `Fix6PolicySmoke`: kategori tidak berpindah setelah mode berganti, gerbang uji dan riwayat, urutan slot prioritas, salinan slot yang benar-benar dibaca dari disk (slot O lebih dulu, berkas slot tetap di tempat, Z dipakai bila O ditolak, Slideshow tidak memakai O), penerimaan `CacheSlot` dan penolakan artwork, tabel keputusan bukti Spotlight, serta wiring jendela dan Pengaturan.
+- Matriks serial (`matrix-fix6.sh`): WPF Release x64 PASS, WPF Release x86 PASS, dan 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build, `MATRIX_RESULT=0`).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `LockScreenBackendSmoke` dan `PrayerScheduleSmoke` hanya dikompilasi; keduanya memuat target Windows atau `prayer_core.dll` Windows sehingga tidak bisa dieksekusi di Linux.
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** tampilan jendela, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`. Kesetaraan byte antara `GetImageStream` dan berkas slot O, serta apakah Windows tetap menampilkan layar biru setelah salinan slot dipakai, belum dibuktikan.
+- Bukti yang masih diminta dari PC: screenshot kategori yang tetap di Spotlight setelah **Jadikan Picture sekarang**, rekaman kursor di sekitar tombol Periksa status, dialog izin belum tersimpan, tombol riwayat setelah **Reset pengaturan awal**, ekspor diagnostik berisi hash stream dan slot O, serta hasil layar kunci setelah uji satu menit di mode Spotlight.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/LockScreenRestorePolicySmoke/LockScreenRestorePolicySmoke.csproj -c Release
+dotnet run --project tests/LockScreenBackendSmoke/LockScreenBackendSmoke.csproj -c Release
+dotnet run --project tests/LockScreenDeadlineSmoke/LockScreenDeadlineSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 10 — 15 Desember 2026 (dialog perubahan dan pengingat saat sesi terkunci)
+
+- Cakupan kode: handler X dan minimize memakai `ConfirmUnsavedSettingsChanges()` sebelum menyembunyikan jendela. `TrySaveSettings()` tidak lagi dipanggil diam-diam pada dua jalur itu; penyimpanan setelah konfirmasi Keluar tetap dipertahankan. Tombol **Coba pengingat** memakai templat dan menit di form tanpa menyimpan pengaturan.
+- `ReminderDeliveryLogic.Decide` memisahkan pengingat yang belum jatuh tempo, dapat tampil, dan harus ditunda. Sesi yang terkunci menunda pengingat sholat; status kunci yang tidak terbaca tidak menahan popup. `SessionUnlock` memanggil `FlushDeferred()`, yang menampilkan pesan dan jam aslinya walaupun waktu sholat sudah lewat. Menonaktifkan pengingat membersihkan antrean. Antrean tidak dipersistenkan.
+- `ReminderPopup` menerima callback `onShown` yang dipanggil dari `Place()` setelah `Opacity = 1`. Log `reminder.show` dan `reminder.additional.show` karena itu baru ditulis saat popup benar-benar terlihat, bukan saat masih dalam antrean. `reminder.deferred` dicatat saat penundaan, sedangkan status nonaktif hanya dicatat ketika berubah.
+- Regresi baru: `UnsavedChangesSmoke` menambah `minimize-prompt` untuk draft valid dan memastikan Cancel tidak menulis pengaturan. `AdditionalReminderSmoke` menguji batas jendela waktu, sesi terkunci/tidak diketahui, format templat bersama, callback setelah popup terlihat, wiring buka kunci, tombol Coba pengingat, dan isi diagnostik. Uji `minimize-prompt` hanya dikompilasi karena memerlukan WPF Windows.
+- Matriks serial final (`matrix-fix7.sh`): WPF Release x64 PASS, WPF Release x86 PASS, dan 20 proyek smoke selain `SingleInstanceSmoke` PASS (22 build, `MATRIX_RESULT=0`).
+- Sepuluh smoke executable host PASS: AdditionalReminder, Calendar, LocationDefaults, LocationDetection, LockScreenPolicy, LockScreenRestorePolicy, MapPicker, OfflineGeocoder, UpdateLogic, dan PrayerUiLogic.
+- Rust: `cargo fmt --check` PASS, `cargo clippy -- -D warnings` PASS, `cargo test --workspace --release --locked` PASS pada target host (14 test).
+- `git diff --check` bersih dengan `env -u LD_PRELOAD`.
+- **Tidak dijalankan:** dialog WPF, popup pada desktop dan setelah buka kunci, WinRT, LockApp, UAC, installer, dan DPI campuran. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: dialog Simpan/Buang/Kembali pada X dan minimize, skenario tema bersama sumber kalender, popup dari **Coba pengingat**, popup tertunda setelah Win+L beserta log `reminder.deferred`/`reminder.show`, dan pengingat tambahan beserta `reminder.additional.show`.
+
+Perintah yang harus dijalankan di Windows/CI:
+
+```powershell
+dotnet build src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64
+dotnet run --project tests/UnsavedChangesSmoke/UnsavedChangesSmoke.csproj -c Release -- all "$env:LOCALAPPDATA\PrayerAutomationSmoke\scratch\unsaved"
+dotnet run --project tests/AdditionalReminderSmoke/AdditionalReminderSmoke.csproj -c Release
+```
+
+### Build 2.9.8 tahap 11 — 16 Desember 2026 (redesign Pengaturan)
+
+- Cakupan kode: commit `26c6319` mengganti susunan Pengaturan menjadi bagian **Tema dan widget** dengan tiga kolom, memisahkan **Pengingat waktu sholat** ke bagian tersendiri, serta mengganti tombol contoh menjadi **Tampilkan contoh popup**. Kotak **Diagnostik popup pengingat** hanya berisi penjelasan statis dan tombol contoh.
+- Regresi baru: `WidgetLayoutSmoke` memeriksa nama container, lebar tiga kolom, penempatan kontrol, isi callout, dan klik preview yang tidak menyimpan pengaturan atau mengubah jadwal. `AdditionalReminderSmoke` memeriksa label tombol baru dan perilaku preview.
+- Build WPF Release x64 PASS dan x86 PASS. Lima proyek smoke yang relevan, yaitu `AdditionalReminderSmoke`, `PrayerUiLogicSmoke`, `WidgetLayoutSmoke`, `FormTypographySmoke`, dan `UnsavedChangesSmoke`, berhasil dikompilasi. `AdditionalReminderSmoke` dan `PrayerUiLogicSmoke` juga berhasil dijalankan sebagai smoke host.
+- Pemeriksaan XML `MainWindow.xaml`, pemeriksaan statis hierarki Pengaturan, pemeriksaan tautan lokal pada delapan berkas dokumentasi yang berubah, parse HTML, dan `git diff --check` PASS.
+- **Tidak dijalankan:** runtime WPF, visual pada Windows, berbagai DPI dan lebar layar, serta pengujian langsung popup di desktop. Status tetap `verification=build-only visual=unverified`.
+- Bukti yang masih diminta dari PC: buka kedua bagian Pengaturan pada DPI dan ukuran layar yang dipakai, periksa ketiga kolom dan callout, tekan **Tampilkan contoh popup**, lalu pastikan pengaturan dan jadwal tidak berubah.
+
+### Build 2.9.8 tahap 12 — 16 Desember 2026 (kotak status tanpa scrollbar internal)
+
+- Cakupan kode: `LockScreenStatusCallout` di `MainWindow.xaml` memakai `MinHeight="120"` tanpa `Height` atau `MaxHeight`, dan `ScrollViewer` internalnya dihapus sehingga `StackPanel` menjadi anak langsung `Border`. Radius `4`, padding `10,8`, margin `0,8,0,0`, teks, dan perilaku pemulihan tidak berubah.
+- Alasan perubahan: tinggi tetap 96 DIP dengan `ScrollViewer` internal memotong pesan status tiga sampai empat baris dan menangkap roda mouse saat kursor di atas kotak. Pengukuran dengan metrik Selawik 14 px pada lebar dalam 514 DIP memperkirakan 3 baris butuh sekitar 96,6 DIP, 4 baris sekitar 116,6 DIP, dan 5 baris berisi path sekitar 136,6 DIP. Tinggi minimum 120 DIP memuat pesan normal terpanjang, sedangkan pesan sangat panjang membuat kotak memanjang.
+- Regression test: `FormTypographySmoke` memeriksa `MinHeight` 120, tidak adanya `Height`/`MaxHeight`, tidak adanya `ScrollViewer` turunan, dan mengukur tiga pesan status nyata melalui layout WPF. Setiap sampel mencetak baris `FORM_STATUS_CALLOUT_HEIGHT`; dua pesan normal terpanjang harus muat dalam tinggi minimum, sedangkan pesan path tidak boleh terpotong. `LockScreenRestorePolicySmoke` dan `LockScreenHistoryDialogSmoke` memeriksa kontrak XAML yang sama.
+- Verifikasi lokal: WPF Release x64 dan x86 selesai dengan 0 warning dan 0 error; 20 proyek smoke selain `SingleInstanceSmoke` berhasil dikompilasi dengan 0 error (satu peringatan CS0067 lama pada shim `LockScreenRestorePolicySmoke`); 10 smoke host lulus dengan exit code 0; `git diff --check` bersih. Log build: `/data/data/com.termux/files/home/AyoJamaah-build-2.9.8-fix8-callout/logs/fix-scrollbar/build-targeted.log` dan `/data/data/com.termux/files/home/AyoJamaah-build-2.9.8-fix8-callout2/logs/final/`.
+- Dokumen yang diperbarui: `docs/release-notes/2.9.8.md`, `docs/CHANGELOG.md`, `docs/UI_ACCEPTANCE_ID.md` (U20), serta catatan pembaruan di dokumen desain dan rencana callout.
+- **Tidak dijalankan:** runtime WPF, pengukuran `FORM_STATUS_CALLOUT_HEIGHT`, roda mouse di atas kotak status, DPI campuran, dan tampilan tema di Windows. Status tetap `verification=build-only visual=unverified` sampai hasil Windows atau GitHub Actions tersedia.
+
 ## Masih belum terverifikasi pada Windows nyata
 
 1. Startup utama, single-instance dan profil asli — sengaja tidak dijalankan.
@@ -604,5 +820,6 @@ Ringkasan mesin: [document-verification.json](evidence/document-verification.jso
 4. Kebijakan organisasi, PC bersih, monitor/font/per-monitor DPI pengguna. Deteksi 2.4.0 membaca cermin registry `PolicyManager\current\device`, GPO/CSP, dan kunci lock screen machine-wide, tetapi hanya menganggap terkelola bila **data value** benar-benar aktif (`NoChangingLockScreen=1`, path gambar non-kosong, dll.); flag `0` dan nilai default tidak memicu penolakan. Query WMI `root\cimv2\mdm\dmmap` belum ditambahkan karena memerlukan dependency baru, jangan menganggap semua sumber MDM/Intune tercakup.
 5. Kesesuaian jadwal resmi sepanjang tahun dan bahwa durasi 60 menit sama dengan selesai sholat — **tidak diklaim**.
 6. Acceptance pengguna dan build installer — **belum dilakukan**.
+7. Jendela **Perbaiki mode layar kunci**: P/Invoke sesi/desktop, penghentian satu LockApp yang terverifikasi, reset Spotlight bertahap dengan cadangan ber-hash, pemasangan ulang Picture, serta penolakan saat kebijakan organisasi aktif — **belum dijalankan di Windows**.
 
 Gunakan [checklist UI/UX dan tiga mode](UI_ACCEPTANCE_ID.md) setelah menerima risiko profil. Diagram aktif [alur aplikasi](program_full_flowchart.html) dan [alur lock screen](lockscreen_restore_flow.html) merupakan ilustrasi source, bukan screenshot atau hasil setter.

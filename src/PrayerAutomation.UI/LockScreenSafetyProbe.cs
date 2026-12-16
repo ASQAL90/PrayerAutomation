@@ -14,7 +14,10 @@ internal sealed record LockScreenSafetyInfo(
     bool CanChangeTemporarily,
     string Message,
     bool ManagedByPolicy = false,
-    string? PolicySource = null);
+    string? PolicySource = null,
+    string ModeHeadline = "",
+    string ModeDetail = "",
+    bool PolicyStatusReadable = true);
 
 /// <summary>Probes Windows lock-screen state to decide whether the temporary-image feature is safe to enable.</summary>
 internal static class LockScreenSafetyProbe
@@ -48,8 +51,13 @@ internal static class LockScreenSafetyProbe
             {
                 string path = originalImage.LocalPath;
                 hasLocalImage = File.Exists(path);
-                isAppTemporaryImage = hasLocalImage && Path.GetFileName(path)
-                    .StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase);
+                // The profile API keeps reporting the last Picture file after Windows is
+                // back on Spotlight or Slideshow. That leftover only means "gambar sholat
+                // aktif" while an applied journal still owns that exact file; otherwise
+                // the label claims a lock screen the user is not seeing.
+                isAppTemporaryImage = mode == LockScreenBackgroundMode.Picture && hasLocalImage &&
+                    Path.GetFileName(path).StartsWith(TemporaryImagePrefix, StringComparison.OrdinalIgnoreCase) &&
+                    MatchesAppliedTransaction(path);
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or SecurityException)
             {
@@ -58,28 +66,31 @@ internal static class LockScreenSafetyProbe
             }
         }
 
-        bool canChangeTemporarily = !policy.ManagedByPolicy && profileApiSupported && (mode switch
-        {
-            LockScreenBackgroundMode.Picture or LockScreenBackgroundMode.Spotlight or LockScreenBackgroundMode.Slideshow => true,
-            _ => false
-        });
+        LockScreenPolicySafety policySafety = LockScreenPolicySafetyMapper.Map(
+            policy, profileApiSupported, mode, isAppTemporaryImage);
 
-        string message = policy.ManagedByPolicy
-            ? "Pengaturan layar kunci dikelola organisasi (" + (policy.PolicySource ?? "kebijakan perangkat") +
-              "). Aplikasi tidak dapat mengganti gambar."
-            : !profileApiSupported
-                ? "Windows tidak menyediakan akses untuk mengganti gambar layar kunci."
-                : mode switch
-                {
-                    LockScreenBackgroundMode.Spotlight => "Mode Windows saat ini: Spotlight.",
-                    LockScreenBackgroundMode.Slideshow => "Mode Windows saat ini: Slideshow (tayangan slide).",
-                    LockScreenBackgroundMode.Picture when isAppTemporaryImage => "Mode Windows saat ini: Picture (gambar). Windows melaporkan gambar sementara aplikasi.",
-                    LockScreenBackgroundMode.Picture => "Mode Windows saat ini: Picture (gambar).",
-                    _ => "Mode layar kunci Windows belum bisa dipastikan."
-                };
-
+        string headline = mode == LockScreenBackgroundMode.Unknown
+            ? "Mode Windows saat ini: belum bisa dipastikan"
+            : "Mode Windows saat ini: " + LockScreenModeNames.Describe(mode);
         return new LockScreenSafetyInfo(profileApiSupported, mode, hasLocalImage, isAppTemporaryImage,
-            canChangeTemporarily, message, policy.ManagedByPolicy, policy.PolicySource);
+            policySafety.CanChangeTemporarily, policySafety.Message, policySafety.ManagedByPolicy,
+            policy.PolicySource, headline, policySafety.Detail, policySafety.StatusReadable);
+    }
+
+    /// <summary>Returns true when the journal still owns the reported temporary image.</summary>
+    private static bool MatchesAppliedTransaction(string path)
+    {
+        try
+        {
+            LockScreenRestoreSnapshot? snapshot = new FileLockScreenRestoreStore().Load();
+            return LockScreenAppliedImagePolicy.MatchesAppliedTransaction(path, snapshot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or
+            InvalidDataException)
+        {
+            // A journal that cannot be read is not evidence of an active test.
+            return false;
+        }
     }
 
     /// <summary>Reads a DWord flag; missing keys/values mean disabled (0), malformed or unreadable values yield null.</summary>

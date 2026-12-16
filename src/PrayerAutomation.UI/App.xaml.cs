@@ -47,6 +47,9 @@ public partial class App : Application
     private bool _widgetExistedBeforePreview;
     private bool _isShuttingDown;
 
+    /// <summary>Raised after a theme palette has been applied to the application resources.</summary>
+    internal event Action? ThemeChanged;
+
     /// <summary>Gets the current application settings.</summary>
     internal AppSettings Settings { get; private set; } = new();
 
@@ -147,7 +150,11 @@ public partial class App : Application
                     cacheRepairEnabled: () => Settings.LockScreenEnabled && Settings.LockScreenOptIn,
                     persistSnapshot: lockScreenStore.Save, ownedHistory: ownedHistory),
                 lockScreenStore,
-                () => LockScreenSafetyProbe.Inspect().ManagedByPolicy),
+                policyProbe: () =>
+                {
+                    LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
+                    return (safety.ManagedByPolicy, safety.PolicyStatusReadable);
+                }),
             log: AppLogger.Write,
             durationMinutes: () => Settings.LockScreenDurationMinutes,
             executionRequest: new WindowsLockScreenExecutionRequest(AppLogger.WriteInfo),
@@ -160,7 +167,8 @@ public partial class App : Application
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         await PrepareLockScreenPermissionAsync();
         _ = Task.Run(() => WindowsLockScreenHistoryCleanup.PruneQuarantine(
-            LockScreenStatePaths.DefaultDirectory, TimeSpan.FromDays(7), DateTime.UtcNow));
+            LockScreenStatePaths.DefaultDirectory, WindowsLockScreenHistoryCleanup.QuarantineMaxAge,
+            DateTime.UtcNow, WindowsLockScreenHistoryCleanup.QuarantineMaxBytes));
         try
         {
             await _lockScreenScheduler.StartAsync(DateTimeOffset.UtcNow);
@@ -270,6 +278,9 @@ public partial class App : Application
             window.Show();
         }
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        // Storage sizes and the lock-screen summary are snapshots of the disk. Reopening
+        // the window from the tray must show current values, not those measured at startup.
+        window.RefreshStorageAndSafety();
         window.Activate();
     }
 
@@ -402,6 +413,7 @@ public partial class App : Application
         _taskbarWidget?.RefreshSchedule();
         _mainWindow?.RefreshThemeDependentViews();
         _taskbarPanel?.RefreshSchedule();
+        ThemeChanged?.Invoke();
     }
 
     /// <summary>Reapplies saved settings across theme, schedulers, widget, and dependent views after a save.</summary>
@@ -411,6 +423,7 @@ public partial class App : Application
         _widgetAppearancePreviewActive = false;
         _widget?.ClearAppearancePreview();
         ThemeManager.Apply(this, Settings.ThemeId);
+        ThemeChanged?.Invoke();
         _reminders?.Refresh();
         _additionalReminders?.Refresh();
         _autoLock?.Refresh();
@@ -672,7 +685,10 @@ public partial class App : Application
         if (context.Length > 0 && _lockScreenScheduler?.HasActiveImage == true)
             AppLogger.WriteInfo(context, "transaction=active visual=unverified");
         if (e.Reason == SessionSwitchReason.SessionUnlock)
+        {
+            Dispatcher.InvokeAsync(() => _reminders?.FlushDeferred());
             Dispatcher.InvokeAsync(RecoverOnUnlockAsync);
+        }
     }
 
     private async Task RecoverOnUnlockAsync()
@@ -716,11 +732,26 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Enumerates lock-screen history slots for selective cleanup.</summary>
-    internal async Task<IReadOnlyList<LockScreenHistorySlot>> GetLockScreenHistorySlotsAsync()
+    /// <summary>Builds the fixed ten-cell lock-screen history view for the cleanup dialog.</summary>
+    internal async Task<LockScreenHistoryView> GetLockScreenHistoryViewAsync()
     {
-        var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
-        return await Task.Run(() => cleanup.EnumerateSlots(CancellationToken.None));
+        return await Task.Run(() =>
+        {
+            var cleanup = new WindowsLockScreenHistoryCleanup(trace: AppLogger.WriteInfo);
+            IReadOnlyList<LockScreenHistorySlot> slots = cleanup.EnumerateSlots(CancellationToken.None);
+            LockScreenHistorySlot? policy = WindowsLockScreenHistoryCleanup.TryReadPolicySlot(out string? policyReason);
+            LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
+            LockScreenActiveImages? active = new WindowsLockScreenNativePlatform()
+                .ReadActiveImages(CancellationToken.None);
+            string[] activeHashes = active is null
+                ? []
+                : new[] { active.RenderedHash, active.SourceHash }
+                    .Where(hash => !string.IsNullOrEmpty(hash))
+                    .Select(hash => hash!)
+                    .ToArray();
+            return LockScreenHistoryView.BuildWithActive(slots, policy, policyReason, safety.ManagedByPolicy,
+                safety.PolicySource, safety.Message, activeHashes);
+        });
     }
 
     /// <summary>Serializes app-owned image cleanup with lock-screen recovery and history maintenance.</summary>
@@ -772,9 +803,11 @@ public partial class App : Application
     }
 
     /// <summary>Cancels a pending lock-screen recovery after explicit user confirmation.</summary>
-    internal void CancelLockScreenRecovery()
+    /// <returns>A task that completes after the recovery journal is cleared.</returns>
+    internal async Task CancelLockScreenRecoveryAsync()
     {
-        _lockScreenScheduler?.CancelPendingRecovery();
+        if (_lockScreenScheduler is not null)
+            await _lockScreenScheduler.CancelPendingRecoveryAsync();
         Settings.LockScreenEnabled = false;
         Settings.LockScreenOptIn = false;
         SettingsStore.Save(Settings);

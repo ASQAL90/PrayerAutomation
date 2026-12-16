@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Security.Principal;
 
 namespace PrayerAutomation.UI;
@@ -24,6 +25,16 @@ internal static class LockScreenCacheAccess
     internal const string FallbackSlotName = "LockScreen_Z";
     internal const string NotDimmedSuffix = "_notdimmed.jpg";
 
+    /// <summary>Slot Windows reads the active Spotlight image from (branch index 0x4F).</summary>
+    internal const string SpotlightSlotName = "LockScreen_O";
+
+    /// <summary>Ring slots Windows cycles through for Picture and Slideshow (table L"ABCDEFG").</summary>
+    internal static readonly string[] RingSlotNames =
+    [
+        "LockScreen_A", "LockScreen_B", "LockScreen_C", "LockScreen_D",
+        "LockScreen_E", "LockScreen_F", "LockScreen_G"
+    ];
+
     /// <summary>Returns the derived-cache root belonging to the current interactive user.</summary>
     internal static string CurrentUserCacheRoot()
     {
@@ -41,6 +52,22 @@ internal static class LockScreenCacheAccess
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "Microsoft", "Windows", "SystemData", validatedSid, "ReadOnly"));
     }
+
+    /// <summary>
+    /// Returns the policy cache root owned by Local System. Windows stores the image
+    /// installed by Group Policy or MDM in <c>LockScreen_P</c> under this SID.
+    /// </summary>
+    internal static string SystemCacheRoot() => CacheRootForSid("S-1-5-18");
+
+    /// <summary>
+    /// Returns the machine-wide slot root the binary may write
+    /// (<c>%ProgramData%\Microsoft\Windows\LockScreen_&lt;L&gt;</c>). Probe v5 found no
+    /// slots there, so callers must treat a missing or empty tree as a no-op and must
+    /// never create it.
+    /// </summary>
+    internal static string MachineCacheRoot() => NormalizeCacheRoot(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "Microsoft", "Windows"));
 
     /// <summary>Normalizes a cache root without accepting a path outside the caller's explicit root.</summary>
     internal static string NormalizeCacheRoot(string root) =>
@@ -118,6 +145,73 @@ internal static class LockScreenCacheAccess
             Path.GetFileName(right), Path.GetFileName(left)));
         images.AddRange(variants);
         return images;
+    }
+
+    /// <summary>
+    /// Returns the first supported image in one slot whose bytes match the hash Windows is
+    /// displaying. The slot directory itself must not be a link; a linked file inside the
+    /// slot is skipped so it can never stand in for a Windows-rendered image.
+    /// </summary>
+    /// <param name="cacheRoot">Cache root that owns the slot directory.</param>
+    /// <param name="slotName">Slot name such as <c>LockScreen_O</c> or <c>LockScreen_A</c>.</param>
+    /// <param name="sha256">Hash of the active lock-screen image.</param>
+    /// <returns>The matching file path, or null when nothing matches or the slot is unreadable.</returns>
+    internal static string? MatchSlotImage(string cacheRoot, string slotName, string? sha256)
+    {
+        if (string.IsNullOrWhiteSpace(sha256) || string.IsNullOrWhiteSpace(slotName)) return null;
+        try
+        {
+            string root = NormalizeCacheRoot(cacheRoot);
+            string directory = Path.Combine(root, slotName);
+            if (!Directory.Exists(directory)) return null;
+            // Fails when the root or the slot itself is a reparse point.
+            ValidateCacheTarget(root, Path.Combine(directory, MainImageFileName));
+            foreach (string file in Directory.EnumerateFiles(directory, "LockScreen*", SearchOption.TopDirectoryOnly))
+            {
+                if (!IsSupportedImageName(Path.GetFileName(file))) continue;
+                try { ValidateCacheTarget(root, file); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or
+                    System.Security.SecurityException)
+                {
+                    // One linked or unreadable variant must not hide the slot's other files.
+                    continue;
+                }
+                var info = new FileInfo(file);
+                if (info.Length == 0) continue;
+                if (string.Equals(ReadSlotHash(info), sha256, StringComparison.OrdinalIgnoreCase)) return file;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    // The repair window re-inspects every three seconds. Slot files can be multi-megabyte,
+    // so a hash is reused while the file's size and last-write stamp stay unchanged.
+    private static readonly object SlotHashLock = new();
+    private static readonly Dictionary<string, (long Length, long Stamp, string Hash)> SlotHashCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static string ReadSlotHash(FileInfo info)
+    {
+        long stamp = info.LastWriteTimeUtc.Ticks;
+        lock (SlotHashLock)
+        {
+            if (SlotHashCache.TryGetValue(info.FullName, out var cached) &&
+                cached.Length == info.Length && cached.Stamp == stamp)
+                return cached.Hash;
+        }
+        using FileStream stream = new(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+        string hash = Convert.ToHexString(SHA256.HashData(stream));
+        lock (SlotHashLock)
+        {
+            if (SlotHashCache.Count > 256) SlotHashCache.Clear();
+            SlotHashCache[info.FullName] = (info.Length, stamp, hash);
+        }
+        return hash;
     }
 
     /// <summary>Validates an actual-generation artifact retained by File.Replace.</summary>

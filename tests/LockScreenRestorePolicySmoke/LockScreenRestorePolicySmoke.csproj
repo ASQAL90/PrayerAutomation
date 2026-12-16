@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <RootNamespace>LockScreenRestorePolicySmoke</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenAppliedImagePolicy.cs" Link="LockScreenAppliedImagePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="LockScreenCacheProofPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="LockScreenCacheAtomicReplacement.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenDiagnosticFilter.cs" Link="LockScreenDiagnosticFilter.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="ILockScreenNativePlatform.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="LockScreenRepairRecoveryPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairUiPolicy.cs" Link="LockScreenRepairUiPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="LockScreenRepairProvenanceStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="LockScreenRepairCopyPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageScheduler.cs" Link="LockScreenImageScheduler.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs" Link="LockScreenExecutionRequest.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="LockScreenPathSafetyPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="LockScreenRestoreStatus.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/SpotlightSettingsReset.cs" Link="SpotlightSettingsReset.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreSourcePolicy.cs" Link="LockScreenRestoreSourcePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="LockScreenRestoreStore.cs" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepair.cs" Link="LockScreenModeRepair.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml.cs" Link="LockScreenModeRepairWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml" Link="LockScreenModeRepairWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml.cs" Link="LockScreenHistoryCleanupWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanupWindow.xaml" Link="LockScreenHistoryCleanupWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml.cs" Link="MainWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

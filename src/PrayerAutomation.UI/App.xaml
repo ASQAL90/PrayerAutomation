@@ -3,6 +3,23 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:PrayerAutomation.UI" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <Application.Resources>
+        <Style x:Key="InfoCallout" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{DynamicResource CalloutBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <Style x:Key="StatusCallout" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{DynamicResource CalloutBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderThickness" Value="3,0,0,0" />
+        </Style>
+
+        <Style x:Key="WarningStatusCallout" TargetType="{x:Type Border}"
+               BasedOn="{StaticResource StatusCallout}">
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningTextBrush}" />
+        </Style>
+
         <Style TargetType="{x:Type TextBlock}">
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
         </Style>

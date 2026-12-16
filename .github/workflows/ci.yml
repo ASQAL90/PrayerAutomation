@@ -43,3 +43,40 @@ jobs:
       # Alat build-time untuk kolom timezone_id; tidak ikut dipaketkan ke aplikasi.
       - name: Build timezone enricher
         run: dotnet build tools/geonames/TimezoneEnricher/TimezoneEnricher.csproj -c Release
+
+  form-typography-windows:
+    name: FormTypographySmoke penuh (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build Rust core (MSVC)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --package prayer-core
+
+      - name: Build smoke typography
+        run: dotnet build tests/FormTypographySmoke/FormTypographySmoke.csproj -c Release -p:RustTarget=x86_64-pc-windows-msvc -p:SkipRustBuild=true
+
+      - name: Jalankan smoke typography penuh
+        shell: pwsh
+        run: |
+          $env:SMOKE_SCRATCH = Join-Path $env:RUNNER_TEMP "form-typography-smoke"
+          dotnet run --project tests/FormTypographySmoke/FormTypographySmoke.csproj -c Release --no-build
+
+      - name: Upload bukti smoke typography
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # actions/upload-artifact@v7.0.2
+        with:
+          name: form-typography-windows
+          path: |
+            ${{ runner.temp }}\form-typography-smoke\**\results.json
+            ${{ runner.temp }}\form-typography-smoke\**\*.png
+          if-no-files-found: warn

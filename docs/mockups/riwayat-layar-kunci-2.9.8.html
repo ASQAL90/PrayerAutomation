@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: Bersihkan riwayat gambar layar kunci (2.9.8)</title>
+<style>
+  :root {
+    --bg: #e9ebef;
+    --surface: #ffffff;
+    --line: #d8dbe0;
+    --text: #1f2328;
+    --muted: #5c636b;
+    --accent: #2f6f4f;
+    --accent-soft: #e7f1eb;
+    --warn-bg: #fdf3e3;
+    --warn-line: #e2b96b;
+    --warn-text: #7a5510;
+    --banner-bg: #eef3fb;
+    --banner-line: #a9c0e4;
+    --banner-text: #2c4a77;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px;
+  }
+  /* Panggung: menjaga ukuran jendela asli tetapi mengecilkannya bila layar sempit
+     (misalnya dibuka dari ponsel) supaya tidak ada bagian yang terpotong.
+     Lebar awal 1140px adalah cadangan bila JavaScript tidak berjalan; margin auto
+     membuat sisi kiri tetap bisa dijangkau, bukan terpotong di luar layar. */
+  .stage { position: relative; width: 1140px; height: 720px; margin: 0 auto; }
+  /* Jendela tetap: tanpa resize, tanpa scrollbar, semua isi terlihat */
+  .window {
+    position: absolute; top: 0; left: 0;
+    width: 1140px; height: 720px; transform-origin: top left;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.10);
+    display: flex; flex-direction: column; overflow: hidden; resize: none;
+  }
+  .titlebar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; border-bottom: 1px solid var(--line);
+  }
+  .titlebar h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  .statusline {
+    margin: 8px 16px 0; padding: 6px 10px; border-radius: 6px; font-size: 12px;
+    background: var(--bg); color: var(--muted);
+  }
+  .statusline.policy { background: var(--banner-bg); border: 1px solid var(--banner-line); color: var(--banner-text); }
+  .intro { margin: 8px 16px 0; color: var(--muted); font-size: 12.5px; }
+  .content { flex: 1; padding: 4px 16px 0; display: flex; flex-direction: column; min-height: 0; }
+  .group { margin-top: 10px; }
+  .group-head { display: flex; align-items: baseline; gap: 10px; }
+  .group-head h2 { font-size: 13px; font-weight: 600; margin: 0; }
+  .group-head .count { font-size: 11.5px; color: var(--muted); }
+  .group-desc { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: nowrap; }
+  /* Tujuh kartu A-G berbagi lebar yang ada, jadi tidak mungkin terpotong. */
+  .row .card { width: auto; flex: 1 1 0; min-width: 0; }
+  .special .row .card { width: 140px; flex: 0 0 140px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); cursor: pointer; overflow: hidden; position: relative;
+    flex: 0 0 auto;
+  }
+  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .thumb {
+    height: 78px; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 11px; letter-spacing: .4px;
+  }
+  .thumb.empty { background: repeating-linear-gradient(45deg,#f0f1f3 0 8px,#e8eaed 8px 16px); color: var(--muted); }
+  .thumb.img-b { background: linear-gradient(135deg,#5d7f9d,#31485c); }
+  .thumb.img-f { background: linear-gradient(135deg,#d98e4a,#8a4a2b); }
+  .thumb.img-o { background: linear-gradient(135deg,#6f9d5d,#3c5c31); }
+  .thumb.img-z { background: linear-gradient(135deg,#4a5d7f,#232f45); }
+  .card .meta { padding: 5px 9px 7px; }
+  .card .letter { font-weight: 600; font-size: 12.5px; }
+  .card .state { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    position: absolute; top: 5px; left: 5px; font-size: 10px; padding: 1px 6px;
+    border-radius: 999px; background: rgba(255,255,255,.92); color: var(--text);
+  }
+  .badge.pin { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); }
+  /* Baris khusus O, P, Z: tiga kolom sama lebar. Tiap kolom memakai grid tiga baris
+     (judul, keterangan, kartu); baris kartu selalu di bawah sehingga ketiga kartu
+     duduk pada garis horizontal yang sama meski panjang keterangannya berbeda. */
+  .special { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 28px; align-items: stretch; }
+  .special > div { display: grid; grid-template-rows: auto 1fr auto; }
+  .detail {
+    margin: 10px 16px 12px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+    font-size: 12.5px; display: flex; gap: 16px; align-items: center; justify-content: space-between;
+  }
+  .detail .info { min-width: 0; }
+  .detail h3 { font-size: 12.5px; margin: 0 0 3px; font-weight: 600; }
+  .detail .files { color: var(--muted); font-size: 12px; }
+  .detail .known { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .actions { display: flex; gap: 8px; flex: 0 0 auto; }
+  .btn {
+    font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--surface); cursor: pointer;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .footnote { padding: 0 16px 10px; font-size: 11px; color: var(--muted); }
+  .scenario {
+    display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px 0;
+    border-top: 1px dashed var(--line); margin-top: 2px;
+  }
+  .scenario button {
+    font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer;
+  }
+  .scenario button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .scenario span { font-size: 11px; color: var(--muted); align-self: center; }
+</style>
+</head>
+<body>
+<div class="stage"><div class="window">
+  <div class="titlebar">
+    <h1>Bersihkan riwayat gambar layar kunci</h1>
+    <button class="btn" onclick="alert('Mock: jendela ditutup')">Tutup</button>
+  </div>
+
+  <div class="statusline" id="statusline">Mode layar kunci saat ini: Gambar</div>
+
+  <div class="scenario">
+    <span>Contoh kondisi (hanya di mock):</span>
+    <button id="tab-home" class="on" onclick="setScenario('home')">Komputer pribadi</button>
+    <button id="tab-policy" onclick="setScenario('policy')">Kantor dengan kebijakan</button>
+    <button id="tab-empty" onclick="setScenario('empty')">Semua slot kosong</button>
+  </div>
+
+  <p class="intro">
+    Pilih satu slot untuk melihat isinya, lalu tekan Hapus bila ingin dibersihkan. Berkas yang
+    dihapus disimpan sementara di karantina aplikasi selama 48 jam. Foto asli Anda, folder
+    Peragaan slide, dan catatan pemulihan tidak ikut dihapus.
+  </p>
+
+  <div class="content">
+
+    <div class="group">
+      <div class="group-head">
+        <h2>Riwayat (A sampai G)</h2>
+        <span class="count" id="count-history">2 dari 7 terisi</span>
+      </div>
+      <p class="group-desc">
+        Salinan gambar layar kunci yang pernah dipakai. Windows memilih sendiri huruf yang
+        belum terpakai, jadi isi slot bisa berganti dengan sendirinya.
+      </p>
+      <div class="row" id="row-history"></div>
+    </div>
+
+    <div class="group special">
+      <div>
+        <div class="group-head"><h2>Gambar aktif (O)</h2></div>
+        <p class="group-desc">Salinan dari gambar layar kunci yang sedang tampil.</p>
+        <div class="row" id="row-active"></div>
+      </div>
+      <div>
+        <div class="group-head"><h2>Slot kebijakan (P)</h2></div>
+        <p class="group-desc">
+          Dipakai kalau gambar dipasang oleh kebijakan kantor atau sekolah, misalnya logo
+          perusahaan sebelum ada yang masuk. Tanpa kebijakan, biasanya kosong.
+        </p>
+        <div class="row" id="row-extra"></div>
+      </div>
+      <div>
+        <div class="group-head"><h2>Layar PIN (Z)</h2></div>
+        <p class="group-desc">
+          Dipakai Windows untuk latar layar PIN dan dibuat ulang sendiri kalau dihapus.
+          Tidak perlu dibersihkan kecuali memang bermasalah.
+        </p>
+        <div class="row" id="row-pin"></div>
+      </div>
+    </div>
+
+    <div class="detail" id="detail"></div>
+
+  </div>
+
+  <p class="footnote">
+    Struktur slot ini tidak dijelaskan di dokumentasi Microsoft. Keterangan di atas kami susun dari
+    pengujian langsung dan pemeriksaan berkas Windows, lalu kami cek ulang di komputer ini.
+  </p>
+</div></div>
+
+<script>
+// Menjaga jendela tetap 1140x640 tetapi mengecilkannya bila layar lebih sempit,
+// sehingga seluruh slot A-G dan O/P/Z selalu terlihat tanpa scroll.
+function fitStage() {
+  const win = document.querySelector('.window');
+  const stage = document.querySelector('.stage');
+  const scale = Math.min(1, (window.innerWidth - 24) / win.offsetWidth);
+  win.style.transform = 'scale(' + scale + ')';
+  stage.style.width = (win.offsetWidth * scale) + 'px';
+  stage.style.height = (win.offsetHeight * scale) + 'px';
+}
+window.addEventListener('resize', fitStage);
+document.addEventListener('DOMContentLoaded', fitStage);
+if (document.readyState !== 'loading') fitStage();
+</script>
+<script>
+const data = {
+  home: {
+    policy: false, mode: 'Gambar',
+    history: [
+      { letter: 'A', empty: true },
+      { letter: 'B', empty: false, thumb: 'img-b',
+        detail: { files: 'LockScreen.jpg (1920 x 1200) 122 KB + 3 thumbnail persegi',
+          total: '4 berkas, sekitar 137 KB', date: '12-12-2026 15:19',
+          known: 'Tidak dikenali sebagai berkas aplikasi' } },
+      { letter: 'C', empty: true }, { letter: 'D', empty: true }, { letter: 'E', empty: true },
+      { letter: 'F', empty: false, thumb: 'img-f',
+        detail: { files: 'LockScreen.jpg (5120 x 2880) 3,3 MB + 3 thumbnail persegi',
+          total: '4 berkas, sekitar 3,3 MB', date: '13-12-2026 01:06',
+          known: 'Tidak dikenali sebagai berkas aplikasi' } },
+      { letter: 'G', empty: true }
+    ],
+    active: { letter: 'O', empty: false, thumb: 'img-o',
+      detail: { files: 'LockScreen___1920_1200_notdimmed.jpg (1920 x 1200) 765 KB',
+        total: '1 berkas, 765 KB', date: '12-12-2026 15:19',
+        known: 'Tidak dikenali sebagai berkas aplikasi' } },
+    extra: { letter: 'P', empty: true },
+    pin: { letter: 'Z', empty: false, thumb: 'img-z', badge: 'pin',
+      detail: { files: 'LockScreen___1920_1200_notdimmed.jpg (1920 x 1200) 121 KB',
+        total: '1 berkas, 121 KB', date: '12-12-2026 07:57',
+        known: 'Tidak dikenali sebagai berkas aplikasi' } }
+  },
+  policy: {
+    policy: true, mode: 'Kebijakan organisasi',
+    history: [
+      { letter: 'A', empty: true }, { letter: 'B', empty: true }, { letter: 'C', empty: true },
+      { letter: 'D', empty: true }, { letter: 'E', empty: true }, { letter: 'F', empty: true },
+      { letter: 'G', empty: true }
+    ],
+    active: { letter: 'O', empty: false, thumb: 'img-f',
+      detail: { files: 'LockScreen___1920_1200_notdimmed.jpg (1920 x 1200) 2,1 MB',
+        total: '1 berkas, 2,1 MB', date: '01-12-2026 08:00',
+        known: 'Dipasang oleh kebijakan organisasi' } },
+    extra: { letter: 'P', empty: false, thumb: 'img-f', badge: 'kebijakan',
+      detail: { files: 'LockScreen.jpg (gambar kebijakan) 2,1 MB',
+        total: '1 berkas, 2,1 MB', date: '01-12-2026 08:00',
+        known: 'Dipasang oleh kebijakan organisasi; tidak bisa dibersihkan dari sini' } },
+    pin: { letter: 'Z', empty: false, thumb: 'img-z', badge: 'pin',
+      detail: { files: 'LockScreen___1920_1200_notdimmed.jpg (1920 x 1200) 121 KB',
+        total: '1 berkas, 121 KB', date: '01-12-2026 08:00',
+        known: 'Tidak dikenali sebagai berkas aplikasi' } }
+  },
+  empty: {
+    policy: false, mode: 'Gambar',
+    history: [
+      { letter: 'A', empty: true }, { letter: 'B', empty: true }, { letter: 'C', empty: true },
+      { letter: 'D', empty: true }, { letter: 'E', empty: true }, { letter: 'F', empty: true },
+      { letter: 'G', empty: true }
+    ],
+    active: { letter: 'O', empty: true }, extra: { letter: 'P', empty: true },
+    pin: { letter: 'Z', empty: true }
+  }
+};
+
+let current = 'home';
+let selected = null;
+
+function card(item, group) {
+  const div = document.createElement('div');
+  div.className = 'card' + (selected && selected.group === group && selected.letter === item.letter ? ' sel' : '');
+  const thumb = document.createElement('div');
+  thumb.className = 'thumb ' + (item.empty ? 'empty' : item.thumb || ('img-' + item.letter.toLowerCase()));
+  thumb.textContent = item.empty ? 'Kosong' : 'pratinjau';
+  div.appendChild(thumb);
+  if (item.badge === 'pin') {
+    const b = document.createElement('div'); b.className = 'badge pin'; b.textContent = 'Layar PIN';
+    div.appendChild(b);
+  } else if (item.badge === 'kebijakan') {
+    const b = document.createElement('div'); b.className = 'badge'; b.textContent = 'Dari kebijakan';
+    div.appendChild(b);
+  }
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const letter = document.createElement('div'); letter.className = 'letter'; letter.textContent = item.letter;
+  const state = document.createElement('div'); state.className = 'state';
+  state.textContent = item.empty ? 'Kosong' : (item.detail ? item.detail.total.split(',')[0] : '');
+  meta.appendChild(letter); meta.appendChild(state); div.appendChild(meta);
+  div.onclick = () => { selected = { group, letter: item.letter }; render(); };
+  return div;
+}
+
+function renderDetail() {
+  const box = document.getElementById('detail');
+  const d = data[current];
+  const items = [...d.history, d.active, d.extra, d.pin].filter(Boolean);
+  const item = items.find(i => selected && i.letter === selected.letter &&
+    ((d.history.includes(i) && selected.group === 'history') ||
+     (i === d.active && selected.group === 'active') ||
+     (i === d.extra && selected.group === 'extra') ||
+     (i === d.pin && selected.group === 'pin')));
+  if (!item || item.empty) {
+    box.innerHTML = '<span class="info" style="color:var(--muted)">Belum ada slot yang dipilih, atau slot yang dipilih masih kosong.</span>';
+    return;
+  }
+  const det = item.detail;
+  const protectedSlot = item.badge === 'kebijakan';
+  box.innerHTML =
+    '<div class="info">' +
+    '<h3>Slot ' + item.letter + ' · ' + det.total + ' · ' + det.date + '</h3>' +
+    '<div class="files">' + det.files + '</div>' +
+    '<div class="known">' + det.known + '.</div>' +
+    '</div>' +
+    '<div class="actions">' +
+    (protectedSlot
+      ? '<button class="btn" disabled title="Salinan kebijakan dikelola organisasi">Hapus tidak tersedia</button>'
+      : '<button class="btn primary" onclick="alert(\'Mock: slot ' + item.letter + ' dipindah ke karantina aplikasi (48 jam)\')">Hapus</button>') +
+    '<button class="btn" onclick="selected=null;render()">Batal pilih</button>' +
+    '</div>';
+}
+
+function render() {
+  const d = data[current];
+  const line = document.getElementById('statusline');
+  line.textContent = d.policy
+    ? 'Komputer dikelola kebijakan organisasi ("Force a specific default lock screen and logon image" / MDM DeviceLock). Pembersihan tidak mengubah kebijakan.'
+    : 'Mode layar kunci saat ini: ' + d.mode;
+  line.className = 'statusline' + (d.policy ? ' policy' : '');
+  const rows = { history: 'row-history', active: 'row-active', extra: 'row-extra', pin: 'row-pin' };
+  for (const [key, id] of Object.entries(rows)) {
+    const row = document.getElementById(id); row.innerHTML = '';
+    const items = key === 'history' ? d.history : (d[key] ? [d[key]] : []);
+    items.forEach(item => row.appendChild(card(item, key)));
+  }
+  const filled = d.history.filter(i => !i.empty).length;
+  document.getElementById('count-history').textContent = filled + ' dari 7 terisi';
+  renderDetail();
+}
+
+function setScenario(name) {
+  current = name; selected = null;
+  ['home','policy','empty'].forEach(k =>
+    document.getElementById('tab-' + k).className = (k === name ? 'on' : ''));
+  render();
+}
+
+render();
+</script>
+</body>
+</html>

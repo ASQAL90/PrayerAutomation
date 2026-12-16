@@ -8,15 +8,20 @@ internal sealed class ReminderScheduler : IDisposable
 {
     private readonly AppSettings _settings;
     private readonly DispatcherTimer _timer;
+    private readonly Func<bool?> _readSessionLocked;
     private readonly HashSet<string> _sentForDate = new(StringComparer.Ordinal);
+    private readonly List<DeferredPrayerReminder> _deferred = [];
     private DateOnly _currentDate;
     private IReadOnlyList<PrayerEntry> _entries = [];
+    private bool _lastDisabledState;
 
     /// <summary>Initializes the scheduler and its 15-second timer.</summary>
     /// <param name="settings">Application settings.</param>
-    public ReminderScheduler(AppSettings settings)
+    /// <param name="readSessionLocked">Reads whether this session is locked; null means unknown.</param>
+    public ReminderScheduler(AppSettings settings, Func<bool?>? readSessionLocked = null)
     {
         _settings = settings;
+        _readSessionLocked = readSessionLocked ?? WindowsLockScreenNativePlatform.ReadSessionLocked;
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _timer.Tick += OnTick;
     }
@@ -31,9 +36,11 @@ internal sealed class ReminderScheduler : IDisposable
     /// <summary>Recomputes the schedule from settings; clears entries when reminders are disabled.</summary>
     public void Refresh()
     {
+        LogDisabledState();
         if (!_settings.RemindersEnabled || _settings.ReminderMinutes <= 0)
         {
             _entries = [];
+            _deferred.Clear();
             return;
         }
         try
@@ -60,6 +67,7 @@ internal sealed class ReminderScheduler : IDisposable
     /// <param name="e">Event arguments.</param>
     private void OnTick(object? sender, EventArgs e)
     {
+        LogDisabledState();
         if (!_settings.RemindersEnabled || _settings.ReminderMinutes <= 0) return;
         try
         {
@@ -72,15 +80,26 @@ internal sealed class ReminderScheduler : IDisposable
                 _sentForDate.Clear();
                 _entries = PrayerScheduleService.ReminderEntries(PrayerScheduleService.ForDate(now, _settings));
             }
+            bool? sessionLocked = _readSessionLocked();
             foreach (PrayerEntry entry in _entries)
             {
                 if (_sentForDate.Contains(entry.Key)) continue;
                 DateTime prayerTime = now.Date.Add(entry.Time);
                 double seconds = (prayerTime - now).TotalSeconds;
-                if (seconds <= 0 || seconds > _settings.ReminderMinutes * 60) continue;
+                ReminderDeliveryAction action = ReminderDeliveryLogic.Decide(
+                    seconds, _settings.ReminderMinutes, sessionLocked);
+                if (action == ReminderDeliveryAction.Skip) continue;
                 _sentForDate.Add(entry.Key);
-                string message = FormatMessage(_settings.ReminderMessage, entry, _settings.ReminderMinutes, _settings.LocationName);
-                ReminderPopup.Show(entry.Label, message);
+                string message = ReminderDeliveryLogic.FormatMessage(_settings.ReminderMessage,
+                    entry.Key, entry.Label, entry.Time, _settings.ReminderMinutes, _settings.LocationName);
+                if (action == ReminderDeliveryAction.Defer)
+                {
+                    _deferred.Add(new DeferredPrayerReminder(entry.Key, entry.Label, message, entry.Time));
+                    AppLogger.WriteInfo("reminder.deferred", $"key={entry.Key} time={entry.Time:hh\\:mm}");
+                    continue;
+                }
+                ReminderPopup.Show(entry.Label, message,
+                    () => AppLogger.WriteInfo("reminder.show", $"key={entry.Key} time={entry.Time:hh\\:mm} deferred=false"));
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TypeInitializationException)
@@ -89,21 +108,37 @@ internal sealed class ReminderScheduler : IDisposable
         }
     }
 
-    /// <summary>Expands a reminder template, replacing {prayer}, {prayer_key}, {time}, {minutes_before} and {location}.</summary>
-    /// <param name="template">Message template; falls back to the default when blank.</param>
-    /// <param name="entry">The prayer entry.</param>
-    /// <param name="minutesBefore">Configured lead time in minutes.</param>
-    /// <param name="location">Location display name.</param>
-    /// <returns>The expanded message.</returns>
-    private static string FormatMessage(string template, PrayerEntry entry, int minutesBefore, string location)
+    /// <summary>Shows reminders captured while the session was locked, preserving their original prayer times.</summary>
+    public void FlushDeferred()
     {
-        string text = string.IsNullOrWhiteSpace(template) ? AppSettings.DefaultReminderMessage : template;
-        return text.Replace("{prayer}", entry.Label, StringComparison.OrdinalIgnoreCase)
-            .Replace("{prayer_key}", entry.Key, StringComparison.OrdinalIgnoreCase)
-            .Replace("{time}", entry.Time.ToString(@"hh\:mm"), StringComparison.OrdinalIgnoreCase)
-            .Replace("{minutes_before}", minutesBefore.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
-            .Replace("{location}", location, StringComparison.OrdinalIgnoreCase);
+        if (_deferred.Count == 0) return;
+        if (!_settings.RemindersEnabled || _settings.ReminderMinutes <= 0)
+        {
+            _deferred.Clear();
+            return;
+        }
+        if (_readSessionLocked() == true) return;
+        DeferredPrayerReminder[] pending = _deferred.ToArray();
+        _deferred.Clear();
+        foreach (DeferredPrayerReminder reminder in pending)
+        {
+            ReminderPopup.Show(reminder.Label, reminder.Message,
+                () => AppLogger.WriteInfo("reminder.show", $"key={reminder.Key} time={reminder.PrayerTime:hh\\:mm} deferred=true"));
+        }
     }
+
+    /// <summary>Logs a disabled reminder schedule only when its disabled state changes.</summary>
+    private void LogDisabledState()
+    {
+        bool disabled = !_settings.RemindersEnabled || _settings.ReminderMinutes <= 0;
+        if (disabled == _lastDisabledState) return;
+        _lastDisabledState = disabled;
+        if (disabled)
+            AppLogger.WriteInfo("reminder.disabled", _settings.RemindersEnabled ? "reason=minutes-zero" : "reason=disabled");
+    }
+
+    /// <summary>A prayer reminder whose message and scheduled time were captured while locked.</summary>
+    private sealed record DeferredPrayerReminder(string Key, string Label, string Message, TimeSpan PrayerTime);
 
     /// <summary>Stops and detaches the timer.</summary>
     public void Dispose()

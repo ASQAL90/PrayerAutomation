@@ -54,6 +54,7 @@ try
         "The real backend must accept an isolated native platform so its Windows-operation boundaries can be tested safely.");
     await LockScreenModeValueWriteSmoke.VerifyOwnedSlideshowExpiryFromSpotlightAsync(root);
     await LockScreenBridgeSmoke.RunAsync(root);
+    await LockScreenModeRepairSmoke.RunAsync(root);
     LockScreenModeValueWriteSmoke.VerifyValidTransitionsAndGuards();
     await LockScreenModeValueWriteSmoke.VerifyRestoreSecondValueBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyConfiguredLeaseSurvivesModeDriftAsync(root);
@@ -62,8 +63,8 @@ try
     await LockScreenNativeBoundarySmoke.VerifyMaintenanceBoundaryPreservesUserImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRecoveryWithoutOriginalImageAsync(root);
     await LockScreenNativeBoundarySmoke.VerifySpotlightRestoreDoesNotSelectPrayerImageAsync(root);
-    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageUsesFallbackAsync(root);
-    await LockScreenNativeBoundarySmoke.VerifyUnlockHistoryFallbackAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyMissingPictureImageBlocksRestoreAsync(root);
+    await LockScreenNativeBoundarySmoke.VerifyHistoryFallbackIsNeverRestoreSourceAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureCaptureRestoreAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPictureRestoreFallsBackWhenRejectedAsync(root);
     await LockScreenNativeBoundarySmoke.VerifyPreparationRecheckAsync(root);
@@ -97,6 +98,11 @@ try
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantinePrune(root);
     LockScreenHistoryCleanupSmoke.VerifyNestedQuarantineSafety(root);
     LockScreenHistoryCleanupSmoke.VerifyManualImageCopiesIgnoreAge(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantineMoveKeepsOneCopy(root);
+    LockScreenHistoryCleanupSmoke.VerifyFixedQuarantinePrune(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantineRootJunctionRejected(root);
+    LockScreenHistoryCleanupSmoke.VerifyQuarantineAncestorJunctionRejected(root);
+    LockScreenHistoryCleanupSmoke.VerifyPolicySlotIsRejected(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root);
     LockScreenCachePermissionSmoke.VerifySupportedImagesGranted(root, fallback: true);
     LockScreenCachePermissionSmoke.VerifyRejectedTargets(root);

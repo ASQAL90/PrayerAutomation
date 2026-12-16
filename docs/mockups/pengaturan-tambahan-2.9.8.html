@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: Pengaturan tambahan — gambar layar kunci (2.9.8)</title>
+<style>
+  :root {
+    --page: #e9ebef;
+    --canvas: #f3f5f7;
+    --surface: #ffffff;
+    --surface-alt: #edf1f5;
+    --line: #cbd3dc;
+    --text: #1c2430;
+    --muted: #586779;
+    --accent: #1d4ed8;
+    --accent-text: #ffffff;
+    --accent-soft: #e2edfc;
+    --warn: #a63e00;
+    --warn-soft: #fdf0e6;
+    --ok: #007a55;
+    --ok-soft: #e3f4ee;
+    --info: #004c8c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px;
+    background: var(--page); color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px;
+  }
+
+  .toolbar {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    max-width: 1000px; margin: 0 auto 10px;
+  }
+  .toolbar span { font-size: 11.5px; color: var(--muted); }
+  .toolbar button {
+    font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer;
+  }
+  .toolbar button.on {
+    background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+  }
+
+  .frame { max-width: 1000px; margin: 0 auto 22px; }
+  .frame > h2 {
+    font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+    color: var(--muted); margin: 0 0 5px 2px;
+  }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    padding: 14px 16px 16px;
+  }
+  .card > h3 {
+    margin: 0 0 10px; font-size: 14px; font-weight: 600;
+  }
+  .checks { display: flex; flex-direction: column; gap: 2px; }
+  .check { display: flex; align-items: flex-start; gap: 8px; padding: 3px 2px; }
+  .check input { margin: 2px 0 0; }
+  .check-label { font-size: 12.5px; line-height: 1.35; }
+  .help {
+    font-size: 11.5px; color: var(--muted); line-height: 1.45;
+    margin: 0 0 8px 26px; max-width: 760px;
+  }
+  .help.tight { margin-bottom: 2px; }
+  .inline { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 8px 26px; }
+  .inline .help { margin: 0; }
+
+  .subhead {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    margin: 14px 0 10px;
+  }
+  .subhead::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }
+
+  /* Dua kolom dua baris: baris 1 pratinjau + pengaturan, baris 2 tombol uji + blok perbaikan.
+     Blok perbaikan menempati baris yang sama dengan kumpulan tombol kiri, sehingga tingginya
+     tidak ikut bergeser ketika teks status di atasnya berubah panjang. */
+  .lockgrid {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 18px; align-items: start;
+  }
+  .lockgrid.after {
+    grid-template-areas:
+      "preview settings"
+      "actions repair";
+  }
+  .after .preview-cell { grid-area: preview; min-width: 0; }
+  .after .settings-cell { grid-area: settings; min-width: 0; }
+  .after .actions-cell { grid-area: actions; min-width: 0; }
+  .after .repair-cell { grid-area: repair; min-width: 0; }
+
+  /* Tinggi baris 1 dipatok oleh pratinjau 16:9 di kiri; ruang status diberi tinggi minimum
+     120 px supaya pesan normal muat tanpa scrollbar sendiri. */
+  .after .statusbox { min-height: 120px; }
+  .after .repairbox { margin-top: 0; }
+
+  .col { min-width: 0; }
+  .caption { font-size: 11.5px; color: var(--muted); margin: 0 0 8px; line-height: 1.4; }
+
+  .shot {
+    border: 1px solid var(--muted); border-radius: 4px; padding: 2px;
+    background: #0f1720; overflow: hidden;
+  }
+  .shot svg { display: block; width: 100%; height: auto; }
+  .shot-note { font-size: 11px; color: var(--muted); margin: 5px 0 0; line-height: 1.4; }
+
+  .actions {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;
+  }
+  .btn {
+    font: inherit; font-size: 12px; padding: 6px 10px; min-height: 32px;
+    border-radius: 6px; border: 1px solid var(--line); background: var(--surface);
+    color: var(--text); cursor: pointer; text-align: center;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .btn.wide { width: 100%; }
+
+  .field { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .field label { font-size: 12.5px; }
+  .select {
+    font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); min-width: 104px;
+  }
+
+  /* Pil mode: teks yang dibuat menonjol. */
+  .mode-pill {
+    display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+    border-left: 3px solid var(--accent); background: var(--surface-alt);
+    border-radius: 4px; padding: 6px 10px; margin: 10px 0 6px;
+  }
+  .mode-pill .label { font-size: 12px; color: var(--muted); }
+  .mode-pill strong { font-size: 13px; font-weight: 600; }
+  .mode-pill .tag {
+    font-size: 10.5px; font-weight: 600; color: var(--accent);
+    background: var(--surface); border: 1px solid var(--accent);
+    border-radius: 999px; padding: 1px 7px; line-height: 1.5;
+  }
+  .mode-pill .tag[hidden] { display: none; }
+  .mode-pill.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+  .mode-pill.warn strong { color: var(--warn); }
+
+  .statusbox {
+    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    background: var(--accent-soft); border-radius: 4px; padding: 9px 10px;
+    margin: 8px 0 0;
+  }
+  .statusbox h4 { margin: 0; font-size: 12.5px; font-weight: 600; }
+  .statusbox p { margin: 3px 0 0; font-size: 11.5px; line-height: 1.45; }
+  .statusbox .stamp { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* Area khusus untuk blok perbaikan, di bawah status, kolom kanan. */
+  .repairbox {
+    border: 1px dashed var(--line); background: var(--canvas);
+    border-radius: 6px; padding: 9px 10px; margin-top: 10px;
+  }
+  .repairbox h4 { margin: 0 0 3px; font-size: 12px; font-weight: 600; }
+  .repairbox p { margin: 0 0 8px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  /* Versi lama: ruang kosong MinHeight 58 dan blok perbaikan selebar dua kolom. */
+  .oldgap {
+    min-height: 58px; margin-top: 8px; border: 1px dashed var(--warn);
+    border-radius: 6px; color: var(--warn); background: var(--warn-soft);
+    font-size: 11px; display: flex; align-items: center; justify-content: center;
+    padding: 6px; text-align: center;
+  }
+  .oldrepair { margin-top: 8px; }
+  .oldrepair p { margin: 0 0 6px; font-size: 11.5px; color: var(--muted); }
+
+  .notes {
+    max-width: 1000px; margin: 6px auto 0; font-size: 12px; color: var(--muted); line-height: 1.55;
+  }
+  .notes h3 { font-size: 12.5px; color: var(--text); margin: 0 0 4px; }
+  .notes ul { margin: 0 0 10px; padding-left: 18px; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span>Contoh kondisi (hanya di mock):</span>
+  <button id="tab-normal" class="on">Picture normal</button>
+  <button id="tab-appImage">Gambar aplikasi masih aktif</button>
+  <button id="tab-prayer">Sedang sholat (uji 1 menit)</button>
+  <button id="tab-slideshow">Mode Slideshow</button>
+  <button id="tab-spotlight">Spotlight setelah perbaikan</button>
+  <button id="tab-policy">Dikelola kebijakan</button>
+</div>
+
+<div class="frame">
+  <h2>Sesudah — usulan tata letak</h2>
+  <section class="card">
+    <h3>Pengaturan tambahan</h3>
+
+    <div class="checks">
+      <label class="check"><input type="checkbox" checked><span class="check-label">Jalankan saat masuk Windows</span></label>
+      <p class="help">Dicentang pada pemasangan baru. Windows membuka aplikasi setiap kali Anda masuk ke akun ini.</p>
+
+      <label class="check"><input type="checkbox" checked><span class="check-label">Mulai tersembunyi di area notifikasi</span></label>
+      <p class="help">Dicentang pada pemasangan baru. Setelah pembukaan pertama, aplikasi bisa mulai tanpa jendela. Ikonnya tetap ada di dekat jam.</p>
+
+      <label class="check"><input type="checkbox" checked><span class="check-label">Periksa pembaruan otomatis</span></label>
+      <div class="inline">
+        <span class="help">Versi terpasang: 2.9.8.0</span>
+        <button class="btn" style="min-height:28px;padding:3px 10px">Periksa sekarang</button>
+      </div>
+
+      <label class="check"><input type="checkbox" checked><span class="check-label">Kunci Windows saat lima waktu sholat</span></label>
+      <p class="help">Mengunci sesi Windows saat Subuh, Dzuhur, Ashar, Maghrib, dan Isya. Pilihan ini tidak mengubah gambar layar kunci dan tidak memerlukan izin administrator.</p>
+
+      <label class="check"><input type="checkbox"><span class="check-label">Izinkan aplikasi mengganti sementara gambar layar kunci</span></label>
+      <p class="help">Pilih Simpan pengaturan agar izin berlaku. Windows mungkin meminta izin administrator untuk memperbarui salinan gambar layar kunci.</p>
+    </div>
+
+    <div class="subhead">Gambar layar kunci sementara</div>
+
+    <div class="lockgrid after">
+      <div class="preview-cell">
+        <p class="caption">Pratinjau gambar saat waktu sholat (klik untuk memperbesar):</p>
+        <div class="shot">
+          <svg viewBox="0 0 480 270" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1a3345"/><stop offset="1" stop-color="#0b1620"/>
+              </linearGradient>
+            </defs>
+            <rect width="480" height="270" fill="url(#dusk)"/>
+            <circle cx="96" cy="58" r="16" fill="#8fd0c4" opacity=".65"/>
+            <path d="M138 225 L138 156 Q138 118 186 118 Q234 118 234 156 L234 225 Z" fill="#0a1620"/>
+            <path d="M222 225 L222 168 Q222 138 258 138 Q294 138 294 168 L294 225 Z" fill="#101f2b"/>
+            <rect x="183" y="100" width="6" height="20" fill="#101f2b"/>
+            <rect x="0" y="225" width="480" height="45" fill="#070d13"/>
+          </svg>
+        </div>
+        <p class="shot-note" id="previewNote">Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh.</p>
+      </div>
+
+      <div class="settings-cell">
+        <div class="field">
+          <label for="dur">Lama tampil gambar (menit)</label>
+          <select id="dur" class="select"><option>15 menit</option></select>
+        </div>
+        <p class="help tight" style="margin-left:0">Pilihan 1–60 menit, nilai awal 15 menit. Durasi dibatasi waktu sholat berikutnya.</p>
+
+        <div class="mode-pill" id="modePill">
+          <span class="label">Mode Windows saat ini:</span>
+          <strong id="modeName">Picture (gambar)</strong>
+          <span class="tag" id="modeTag" hidden></span>
+        </div>
+        <p class="help tight" id="modeDetail" style="margin-left:0">Gambar tidak diubah jika mode Windows tidak bisa dipastikan.</p>
+
+        <div class="statusbox">
+          <h4>Status uji dan pemulihan</h4>
+          <p id="statusText">Pemulihan tertunda: tidak. Gambar aktif terbaca dan hash-nya cocok. Belum ada uji yang dijalankan.</p>
+          <p class="stamp" id="statusStamp">Diperbarui 14:12:03</p>
+        </div>
+      </div>
+
+      <div class="actions-cell">
+        <div class="actions">
+          <button class="btn">Coba gambar sholat (1 menit)</button>
+          <button class="btn">Kembalikan gambar semula</button>
+          <button class="btn">Hentikan pemulihan otomatis</button>
+          <button class="btn">Matikan fitur ini di PC ini</button>
+        </div>
+      </div>
+
+      <div class="repair-cell">
+        <div class="repairbox">
+          <h4>Gambar lama masih tampil?</h4>
+          <p>Jika Windows masih menampilkan gambar lama, masuk kembali lalu kunci layar sekali lagi. Alat perbaikan memeriksa mode dan sumber gambar lebih dulu, tanpa menghapus seluruh cache.</p>
+          <button class="btn primary wide" id="repairButton">Perbaiki mode layar kunci…</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="frame">
+  <h2>Sebelum — kondisi sekarang (untuk pembanding)</h2>
+  <section class="card">
+    <h3>Pengaturan tambahan</h3>
+    <p class="help" style="margin-left:0">Checkbox dan pratinjau sama seperti di atas; yang berbeda hanya susunan kolom kanan dan letak blok perbaikan.</p>
+    <div class="subhead">Gambar layar kunci sementara</div>
+
+    <div class="lockgrid">
+      <div class="col">
+        <p class="caption">Pratinjau gambar saat waktu sholat (klik untuk memperbesar):</p>
+        <div class="shot">
+          <svg viewBox="0 0 480 270" preserveAspectRatio="none" aria-hidden="true">
+            <rect width="480" height="270" fill="#16202c"/>
+            <path d="M138 225 L138 156 Q138 118 186 118 Q234 118 234 156 L234 225 Z" fill="#0a1620"/>
+            <path d="M222 225 L222 168 Q222 138 258 138 Q294 138 294 168 L294 225 Z" fill="#101f2b"/>
+            <rect x="0" y="225" width="480" height="45" fill="#070d13"/>
+          </svg>
+        </div>
+        <p class="shot-note">Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh.</p>
+        <div class="actions">
+          <button class="btn">Coba gambar sholat (1 menit)</button>
+          <button class="btn">Kembalikan gambar semula</button>
+          <button class="btn">Hentikan pemulihan otomatis</button>
+          <button class="btn">Matikan fitur ini di PC ini</button>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="field">
+          <label>Lama tampil gambar (menit)</label>
+          <select class="select"><option>15 menit</option></select>
+        </div>
+        <p class="help tight" style="margin-left:0">Pilihan 1–60 menit, nilai awal 15 menit. Durasi dibatasi waktu sholat berikutnya.</p>
+        <div class="statusbox" style="margin-top:8px">
+          <h4>Status uji dan pemulihan</h4>
+          <p>Pemulihan tertunda: tidak. Gambar aktif terbaca dan hash-nya cocok.</p>
+        </div>
+        <div class="oldgap">Ruang kosong MinHeight 58 di bawah status — tinggi kolom kanan dipaksa, tetapi isinya berhenti di sini.</div>
+      </div>
+    </div>
+
+    <div class="oldrepair">
+      <p>Jika Windows masih menampilkan gambar lama, masuk kembali lalu kunci layar sekali lagi.</p>
+      <button class="btn primary">Perbaiki mode layar kunci…</button>
+    </div>
+  </section>
+</div>
+
+<div class="notes">
+  <h3>Catatan desain (bukan bagian jendela)</h3>
+  <ul>
+    <li><strong>Blok perbaikan sejajar tombol kiri:</strong> teks “Jika Windows masih menampilkan gambar lama…” dan tombol “Perbaiki mode layar kunci…” berada di baris grid yang sama dengan kumpulan tombol uji di kolom kiri. Karena tinggi baris pertama ditentukan pratinjau 16:9 (bukan teks), pesan status yang berubah panjang tidak lagi menggeser area tombol perbaikan naik-turun.</li>
+    <li><strong>Ruang status punya tinggi minimum:</strong> kotak “Status uji dan pemulihan” memakai tinggi minimum 120 DIP yang menampung pesan normal terpanjang pada lebar ini, tanpa scrollbar sendiri. Pesan pendek tidak memperkecil kotak, sedangkan pesan sangat panjang seperti path membuat kotak memanjang.</li>
+    <li><strong>Ruang kosong dihapus:</strong> <code>MinHeight 58</code> pada kolom kanan diganti isi nyata, jadi tidak ada area kosong besar di kanan saat kolom kiri lebih tinggi.</li>
+    <li><strong>Mode dibuat menonjol:</strong> “Mode Windows saat ini: …” tampil sebagai pil beraksen (garis kiri 3 px, latar callout, teks tebal). Saat gambar aplikasi masih aktif atau mode dikelola kebijakan, pil berubah warna peringatan.</li>
+    <li><strong>Saat sholat atau uji 1 menit:</strong> mode tetap tertulis <strong>Picture (gambar)</strong>, karena Windows memang memakai gambar. Label tambahan “gambar sholat aktif” dan status sisa waktu menjelaskan bahwa yang aktif adalah gambar sholat sementara, bukan foto pilihan pengguna.</li>
+    <li><strong>Mode Slideshow:</strong> pil menampilkan “Slideshow (tayangan slide)” dan keterangan bahwa album slide tidak diganti atau dihapus. Pratinjau menjelaskan gambar sholat hanya dipasang sementara di atas slide, lalu slide kembali setelah durasi habis.</li>
+    <li><strong>Tombol perbaikan selalu tersedia:</strong> tidak ada checkbox di halaman ini yang mengaktifkan atau mematikannya. Izin gambar layar kunci, mulai otomatis, mulai tersembunyi, pembaruan otomatis, dan kunci lima waktu tidak memengaruhi tombol ini. Di dalam jendela perbaikan, langkah tertentu baru dinonaktifkan bila ada transaksi gambar yang belum selesai, mode tidak sesuai, atau gambar dikelola organisasi.</li>
+    <li><strong>Pratinjau tetap di kiri:</strong> pratinjau gambar sholat dan keempat tombol uji/pemulihan tidak dipindah, supaya kolom kiri dan kanan seimbang.</li>
+  </ul>
+</div>
+
+<script>
+const scenarios = {
+  normal: {
+    mode: 'Picture (gambar)',
+    warn: false,
+    detail: 'Gambar tidak diubah jika mode Windows tidak bisa dipastikan.',
+    status: 'Pemulihan tertunda: tidak. Gambar aktif terbaca dan hash-nya cocok. Belum ada uji yang dijalankan.',
+    previewNote: 'Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh.'
+  },
+  prayer: {
+    mode: 'Picture (gambar)',
+    warn: false,
+    tag: 'gambar sholat aktif',
+    detail: 'Gambar sholat dipasang sementara di mode Picture. Setelah durasi habis, aplikasi memasang kembali gambar semula.',
+    status: 'Gambar sholat aktif, sisa 00:42. Pemulihan otomatis berjalan saat layar terkunci; tombol “Kembalikan gambar semula” juga bisa dipakai sekarang.',
+    previewNote: 'Gambar inilah yang sedang tampil di layar kunci (sementara, sampai durasi habis).'
+  },
+  slideshow: {
+    mode: 'Slideshow (tayangan slide)',
+    warn: false,
+    detail: 'Windows memakai album slide yang sudah Anda pilih. Aplikasi tidak mengganti album atau menghapus gambar.',
+    status: 'Pemulihan tertunda: tidak. Album slide dapat dibaca (3 gambar). Gambar sholat sementara akan kembali ke slide setelah durasi habis.',
+    previewNote: 'Gambar sholat dipasang sementara di atas album slide; setelah durasi habis, slide kembali.'
+  },
+  appImage: {
+    mode: 'Picture (gambar)',
+    warn: true,
+    detail: 'Sumber gambar masih milik aplikasi. Perbaikan akan memandu penggantian tanpa menyentuh kebijakan organisasi.',
+    status: 'Pemulihan tertunda: tidak. Sumber gambar Picture masih milik aplikasi; gambar semula tidak dapat diverifikasi.',
+    previewNote: 'Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh.'
+  },
+  spotlight: {
+    mode: 'Spotlight',
+    warn: false,
+    detail: 'Mode dibaca ulang bersama status; tidak perlu membuka Pengaturan Windows.',
+    status: 'Spotlight kembali normal. Aset Spotlight terbaca: 6. Perbaikan terakhir selesai.',
+    previewNote: 'Gambar sholat akan dipasang sementara saat waktu sholat, lalu Spotlight kembali.'
+  },
+  policy: {
+    mode: 'Picture (gambar)',
+    warn: true,
+    detail: 'Gambar layar kunci dikelola organisasi (DeviceLock / Group Policy). Aplikasi tidak mengganti kebijakan ini.',
+    status: 'Gambar layar kunci dikelola kebijakan perangkat. Langkah perbaikan akan menjelaskan batasannya.',
+    previewNote: 'Gambar sholat tidak akan dipasang bila kebijakan organisasi melarang penggantian gambar.'
+  }
+};
+
+let current = 'normal';
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function stamp() {
+  const now = new Date();
+  return 'Diperbarui ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+}
+
+function render() {
+  const data = scenarios[current];
+  document.getElementById('modeName').textContent = data.mode;
+  document.getElementById('modeDetail').textContent = data.detail;
+  document.getElementById('statusText').textContent = data.status;
+  document.getElementById('modePill').className = 'mode-pill' + (data.warn ? ' warn' : '');
+  const tag = document.getElementById('modeTag');
+  if (data.tag) {
+    tag.hidden = false;
+    tag.textContent = data.tag;
+  } else {
+    tag.hidden = true;
+    tag.textContent = '';
+  }
+  document.getElementById('previewNote').textContent = data.previewNote ||
+    'Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh.';
+  const button = document.getElementById('repairButton');
+  button.disabled = false;      // selalu tersedia, tidak bergantung checkbox
+  button.textContent = 'Perbaiki mode layar kunci…';
+  document.getElementById('statusStamp').textContent = stamp();
+}
+
+document.querySelectorAll('.toolbar button').forEach(button => {
+  button.onclick = () => {
+    current = button.id.replace('tab-', '');
+    document.querySelectorAll('.toolbar button').forEach(other =>
+      other.className = other.id === button.id ? 'on' : '');
+    render();
+  };
+});
+
+render();
+</script>
+</body>
+</html>

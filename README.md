@@ -1,7 +1,7 @@
 # Ayo Jama'ah!
 
 [![Rilis terbaru](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=rilis%20terbaru)](https://github.com/asqal90/PrayerAutomation/releases/latest)
-[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah-win-x64.zip)
+[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-2.9.8.exe)
 [![Unduhan rilis](https://img.shields.io/github/downloads/asqal90/PrayerAutomation/latest/total?label=unduhan%20rilis%20terbaru&logo=github)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Situs](https://img.shields.io/badge/situs-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/)
 [![Lisensi](https://img.shields.io/badge/lisensi-MIT-blue.svg)](LICENSE)
@@ -44,8 +44,8 @@ Tangkapan layar dari build 2.6.0; pemilih peta 2.7.0 belum termasuk:
 |---|---|
 | ![Halaman utama Ayo Jama'ah!](site/screenshot.webp) | ![Pengaturan ringkasan, standar perhitungan, dan lokasi](site/screenshot-main.png) |
 | Halaman utama | Ringkasan, standar perhitungan, dan lokasi |
-| ![Tema, pengingat, dan widget](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
-| Tema, pengingat, dan widget | Pengaturan tambahan |
+| ![Pengaturan](site/screenshot-settings.webp) | ![Pengaturan tambahan](site/screenshot-advanced.webp) |
+| Pengaturan | Pengaturan tambahan |
 | ![Kalender Masehi](site/screenshot-calendar-masehi.webp) | ![Kalender Hijriyah](site/screenshot-calendar-hijriyah.webp) |
 | Kalender Masehi | Kalender Hijriyah |
 | ![Berbagai widget di desktop](site/screenshot-desktop.webp) | ![Pengingat sebelum waktu sholat](site/screenshot-reminder.webp) |
@@ -55,9 +55,9 @@ Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar
 
 ## Unduh
 
-### v2.9.7 (stable terbaru)
+### v2.9.8 (stable terbaru)
 
-Installer kini menanyakan izin gambar layar kunci saat penyiapan awal, jadi instalasi baru tidak lagi mengaktifkannya diam-diam. Saat sesi masih terkunci setelah durasi gambar sholat, delapan foto masjid berganti tiap 30 detik. Pemulihan memakai gambar asli lebih dulu, lalu salinan `LockScreen_Z` yang lolos verifikasi, lalu riwayat Windows yang memenuhi syarat; tanpa pilihan aman, foto masjid aktif dipertahankan. Pembersihan riwayat mengikuti pilihan pengguna dan melaporkan slot yang dilewati. Rilis `v2.9.7` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.7.md`](docs/release-notes/2.9.7.md).
+Pemulihan gambar layar kunci sekarang berhenti bila gambar semula tidak bisa dibuktikan, jadi aplikasi tidak memasang gambar pengganti yang tidak bisa dikembalikan. Dialog riwayat memakai sepuluh sel tetap (A–G, O, P, Z); slot P yang berasal dari kebijakan organisasi hanya ditampilkan, dan slot yang sedang tampil ditandai. Jendela **Perbaiki mode layar kunci…** menangani Picture, Slideshow, dan Spotlight dari dalam aplikasi. Karantina riwayat memakai satu folder `HistoryQuarantine` yang dipangkas 48 jam dan dijaga di bawah 200 MB. Pengaturan dirapikan, pengingat yang jatuh tempo saat terkunci ditampilkan setelah buka kunci, dan draft yang belum disimpan ditanyakan lebih dulu saat jendela ditutup atau diminimalkan. Rilis `v2.9.8` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.8.md`](docs/release-notes/2.9.8.md).
 
 ### v2.9.0
 
@@ -77,14 +77,14 @@ Tab **Dzikir & Doa** memuat dzikir pagi, dzikir petang, dan kumpulan doa dari Ru
 
 | Berkas | Keterangan |
 |---|---|
-| [AyoJamaah.Setup-2.9.7.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7.exe) | Installer universal (x64+x86) |
-| [AyoJamaah.Setup-2.9.7-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7-x64.exe) | Installer x64 |
-| [AyoJamaah.Setup-2.9.7-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah.Setup-2.9.7-x86.exe) | Installer x86 (32-bit) |
-| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah-win-x64.zip) | Portable x64 |
-| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
-| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.7/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
+| [AyoJamaah.Setup-2.9.8.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8.exe) | Installer universal (x64+x86) |
+| [AyoJamaah.Setup-2.9.8-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8-x64.exe) | Installer x64 |
+| [AyoJamaah.Setup-2.9.8-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8-x86.exe) | Installer x86 (32-bit) |
+| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah-win-x64.zip) | Portable x64 |
+| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
+| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
 
-Aset pembaruan delta (`AyoJamaah-update-2.9.7-*.json`, `.sig`, dan `AyoJamaah-delta-2.9.7-*.zip`) juga tersedia di [rilis v2.9.7](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.7) untuk updater aplikasi. Versi lama tetap ada di [daftar rilis](https://github.com/ASQAL90/PrayerAutomation/releases).
+Aset pembaruan delta (`AyoJamaah-update-2.9.8-*.json`, `.sig`, dan `AyoJamaah-delta-2.9.8-*.zip`) juga tersedia di [rilis v2.9.8](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.8) untuk updater aplikasi. Versi lama tetap ada di [daftar rilis](https://github.com/ASQAL90/PrayerAutomation/releases).
 
 Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan.
 

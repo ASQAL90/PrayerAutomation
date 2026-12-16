@@ -1,5 +1,6 @@
 // File-backed journal store for restoring the original lock-screen state after a temporary change.
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
 
@@ -12,6 +13,8 @@ internal static class LockScreenStatePaths
     internal const string RestoreImagePrefix = "PrayerAutomation-Restore-Original-";
     internal const string BridgeImagePrefix = "PrayerAutomation-LockScreen-Bridge-";
     internal const string CacheBackupPrefix = "PrayerAutomation-Cache-Original-";
+    /// <summary>Prefix of the fresh copy the guided mode-repair flow hands to Windows.</summary>
+    internal const string RepairImagePrefix = "PrayerAutomation-Repair-Picture-";
     // Windows keys its derived lock-screen image cache by the source path. A reused
     // path can keep a stale (or empty) cache slot and render black or an old picture,
     // so each transaction gets a fresh managed name. The prefix still keeps
@@ -58,10 +61,12 @@ internal static class LockScreenStatePaths
 internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false };
+    private static readonly ConcurrentDictionary<string, object> DirectoryLocks =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly string _directory;
     private readonly string _journalPath;
     private readonly string _updateRecoveryPath;
-    private readonly object _sync = new();
+    private readonly object _sync;
 
     /// <summary>Initializes the store rooted at the given directory, or the default per-user directory.</summary>
     /// <param name="directory">Override directory; defaults to <see cref="LockScreenStatePaths.DefaultDirectory"/>.</param>
@@ -70,6 +75,11 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         _directory = Path.GetFullPath(directory ?? LockScreenStatePaths.DefaultDirectory);
         _journalPath = Path.Combine(_directory, LockScreenStatePaths.JournalFileName);
         _updateRecoveryPath = Path.Combine(_directory, LockScreenStatePaths.UpdateRecoveryFileName);
+        // The scheduler and guided-repair service create separate store instances for
+        // the same directory. A process-wide per-directory lock makes compare-and-delete
+        // atomic across those instances, so resolving a blocked journal cannot remove a
+        // newer active transaction saved by the scheduler.
+        _sync = DirectoryLocks.GetOrAdd(_directory, static _ => new object());
     }
 
     /// <summary>Loads and validates the restore snapshot, or null when no journal exists.</summary>
@@ -135,6 +145,18 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
         lock (_sync)
         {
             if (File.Exists(_journalPath)) File.Delete(_journalPath);
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool TryDeleteBlocked()
+    {
+        lock (_sync)
+        {
+            LockScreenRestoreSnapshot? snapshot = Load();
+            if (snapshot?.RestoreBlockedReason is not { Length: > 0 }) return false;
+            File.Delete(_journalPath);
+            return !File.Exists(_journalPath);
         }
     }
 
@@ -242,6 +264,9 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
             (snapshot.PreviousMode != LockScreenBackgroundMode.Spotlight ||
              snapshot.PreviousSlideshowEnabled != 0 || snapshot.PreviousSpotlightEnabled != 1))
             throw new InvalidDataException("An unavailable Picture source must journal Spotlight as the safe restore target.");
+        if (snapshot.RestoreBlockedReason is { Length: > 0 } blockedReason &&
+            blockedReason.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-'))
+            throw new InvalidDataException("The blocked restore reason is not recognised.");
         if (snapshot.CacheBackups is null)
             throw new InvalidDataException("The derived-cache recovery list is missing.");
         foreach (LockScreenCacheBackup backup in snapshot.CacheBackups)
@@ -274,10 +299,11 @@ internal sealed class FileLockScreenRestoreStore : ILockScreenRestoreStore
 
         if (!HasValidPair(snapshot.BridgeImagePath, snapshot.BridgeImageSha256, LockScreenStatePaths.BridgeImagePrefix) ||
             snapshot.ActiveBridgeImagePath is not null ||
-            (snapshot.BridgeImagePath is null ? snapshot.BridgeImageSource != LockScreenBridgeSource.None :
-                snapshot.BridgeImageSource is not (LockScreenBridgeSource.WindowsFallback or LockScreenBridgeSource.WindowsHistory) &&
-                (picture || snapshot.BridgeImageSource != LockScreenBridgeSource.NativeStream)))
-            throw new InvalidDataException("The saved lock-screen fallback is invalid.");
+            (snapshot.BridgeImagePath is null
+                ? snapshot.BridgeImageSource != LockScreenBridgeSource.None
+                : picture || snapshot.BridgeImageSource is not (LockScreenBridgeSource.NativeStream or
+                    LockScreenBridgeSource.CacheSlot)))
+            throw new InvalidDataException("The saved lock-screen bridge is invalid.");
 
         if (!HasValidPair(snapshot.ReplacementImagePath, snapshot.ReplacementImageSha256,
                 picture ? LockScreenStatePaths.RestoreImagePrefix : LockScreenStatePaths.BridgeImagePrefix) ||

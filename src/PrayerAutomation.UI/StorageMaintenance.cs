@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace PrayerAutomation.UI;
 
@@ -216,16 +217,48 @@ internal static partial class StorageMaintenance
         builder.AppendLine("- Sumber kalender: " + (settings.UsesKhgtCalendar ? "KHGT" : "sipil"));
         builder.AppendLine("- Lokasi tersimpan: " + (string.IsNullOrWhiteSpace(settings.LocationName) ? "tidak bernama" : "ya"));
         builder.AppendLine("- Pengingat: " + (settings.RemindersEnabled ? "aktif" : "nonaktif"));
+        builder.AppendLine("- Menit pengingat sholat: " + settings.ReminderMinutes.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine("- Pengingat tambahan: libur nasional/Id=" + (settings.PublicHolidayReminderEnabled ? "aktif" : "nonaktif") +
+            ", hari Islam=" + (settings.IslamicHolidayReminderEnabled ? "aktif" : "nonaktif") +
+            ", puasa sunnah=" + (settings.SunnahFastingReminderEnabled ? "aktif" : "nonaktif") +
+            ", larangan puasa=" + (settings.NoFastReminderEnabled ? "aktif" : "nonaktif"));
+        builder.AppendLine("- Pengingat dzikir: pagi=" + (settings.MorningDzikirReminderEnabled ? "aktif" : "nonaktif") +
+            ", petang=" + (settings.EveningDzikirReminderEnabled ? "aktif" : "nonaktif"));
         builder.AppendLine("- Kunci otomatis: " + (settings.AutoLockEnabled ? "aktif" : "nonaktif"));
         builder.AppendLine("- Gambar lock screen: " + (settings.LockScreenEnabled && settings.LockScreenOptIn ? "aktif" : "nonaktif"));
         builder.AppendLine("- Pemulihan lock screen tertunda: " + (HasPendingLockScreenRecovery ? "ya" : "tidak"));
         try
         {
             LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
-            builder.AppendLine("- Kebijakan lock screen: " + (safety.ManagedByPolicy ? "dikelola perangkat" : "tidak terdeteksi"));
-            builder.AppendLine("- Sumber kebijakan lock screen: " + (string.IsNullOrWhiteSpace(safety.PolicySource) ? "tidak ada" : safety.PolicySource));
+            builder.AppendLine("- Kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticState(
+                safety.ManagedByPolicy, safety.PolicyStatusReadable));
+            builder.AppendLine("- Sumber kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticSource(
+                safety.PolicySource, safety.PolicyStatusReadable));
             builder.AppendLine("- Mode lock screen: " + safety.BackgroundMode);
             builder.AppendLine("- Dukungan API profil: " + (safety.ProfileApiSupported ? "ya" : "tidak"));
+            try
+            {
+                var repair = new LockScreenModeRepair(trace: null);
+                LockScreenRepairStatus status = repair.Inspect(CancellationToken.None);
+                builder.AppendLine("- Slot cache pengguna: " + status.UserCacheSlots);
+                builder.AppendLine("- Slot cache mesin: " + status.MachineCacheSlots + " (pohon kedua hanya dipakai bila sudah ada)");
+                builder.AppendLine("- State Spotlight: " + (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
+                    ", Assets " + status.SpotlightAssetCount + ", StagedAssets " + status.SpotlightStagedCount);
+                builder.AppendLine("- LockApp: " + status.LockApp.Detail);
+                builder.AppendLine("- Gambar aktif terbaca: " + (status.CurrentImagePath is null ? "tidak" : "ya"));
+                builder.AppendLine("- Path gambar aktif: " +
+                    (status.CurrentImagePath is null ? "tidak terbaca" : Sanitize(status.CurrentImagePath)));
+                builder.AppendLine("- Hash gambar aktif: " + (status.CurrentImageSha256 ?? "tidak terbaca"));
+                builder.AppendLine("- Hash stream gambar: " + (status.CurrentImageStreamSha256 ?? "tidak dibaca"));
+                builder.AppendLine("- Slot O: " + status.SpotlightSlotImageCount + " berkas");
+                builder.AppendLine("- Bukti Spotlight: " +
+                    (status.SpotlightEvidence ?? "tidak diperiksa"));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or
+                System.Security.SecurityException or IOException or COMException)
+            {
+                builder.AppendLine("- Alat perbaikan mode: status tidak dapat dibaca");
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -237,8 +270,12 @@ internal static partial class StorageMaintenance
         builder.AppendLine("- Unduhan pembaruan: " + FormatBytes(GetFolderBytes(UpdateFolder)));
         builder.AppendLine("- Gambar lock screen: " + FormatBytes(GetFolderBytes(LockScreenFolder)));
         builder.AppendLine();
+        builder.AppendLine("Cuplikan transaksi layar kunci (disanitasi):");
+        string logTail = ReadLogTail(int.MaxValue);
+        builder.AppendLine(Sanitize(LockScreenDiagnosticFilter.Filter(logTail, 80)));
+        builder.AppendLine();
         builder.AppendLine("Cuplikan log terakhir (disanitasi):");
-        builder.AppendLine(Sanitize(ReadLogTail(240)));
+        builder.AppendLine(Sanitize(logTail));
         return builder.ToString();
     }
 

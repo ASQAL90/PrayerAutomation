@@ -34,7 +34,9 @@ internal enum LockScreenBridgeSource
     NativeStream,
     EmbeddedBundle,
     WindowsFallback,
-    WindowsHistory
+    WindowsHistory,
+    /// <summary>A managed copy of the image Windows kept in a derived cache slot.</summary>
+    CacheSlot
 }
 
 /// <summary>Ownership classification of the current lock-screen image.</summary>
@@ -66,6 +68,20 @@ internal enum LockScreenTransactionResult
 /// <summary>No restorable source could be verified before making any Windows changes.</summary>
 internal sealed class LockScreenPreviousImageUnverifiedException(Exception? inner = null)
     : InvalidOperationException("The previous lock-screen image could not be verified.", inner);
+
+/// <summary>The copied bytes did not match the already verified source image.</summary>
+internal sealed class LockScreenImageIntegrityException(string message) : IOException(message);
+
+/// <summary>Classifies temporary capture failures that must be retried without changing Windows.</summary>
+internal static class LockScreenTransientCaptureFailure
+{
+    /// <summary>Returns true for temporary I/O, access, and timeout failures.</summary>
+    /// <param name="exception">The exception raised while capturing the previous state.</param>
+    /// <returns>True when the capture can be retried safely.</returns>
+    internal static bool IsTransient(Exception exception) =>
+        exception is UnauthorizedAccessException or System.Security.SecurityException or TimeoutException ||
+        exception is IOException io && io is not FileNotFoundException && io is not DirectoryNotFoundException;
+}
 
 /// <summary>One derived Windows cache file and its application-managed original backup.</summary>
 internal sealed record LockScreenCacheBackup(
@@ -106,12 +122,19 @@ internal sealed record LockScreenRestoreSnapshot(
     LockScreenMosqueImage? MosqueImage = null,
     LockScreenMosqueImage? PendingMosqueImage = null,
     DateTimeOffset? NextMosqueAtUtc = null,
-    string[]? RemainingMosqueResources = null)
+    string[]? RemainingMosqueResources = null,
+    string[]? MosqueCacheSlots = null)
 {
     internal const int CurrentVersion = 3;
 
     /// <summary>Derived Windows cache files replaced by the optional advanced repair.</summary>
     public List<LockScreenCacheBackup> CacheBackups { get; init; } = [];
+
+    /// <summary>
+    /// Machine-readable reason a restore was refused because no user-owned image could be proven.
+    /// A blocked journal is never closed silently: the repair window has to resolve it.
+    /// </summary>
+    public string? RestoreBlockedReason { get; init; }
 }
 
 /// <summary>Backend abstraction for capturing, applying, and restoring the lock-screen image.</summary>
@@ -158,6 +181,16 @@ internal interface ILockScreenImageBackend
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous restore.</returns>
     Task RestoreAsync(LockScreenRestoreSnapshot snapshot, CancellationToken cancellationToken);
+    /// <summary>
+    /// Restores only the previous dynamic mode when no image could be verified before apply.
+    /// Spotlight and Slideshow images belong to Windows, so the mode flags are the restorable state.
+    /// </summary>
+    /// <param name="snapshot">The blocked snapshot whose previous mode is dynamic.</param>
+    /// <param name="persist">Persists the restore request before any mode write.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>True when Windows confirmed the previous dynamic mode.</returns>
+    Task<bool> TryRestoreDynamicModeAsync(LockScreenRestoreSnapshot snapshot,
+        Action<LockScreenRestoreSnapshot> persist, CancellationToken cancellationToken) => Task.FromResult(false);
     Task RestoreJournaledAsync(LockScreenRestoreSnapshot snapshot, Action<LockScreenRestoreSnapshot> persist,
         CancellationToken cancellationToken) => RestoreAsync(snapshot, cancellationToken);
     /// <summary>Returns true while a locked session is waiting with an app-managed mosque image.</summary>
@@ -193,10 +226,35 @@ internal interface ILockScreenRestoreStore
     void Save(LockScreenRestoreSnapshot snapshot);
     /// <summary>Deletes the journaled snapshot.</summary>
     void Delete();
+    /// <summary>
+    /// Deletes the journal only when the current on-disk generation is still blocked.
+    /// Implementations must compare and delete as one guarded operation so a newer
+    /// active transaction can never be removed by blocked-journal resolution.
+    /// </summary>
+    /// <returns><c>true</c> when the blocked journal was deleted.</returns>
+    bool TryDeleteBlocked() => false;
     /// <summary>Moves an unfinished recovery aside for an update; the next app startup restores it.</summary>
     void QuarantineForUpdate() { }
     /// <summary>Deletes the journal and every quarantined variant; used for explicit user cancellation.</summary>
     void ClearAll();
+}
+
+/// <summary>Serializes all lock-screen mutations performed by this application process.</summary>
+internal static class LockScreenOperationGate
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    /// <summary>Waits for exclusive access to lock-screen state and the restore journal.</summary>
+    /// <returns>A task that completes when the gate is held.</returns>
+    internal static Task WaitAsync() => Gate.WaitAsync();
+
+    /// <summary>Waits for exclusive access to lock-screen state and the restore journal.</summary>
+    /// <param name="cancellationToken">Token to cancel the wait.</param>
+    /// <returns>A task that completes when the gate is held.</returns>
+    internal static Task WaitAsync(CancellationToken cancellationToken) => Gate.WaitAsync(cancellationToken);
+
+    /// <summary>Releases exclusive access to lock-screen state and the restore journal.</summary>
+    internal static void Release() => Gate.Release();
 }
 
 /// <summary>Coordinates capture, apply, extend, recovery and restore of the temporary lock-screen image under a gate.</summary>
@@ -207,21 +265,20 @@ internal sealed class LockScreenImageTransaction
 
     private readonly ILockScreenImageBackend _backend;
     private readonly ILockScreenRestoreStore _store;
-    private readonly Func<bool>? _isManagedByPolicy;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<(bool ManagedByPolicy, bool StatusReadable)>? _policyProbe;
 
     /// <summary>Initializes the transaction coordinator.</summary>
     /// <param name="backend">The lock-screen image backend.</param>
     /// <param name="store">The restore journal store.</param>
-    /// <param name="isManagedByPolicy">Optional policy probe consulted before a new snapshot.</param>
+    /// <param name="policyProbe">Optional policy probe consulted before a new snapshot.</param>
     internal LockScreenImageTransaction(
         ILockScreenImageBackend backend,
         ILockScreenRestoreStore store,
-        Func<bool>? isManagedByPolicy = null)
+        Func<(bool ManagedByPolicy, bool StatusReadable)>? policyProbe = null)
     {
         _backend = backend;
         _store = store;
-        _isManagedByPolicy = isManagedByPolicy;
+        _policyProbe = policyProbe;
     }
 
     /// <summary>The restore deadline of the pending transaction, if any.</summary>
@@ -237,9 +294,9 @@ internal sealed class LockScreenImageTransaction
 
     internal async Task<T> RunCacheMaintenanceAsync<T>(Func<T> maintain)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync().ConfigureAwait(false);
         try { return await Task.Run(maintain).ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        finally { LockScreenOperationGate.Release(); }
     }
 
     /// <summary>True while an applied, not-yet-restored image is recorded in the journal.</summary>
@@ -277,16 +334,21 @@ internal sealed class LockScreenImageTransaction
         TimeSpan duration = temporaryDuration ?? TemporaryDuration;
         if (duration < TimeSpan.FromMinutes(1) || duration > TimeSpan.FromMinutes(120))
             throw new ArgumentOutOfRangeException(nameof(temporaryDuration), "The lock-screen image duration must be between 1 and 120 minutes.");
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
+            // A blocked recovery is inert. A later prayer trigger must not extend its
+            // deadline, replace it, or let the ownership branch delete its journal.
+            if (pending?.RestoreBlockedReason is { Length: > 0 })
+                return LockScreenTransactionResult.PreviousImageUnverified;
             if (pending is not null)
             {
                 if (pending.RestoreRequested || !pending.IsApplied)
                 {
                     LockScreenTransactionResult recovery = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false);
-                    if (recovery == LockScreenTransactionResult.PendingVerification) return recovery;
+                    if (recovery is LockScreenTransactionResult.PendingVerification or
+                        LockScreenTransactionResult.PreviousImageUnverified) return recovery;
                     pending = _store.Load();
                 }
             }
@@ -323,9 +385,14 @@ internal sealed class LockScreenImageTransaction
             }
 
             // A policy check happens before any snapshot or registry write so a managed
-            // device is refused cleanly instead of failing at every prayer time.
-            if (_isManagedByPolicy?.Invoke() == true)
-                return LockScreenTransactionResult.ManagedByPolicy;
+            // device is refused cleanly and an unreadable policy is retried without a
+            // false claim that an organisation controls the device.
+            if (_policyProbe is not null)
+            {
+                (bool managed, bool readable) = _policyProbe();
+                if (!readable) return LockScreenTransactionResult.PendingVerification;
+                if (managed) return LockScreenTransactionResult.ManagedByPolicy;
+            }
 
             LockScreenRestoreSnapshot snapshot;
             try
@@ -335,6 +402,22 @@ internal sealed class LockScreenImageTransaction
             }
             catch (LockScreenPreviousImageUnverifiedException)
             {
+                return LockScreenTransactionResult.PreviousImageUnverified;
+            }
+            catch (Exception ex) when (LockScreenTransientCaptureFailure.IsTransient(ex))
+            {
+                // A file lock, ACL transition, or timeout does not prove that the
+                // previous source is absent. Retry the capture without changing Windows.
+                return LockScreenTransactionResult.PendingVerification;
+            }
+            // Fail closed: Windows did not expose a previous image that can be proven to
+            // belong to the user, so nothing is installed. Applying anyway is what left the
+            // prayer image on the lock screen with no way back, because a later restore
+            // has no verified source to install.
+            if (snapshot.Version == LockScreenRestoreSnapshot.CurrentVersion &&
+                snapshot.PreviousImageUnavailable)
+            {
+                _backend.Cleanup(snapshot);
                 return LockScreenTransactionResult.PreviousImageUnverified;
             }
             try
@@ -372,7 +455,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -399,15 +482,25 @@ internal sealed class LockScreenImageTransaction
     }
 
     /// <summary>Clears the pending journal without restoring; only for explicit user cancellation.</summary>
-    internal void ClearPending()
+    /// <param name="cancellationToken">Token to cancel the gate wait.</param>
+    /// <returns>A task that completes after the journal is cleared.</returns>
+    internal async Task ClearPendingAsync(CancellationToken cancellationToken)
     {
-        LockScreenRestoreSnapshot? pending = null;
-        try { pending = _store.Load(); }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
-        // Explicit cancellation deliberately leaves both the selected image and any
-        // derived Windows cache state as-is. Normal recovery uses ClearPending below.
-        if (pending is not null) _backend.Cleanup(pending);
-        _store.ClearAll();
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            LockScreenRestoreSnapshot? pending = null;
+            try { pending = _store.Load(); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { }
+            // Explicit cancellation deliberately leaves both the selected image and any
+            // derived Windows cache state as-is. Normal recovery uses ClearPending below.
+            if (pending is not null) _backend.Cleanup(pending);
+            _store.ClearAll();
+        }
+        finally
+        {
+            LockScreenOperationGate.Release();
+        }
     }
 
     /// <summary>Restores the previous lock-screen state, verifying the result.</summary>
@@ -415,14 +508,14 @@ internal sealed class LockScreenImageTransaction
     /// <returns>The transaction outcome.</returns>
     internal async Task<LockScreenTransactionResult> RestoreAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -431,28 +524,27 @@ internal sealed class LockScreenImageTransaction
     /// <returns><see cref="LockScreenTransactionResult.ForcedRestored"/> after best-effort cleanup.</returns>
     internal async Task<LockScreenTransactionResult> ForceRestoreForUpdateAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending;
-            try { pending = _store.Load(); }
-            catch (Exception) { pending = null; }
-
             bool preserveForNextStartup = false;
-            if (pending is { Version: LockScreenRestoreSnapshot.CurrentVersion })
+            try { pending = _store.Load(); }
+            catch (Exception)
+            {
+                // An unreadable journal is still recovery evidence. Never turn a read
+                // failure into permission to delete it.
+                pending = null;
+                preserveForNextStartup = true;
+            }
+            if (pending is not null)
             {
                 try
                 {
-                    preserveForNextStartup = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false) ==
-                        LockScreenTransactionResult.PendingVerification;
+                    preserveForNextStartup = await RestoreUnderGateAsync(cancellationToken).ConfigureAwait(false) is
+                        LockScreenTransactionResult.PendingVerification or
+                        LockScreenTransactionResult.PreviousImageUnverified;
                 }
-                catch (Exception) { preserveForNextStartup = true; }
-            }
-            else if (pending is not null)
-            {
-                try { await _backend.ForceRestoreAsync(pending, cancellationToken).ConfigureAwait(false); }
-                catch (Exception) { }
-                try { ClearPending(pending); }
                 catch (Exception) { preserveForNextStartup = true; }
             }
             if (preserveForNextStartup)
@@ -471,7 +563,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -487,7 +579,7 @@ internal sealed class LockScreenImageTransaction
         CancellationToken cancellationToken,
         bool refreshActiveAfterResume = false)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LockScreenOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             LockScreenRestoreSnapshot? pending = _store.Load();
@@ -528,7 +620,7 @@ internal sealed class LockScreenImageTransaction
         }
         finally
         {
-            _gate.Release();
+            LockScreenOperationGate.Release();
         }
     }
 
@@ -543,6 +635,34 @@ internal sealed class LockScreenImageTransaction
             return LockScreenTransactionResult.NoActiveTransaction;
         LastRestoredMode = pending.PreviousMode;
         LastRestoreUsedPictureFallback = false;
+
+        // A blocked journal means the last restore could not prove a user-owned image.
+        // A Picture journal stays inert until the guided Picture repair resolves it. This
+        // guard must precede IsRestored: a coincidental native-state match is not permission
+        // to delete the unresolved provenance record.
+        if (pending.RestoreBlockedReason is { Length: > 0 })
+        {
+            if (pending.PreviousMode == LockScreenBackgroundMode.Picture)
+                return LockScreenTransactionResult.PreviousImageUnverified;
+
+            // Spotlight and Slideshow show Windows' own images. Handing the mode flags back
+            // undoes exactly what apply changed and installs no application image, so no
+            // user-owned source is needed. This is the only exit for a journal that was
+            // blocked before the apply guard existed, and it never runs on a managed device.
+            if (_policyProbe is not null)
+            {
+                (bool blockedManaged, bool blockedReadable) = _policyProbe();
+                if (!blockedReadable) return LockScreenTransactionResult.PendingVerification;
+                if (blockedManaged) return LockScreenTransactionResult.PreviousImageUnverified;
+            }
+            if (!await _backend.TryRestoreDynamicModeAsync(pending, _store.Save, cancellationToken)
+                    .ConfigureAwait(false))
+                return LockScreenTransactionResult.PendingVerification;
+            LockScreenRestoreSnapshot released = _store.Load() ?? pending;
+            RecordRestoreOutcome(released);
+            ClearPending(released);
+            return LockScreenTransactionResult.Restored;
+        }
 
         // A dynamic mode may already be restored after a crash. IsRestored only accepts
         // a hidden dynamic URI once restore has been requested, so this shortcut cannot
@@ -575,13 +695,32 @@ internal sealed class LockScreenImageTransaction
         pending = pending with { RestoreRequested = true };
         if (await _backend.ShowExpiryMosqueAsync(pending, _store.Save, expiryTickUtc, cancellationToken).ConfigureAwait(false))
             return LockScreenTransactionResult.PendingVerification;
-        _store.Save(pending);
-        // Restore derived cache bytes before the final native image/mode operation.
-        // This gives Windows a chance to reread the original generation instead of
-        // leaving LockApp on the temporary cached image. The journal stays in place
-        // until native verification completes, so a failure is retryable.
-        await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
-        await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _store.Save(pending);
+            // Restore derived cache bytes before the final native image/mode operation.
+            // This gives Windows a chance to reread the original generation instead of
+            // leaving LockApp on the temporary cached image. The journal stays in place
+            // until native verification completes, so a failure is retryable.
+            await Task.Run(() => _backend.CompleteRecovery(pending), cancellationToken).ConfigureAwait(false);
+            await _backend.RestoreJournaledAsync(pending, _store.Save, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LockScreenPreviousImageUnverifiedException)
+        {
+            // No user-owned image can be proven. Keep the journal instead of closing it,
+            // and record a machine-readable reason for the settings window and repair flow.
+            LockScreenRestoreSnapshot blocked = _store.Load() ?? pending;
+            _store.Save(blocked with { RestoreBlockedReason = LockScreenRestoreStatus.BlockedNoVerifiedSource });
+            LastRestoredMode = blocked.PreviousMode;
+            return LockScreenTransactionResult.PreviousImageUnverified;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A file lock, antivirus scan, ACL transition, or temporary disk error does
+            // not invalidate provenance. Keep the journal retryable and do not mark it
+            // no-verified-source.
+            return LockScreenTransactionResult.PendingVerification;
+        }
         // Restore may repaint a fresh bridge/restore copy and persist its new identity.
         // Always verify and clear against the journal that is actually on disk.
         LockScreenRestoreSnapshot restored = _store.Load() ??
