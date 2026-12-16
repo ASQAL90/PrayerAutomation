@@ -7,10 +7,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RustTarget Condition="'$(RustTarget)' == ''">x86_64-pc-windows-gnu</RustTarget>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/PrayerAutomation.UI/PrayerAutomation.UI.csproj" Aliases="ProductUi" />
-    <None Include="../../sedang_sholat.png" Link="sedang_sholat.png" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../target/x86_64-pc-windows-gnu/release/prayer_core.dll" Link="prayer_core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../target/$(RustTarget)/release/prayer_core.dll" Link="prayer_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
