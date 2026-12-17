@@ -542,5 +542,40 @@ internal static class TaskbarPanelLayout
         [DllImport("shell32.dll")] internal static extern int SHQueryUserNotificationState(out int state);
         /// <summary>Finds the monitor nearest a rectangle.</summary>
         [DllImport("user32.dll")] internal static extern IntPtr MonitorFromRect(ref Bounds rect, uint flags);
+        /// <summary>Changes the parent of a window.</summary>
+        [DllImport("user32.dll", SetLastError = true)] internal static extern IntPtr SetParent(IntPtr child, IntPtr newParent);
+        /// <summary>Reads a window-long attribute, using the 64-bit or 32-bit entry point as appropriate.</summary>
+        /// <param name="window">Target window handle.</param>
+        /// <param name="index">GWL_* index.</param>
+        /// <returns>The attribute value.</returns>
+        internal static IntPtr GetWindowLongPtrW(IntPtr window, int index) => IntPtr.Size == 8
+            ? GetWindowLongPtr64(window, index) : new IntPtr(GetWindowLong32(window, index));
+        /// <summary>Writes a window-long attribute, using the 64-bit or 32-bit entry point as appropriate.</summary>
+        /// <param name="window">Target window handle.</param>
+        /// <param name="index">GWL_* index.</param>
+        /// <param name="value">New value.</param>
+        /// <returns>The previous value.</returns>
+        internal static IntPtr SetWindowLongPtrW(IntPtr window, int index, IntPtr value) => IntPtr.Size == 8
+            ? SetWindowLongPtr64(window, index, value) : new IntPtr(SetWindowLong32(window, index, value.ToInt32()));
+        /// <summary>Creates a rectangular GDI region.</summary>
+        [DllImport("gdi32.dll", SetLastError = true)] internal static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+        /// <summary>Assigns a window region; the system owns the region on success.</summary>
+        [DllImport("user32.dll", SetLastError = true)] internal static extern int SetWindowRgn(IntPtr window, IntPtr region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+        /// <summary>Reads the type of a window region.</summary>
+        [DllImport("user32.dll")] internal static extern int GetWindowRgn(IntPtr window, IntPtr region);
+        /// <summary>Deletes a GDI object.</summary>
+        [DllImport("gdi32.dll")] internal static extern bool DeleteObject(IntPtr handle);
+        /// <summary>Reads a 64-bit window-long attribute.</summary>
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr window, int index);
+        /// <summary>Writes a 64-bit window-long attribute.</summary>
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr window, int index, IntPtr value);
+        /// <summary>Reads a 32-bit window-long attribute.</summary>
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+        private static extern int GetWindowLong32(IntPtr window, int index);
+        /// <summary>Writes a 32-bit window-long attribute.</summary>
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+        private static extern int SetWindowLong32(IntPtr window, int index, int value);
     }
 }

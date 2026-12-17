@@ -1,0 +1,164 @@
+using System.Windows.Threading;
+
+namespace PrayerAutomation.UI;
+
+/// <summary>Selects and owns the embedded or overlay renderer for one taskbar host.</summary>
+internal sealed class TaskbarHostRenderer : IDisposable
+{
+    private readonly IntPtr _host;
+    private readonly TaskbarHostModeState _modeState;
+    private readonly Action _openDetail;
+    private readonly Action<string>? _publishStatus;
+    private readonly Action<TaskbarDiagnosticEvent>? _publishDiagnostic;
+    private readonly Func<IntPtr, Task<TaskbarPanelSnapshot>> _capture;
+    private readonly Dispatcher _dispatcher;
+    private ITaskbarHostRenderer? _renderer;
+    private TaskbarPanelContent _content;
+    private bool _unsupported;
+    private bool _disposed;
+
+    /// <summary>Gets the canonical host mode token for diagnostics.</summary>
+    internal string RendererMode => _renderer?.Kind == TaskbarRendererKind.Overlay ? "overlay" : "embedded";
+
+    /// <summary>Initializes one host renderer facades with per-host fallback state.</summary>
+    /// <param name="host">Taskbar host owned by this renderer.</param>
+    /// <param name="hostMode">Configured host mode for this host.</param>
+    /// <param name="openDetail">Callback to open the Detail dashboard.</param>
+    /// <param name="publishStatus">Optional status message sink.</param>
+    /// <param name="publishDiagnostic">Optional technical diagnostic sink.</param>
+    /// <param name="capture">Host-specific taskbar capture callback.</param>
+    /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
+    /// <param name="content">Initial shared countdown content.</param>
+    internal TaskbarHostRenderer(IntPtr host, TaskbarHostMode hostMode, Action openDetail,
+        Action<string>? publishStatus, Action<TaskbarDiagnosticEvent>? publishDiagnostic,
+        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
+    {
+        _host = host;
+        _modeState = new TaskbarHostModeState(hostMode);
+        _openDetail = openDetail;
+        _publishStatus = publishStatus;
+        _publishDiagnostic = publishDiagnostic;
+        _capture = capture;
+        _dispatcher = dispatcher;
+        _content = content;
+        EnsureRenderer();
+    }
+
+    /// <summary>Applies shared countdown content to the active renderer.</summary>
+    /// <param name="content">Shared countdown content.</param>
+    internal void ApplyContent(TaskbarPanelContent content)
+    {
+        if (_disposed) return;
+        _content = content;
+        EnsureRenderer();
+        _renderer?.ApplyContent(content);
+    }
+
+    /// <summary>Processes capture scheduling/completion for the active renderer.</summary>
+    internal void Tick()
+    {
+        if (_disposed) return;
+        EnsureRenderer();
+        _renderer?.Tick();
+    }
+
+    /// <summary>Creates the renderer selected by the current per-host policy.</summary>
+    private void EnsureRenderer()
+    {
+        if (_disposed || _renderer is not null || _unsupported) return;
+        TaskbarRendererKind desired = _modeState.DesiredRenderer;
+        if (desired == TaskbarRendererKind.Embedded)
+        {
+            _renderer = new TaskbarEmbeddedHostRenderer(_host, _openDetail, _publishStatus,
+                _publishDiagnostic, _capture, _dispatcher, _content, OnEmbeddedAttachFailure, OnEmbeddedAttached);
+        }
+        else
+        {
+            _renderer = new TaskbarOverlayHostRenderer(_host, _openDetail, _publishStatus,
+                _publishDiagnostic, _capture, _dispatcher, _content);
+        }
+    }
+
+    /// <summary>Records a verified embedded attachment and clears transient counters.</summary>
+    private void OnEmbeddedAttached()
+    {
+        _modeState.RecordEmbeddedSuccess();
+        WriteDiagnostic(TaskbarDiagnosticEvents.HostAttach(TaskbarRendererKind.Embedded, true, "verified"));
+    }
+
+    /// <summary>Applies per-host fallback policy after an embedded attachment failure.</summary>
+    /// <param name="failure">Failure classification.</param>
+    /// <param name="snapshot">Snapshot that failed to embed.</param>
+    /// <returns>True when the embedded renderer should retry on the same host.</returns>
+    private bool OnEmbeddedAttachFailure(TaskbarAttachFailure failure, TaskbarPanelSnapshot snapshot)
+    {
+        if (_disposed) return false;
+        TaskbarHostAttachDecision decision = _modeState.RecordEmbeddedFailure(failure);
+        string reason = failure == TaskbarAttachFailure.Transient ? "transient" : "rejected";
+        WriteDiagnostic(TaskbarDiagnosticEvents.HostAttach(TaskbarRendererKind.Embedded, false, reason));
+        switch (decision.Action)
+        {
+            case TaskbarHostAttachAction.RetryEmbedded:
+                Status("Panel di dalam taskbar belum dapat dipasang. Mencoba ulang.");
+                return true;
+            case TaskbarHostAttachAction.FallbackToOverlay:
+                WriteDiagnostic(TaskbarDiagnosticEvents.Recovery("embedded-fallback"));
+                Status(TaskbarWidgetSupport.EmbeddedFallbackStatus);
+                SwitchToOverlay(snapshot);
+                return false;
+            case TaskbarHostAttachAction.EmbeddedUnsupported:
+                WriteDiagnostic(TaskbarDiagnosticEvents.Hide(TaskbarHideReason.EmbeddedUnavailable));
+                Status(TaskbarWidgetSupport.EmbeddedUnavailableStatus);
+                _unsupported = true;
+                DisposeRenderer();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Replaces a failed embedded renderer with the overlay and applies the pending snapshot.</summary>
+    /// <param name="snapshot">Snapshot that triggered the fallback.</param>
+    private void SwitchToOverlay(TaskbarPanelSnapshot snapshot)
+    {
+        DisposeRenderer();
+        if (_disposed) return;
+        var overlay = new TaskbarOverlayHostRenderer(_host, _openDetail, _publishStatus,
+            _publishDiagnostic, _capture, _dispatcher, _content);
+        _renderer = overlay;
+        if (!overlay.TryApplySnapshot(snapshot) ||
+            overlay.PanelHandle == IntPtr.Zero && snapshot.Slot is not null)
+        {
+            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(TaskbarHideReason.OverlayUnavailable));
+            Status(TaskbarWidgetSupport.OverlayUnavailableStatus);
+        }
+        else
+        {
+            Status(TaskbarWidgetSupport.EmbeddedFallbackStatus);
+        }
+    }
+
+    /// <summary>Publishes a status message for this host.</summary>
+    /// <param name="text">Status text.</param>
+    private void Status(string text) => _publishStatus?.Invoke(text);
+
+    /// <summary>Publishes one technical diagnostic event.</summary>
+    /// <param name="diagnostic">Diagnostic event.</param>
+    private void WriteDiagnostic(TaskbarDiagnosticEvent diagnostic) => _publishDiagnostic?.Invoke(diagnostic);
+
+    /// <summary>Disposes and clears the active renderer.</summary>
+    private void DisposeRenderer()
+    {
+        ITaskbarHostRenderer? renderer = _renderer;
+        _renderer = null;
+        renderer?.Dispose();
+    }
+
+    /// <summary>Disposes the active renderer and per-host state.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        DisposeRenderer();
+    }
+}
