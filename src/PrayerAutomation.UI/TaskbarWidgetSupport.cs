@@ -38,7 +38,11 @@ internal enum TaskbarHideReason
     /// <summary>The owned popup no longer belonged to the expected host.</summary>
     OwnershipLost,
     /// <summary>The taskbar capture failed before producing a usable placement.</summary>
-    CaptureFailed
+    CaptureFailed,
+    /// <summary>Embedded hosting was unavailable and the configured mode forbids overlay.</summary>
+    EmbeddedUnavailable,
+    /// <summary>Overlay placement could not be verified safely.</summary>
+    OverlayUnavailable
 }
 
 /// <summary>Privacy-safe diagnostic event ready for the application log.</summary>
@@ -144,6 +148,37 @@ internal static class TaskbarDiagnosticEvents
             $"reason={reasonToken}");
     }
 
+    /// <summary>Builds an event describing an embedded or overlay attachment attempt.</summary>
+    /// <param name="kind">Renderer kind attempted.</param>
+    /// <param name="succeeded">Whether the attachment succeeded.</param>
+    /// <param name="reason">Stable privacy-safe reason token.</param>
+    /// <returns>The diagnostic event.</returns>
+    internal static TaskbarDiagnosticEvent HostAttach(
+        TaskbarRendererKind kind,
+        bool succeeded,
+        string reason)
+    {
+        string kindToken = kind == TaskbarRendererKind.Embedded ? "embedded" : "overlay";
+        string successToken = succeeded ? "true" : "false";
+        string reasonToken = SafeToken(reason);
+        return new(
+            "taskbar.host-attach",
+            $"taskbar.host-attach:{kindToken}:{successToken}:{reasonToken}",
+            $"kind={kindToken} success={successToken} reason={reasonToken}");
+    }
+
+    /// <summary>Builds an event describing a host recovery or fallback transition.</summary>
+    /// <param name="reason">Stable privacy-safe reason token.</param>
+    /// <returns>The diagnostic event.</returns>
+    internal static TaskbarDiagnosticEvent Recovery(string reason)
+    {
+        string reasonToken = SafeToken(reason);
+        return new(
+            "taskbar.recovery",
+            $"taskbar.recovery:{reasonToken}",
+            $"reason={reasonToken}");
+    }
+
     private static string DescribeHost(TaskbarHostCandidate host)
     {
         TaskbarHostKind kind = TaskbarPanelPolicy.EvaluateHost(host).Kind;
@@ -188,6 +223,12 @@ internal static class TaskbarWidgetSupport
 {
     internal const string MissingHostStatus =
         "Widget di taskbar tidak ditampilkan karena taskbar Windows tidak ditemukan. Widget desktop tetap tersedia.";
+    internal const string EmbeddedUnavailableStatus =
+        "Panel di dalam taskbar tidak tersedia untuk taskbar ini. Widget desktop tetap dapat digunakan.";
+    internal const string EmbeddedFallbackStatus =
+        "Panel di dalam taskbar tidak tersedia; panel dialihkan ke hamparan sementara.";
+    internal const string OverlayUnavailableStatus =
+        "Hamparan sementara tidak dapat diverifikasi pada taskbar ini. Widget desktop tetap dapat digunakan.";
 
     /// <summary>Inspects the current OS to determine taskbar widget availability.</summary>
     /// <returns>The availability result for this machine.</returns>

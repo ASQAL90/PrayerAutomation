@@ -39,6 +39,133 @@ internal enum TaskbarHostRejectionReason
     InvalidGeometry
 }
 
+/// <summary>Persisted or previewed way of hosting the taskbar panel.</summary>
+internal enum TaskbarHostMode
+{
+    /// <summary>Try embedded first, then fall back to overlay per taskbar.</summary>
+    Auto,
+    /// <summary>Require an embedded child window; never fall back to overlay.</summary>
+    Embedded,
+    /// <summary>Use the existing top-level overlay.</summary>
+    Overlay
+}
+
+/// <summary>Concrete window hosting mechanism for one taskbar panel.</summary>
+internal enum TaskbarRendererKind
+{
+    /// <summary>A child window owned by the Explorer taskbar host.</summary>
+    Embedded,
+    /// <summary>An independent top-level overlay positioned above the taskbar.</summary>
+    Overlay
+}
+
+/// <summary>Classifies one failed embedded attachment attempt.</summary>
+internal enum TaskbarAttachFailure
+{
+    /// <summary>No failure.</summary>
+    None,
+    /// <summary>Temporary host or capture condition; embedded may retry.</summary>
+    Transient,
+    /// <summary>The host explicitly refused or cannot host a child window.</summary>
+    Rejected
+}
+
+/// <summary>Action chosen after an embedded attachment failure.</summary>
+internal enum TaskbarHostAttachAction
+{
+    /// <summary>Keep using the embedded renderer.</summary>
+    UseEmbedded,
+    /// <summary>Retry embedded on a later capture.</summary>
+    RetryEmbedded,
+    /// <summary>Use overlay for this taskbar host in the current session.</summary>
+    FallbackToOverlay,
+    /// <summary>Use overlay because that is the configured mode.</summary>
+    UseOverlay,
+    /// <summary>Report that embedded mode is unavailable; never fall back.</summary>
+    EmbeddedUnsupported
+}
+
+/// <summary>Decision about the renderer for one taskbar host after an embedded failure.</summary>
+/// <param name="Renderer">Renderer to use or retry.</param>
+/// <param name="Action">Policy action for status and retry handling.</param>
+internal readonly record struct TaskbarHostAttachDecision(
+    TaskbarRendererKind Renderer,
+    TaskbarHostAttachAction Action);
+
+/// <summary>Device-independent rectangle used by pure placement checks.</summary>
+/// <param name="Left">Left edge.</param>
+/// <param name="Top">Top edge.</param>
+/// <param name="Right">Right edge.</param>
+/// <param name="Bottom">Bottom edge.</param>
+internal readonly record struct TaskbarBounds(double Left, double Top, double Right, double Bottom)
+{
+    /// <summary>Gets the rectangle width.</summary>
+    internal double Width => Right - Left;
+    /// <summary>Gets the rectangle height.</summary>
+    internal double Height => Bottom - Top;
+}
+
+/// <summary>Tracks embedded/overlay fallback decisions for one taskbar host handle.</summary>
+internal sealed class TaskbarHostModeState
+{
+    /// <summary>Number of transient embedded failures that pins Auto to overlay.</summary>
+    internal const int MaxTransientEmbeddedFailures = 2;
+    private readonly TaskbarHostMode _mode;
+    private int _transientEmbeddedFailures;
+    private bool _embeddedRejected;
+
+    /// <summary>Initializes state for one taskbar host.</summary>
+    /// <param name="mode">Configured host mode.</param>
+    internal TaskbarHostModeState(TaskbarHostMode mode)
+    {
+        _mode = mode;
+    }
+
+    /// <summary>Gets the configured host mode.</summary>
+    internal TaskbarHostMode Mode => _mode;
+
+    /// <summary>Gets the renderer currently preferred for this taskbar host.</summary>
+    internal TaskbarRendererKind DesiredRenderer
+    {
+        get
+        {
+            if (_mode == TaskbarHostMode.Overlay) return TaskbarRendererKind.Overlay;
+            if (_mode == TaskbarHostMode.Embedded) return TaskbarRendererKind.Embedded;
+            return _embeddedRejected ? TaskbarRendererKind.Overlay : TaskbarRendererKind.Embedded;
+        }
+    }
+
+    /// <summary>Records a failed embedded attachment and selects the next action.</summary>
+    /// <param name="failure">Failure classification.</param>
+    /// <returns>The next renderer decision.</returns>
+    internal TaskbarHostAttachDecision RecordEmbeddedFailure(TaskbarAttachFailure failure)
+    {
+        if (failure == TaskbarAttachFailure.None) throw new ArgumentException("Failure must be classified.", nameof(failure));
+        if (_mode == TaskbarHostMode.Overlay)
+            return new(TaskbarRendererKind.Overlay, TaskbarHostAttachAction.UseOverlay);
+        if (_mode == TaskbarHostMode.Embedded)
+            return new(TaskbarRendererKind.Embedded, TaskbarHostAttachAction.EmbeddedUnsupported);
+        if (failure == TaskbarAttachFailure.Rejected)
+        {
+            _embeddedRejected = true;
+            return new(TaskbarRendererKind.Overlay, TaskbarHostAttachAction.FallbackToOverlay);
+        }
+        _transientEmbeddedFailures++;
+        if (_transientEmbeddedFailures >= MaxTransientEmbeddedFailures)
+        {
+            _embeddedRejected = true;
+            return new(TaskbarRendererKind.Overlay, TaskbarHostAttachAction.FallbackToOverlay);
+        }
+        return new(TaskbarRendererKind.Embedded, TaskbarHostAttachAction.RetryEmbedded);
+    }
+
+    /// <summary>Clears transient embedded failures after a verified success.</summary>
+    internal void RecordEmbeddedSuccess()
+    {
+        if (_mode == TaskbarHostMode.Auto && !_embeddedRejected) _transientEmbeddedFailures = 0;
+    }
+}
+
 /// <summary>Describes a possible Windows taskbar host without depending on Win32.</summary>
 /// <param name="handle">Native window handle.</param>
 /// <param name="className">Top-level window class.</param>
@@ -427,6 +554,51 @@ internal static class TaskbarPanelPolicy
         string.Equals(value?.Trim(), "all", StringComparison.OrdinalIgnoreCase)
             ? TaskbarScreenMode.All
             : TaskbarScreenMode.Primary;
+
+    /// <summary>Normalizes a persisted taskbar host-mode identifier.</summary>
+    /// <param name="value">Persisted identifier or legacy value.</param>
+    /// <returns>The canonical host mode; unknown and legacy values become Auto.</returns>
+    internal static TaskbarHostMode NormalizeHostMode(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "embedded" => TaskbarHostMode.Embedded,
+            "overlay" => TaskbarHostMode.Overlay,
+            _ => TaskbarHostMode.Auto
+        };
+
+    /// <summary>Returns the persisted identifier for a taskbar host mode.</summary>
+    /// <param name="mode">Host mode to encode.</param>
+    /// <returns>The canonical lowercase identifier.</returns>
+    internal static string HostModeToken(TaskbarHostMode mode) => mode switch
+    {
+        TaskbarHostMode.Embedded => "embedded",
+        TaskbarHostMode.Overlay => "overlay",
+        _ => "auto"
+    };
+
+    /// <summary>Normalizes a host-mode identifier directly to its persisted token.</summary>
+    /// <param name="value">Persisted identifier or legacy value.</param>
+    /// <returns>The canonical lowercase identifier.</returns>
+    internal static string NormalizeHostModeToken(string? value) =>
+        HostModeToken(NormalizeHostMode(value));
+
+    /// <summary>Checks that an embedded child window stays visible inside its taskbar host.</summary>
+    /// <param name="hostBounds">Taskbar host bounds in screen coordinates.</param>
+    /// <param name="childBounds">Embedded child bounds in screen coordinates.</param>
+    /// <returns>True when both rectangles are valid and the child fits inside the host.</returns>
+    internal static bool IsEmbeddedPlacementValid(TaskbarBounds hostBounds, TaskbarBounds childBounds)
+    {
+        static bool IsValid(TaskbarBounds bounds) =>
+            double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top) &&
+            double.IsFinite(bounds.Right) && double.IsFinite(bounds.Bottom) &&
+            bounds.Width > 0 && bounds.Height > 0;
+        if (!IsValid(hostBounds) || !IsValid(childBounds)) return false;
+        const double tolerance = 1.0;
+        return childBounds.Left >= hostBounds.Left - tolerance &&
+            childBounds.Top >= hostBounds.Top - tolerance &&
+            childBounds.Right <= hostBounds.Right + tolerance &&
+            childBounds.Bottom <= hostBounds.Bottom + tolerance;
+    }
 
     /// <summary>Inspects discovered top-level windows and selects accepted taskbar hosts.</summary>
     /// <param name="windowHandles">Top-level window handles returned by the operating system.</param>

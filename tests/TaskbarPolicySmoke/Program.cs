@@ -453,7 +453,87 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         "Hide logs must record a stable technical reason.");
 }
 
-Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, prevents parallel UI Automation probes, fails closed without a host, and emits rate-limited privacy-safe diagnostics.");
+{
+    Assert(TaskbarPanelPolicy.NormalizeHostMode(null) == TaskbarHostMode.Auto &&
+           TaskbarPanelPolicy.NormalizeHostMode("unknown") == TaskbarHostMode.Auto &&
+           TaskbarPanelPolicy.NormalizeHostMode("popup") == TaskbarHostMode.Auto &&
+           TaskbarPanelPolicy.NormalizeHostMode("native") == TaskbarHostMode.Auto,
+        "Legacy and unknown taskbar host modes must normalize to Auto.");
+    Assert(TaskbarPanelPolicy.NormalizeHostMode(" Embedded ") == TaskbarHostMode.Embedded &&
+           TaskbarPanelPolicy.NormalizeHostMode("OVERLAY") == TaskbarHostMode.Overlay,
+        "Embedded and Overlay must normalize case-insensitively.");
+    Assert(TaskbarPanelPolicy.HostModeToken(TaskbarHostMode.Auto) == "auto" &&
+           TaskbarPanelPolicy.HostModeToken(TaskbarHostMode.Embedded) == "embedded" &&
+           TaskbarPanelPolicy.HostModeToken(TaskbarHostMode.Overlay) == "overlay" &&
+           TaskbarPanelPolicy.NormalizeHostModeToken("popup") == "auto",
+        "Host mode tokens must stay canonical lowercase identifiers.");
+}
+
+{
+    var overlay = new TaskbarHostModeState(TaskbarHostMode.Overlay);
+    Assert(overlay.DesiredRenderer == TaskbarRendererKind.Overlay &&
+           overlay.RecordEmbeddedFailure(TaskbarAttachFailure.Rejected).Action == TaskbarHostAttachAction.UseOverlay,
+        "Overlay mode must always choose overlay without falling back to embedded.");
+
+    var embedded = new TaskbarHostModeState(TaskbarHostMode.Embedded);
+    TaskbarHostAttachDecision embeddedFailure = embedded.RecordEmbeddedFailure(TaskbarAttachFailure.Rejected);
+    Assert(embedded.DesiredRenderer == TaskbarRendererKind.Embedded &&
+           embeddedFailure.Renderer == TaskbarRendererKind.Embedded &&
+           embeddedFailure.Action == TaskbarHostAttachAction.EmbeddedUnsupported,
+        "Embedded mode must never fall back to overlay when embedded attachment is rejected.");
+
+    var auto = new TaskbarHostModeState(TaskbarHostMode.Auto);
+    Assert(auto.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "Auto mode must try embedded first for each taskbar host.");
+    TaskbarHostAttachDecision transient = auto.RecordEmbeddedFailure(TaskbarAttachFailure.Transient);
+    Assert(transient.Renderer == TaskbarRendererKind.Embedded &&
+           transient.Action == TaskbarHostAttachAction.RetryEmbedded &&
+           auto.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "A single transient embedded failure must retry embedded instead of pinning overlay.");
+    TaskbarHostAttachDecision repeated = auto.RecordEmbeddedFailure(TaskbarAttachFailure.Transient);
+    Assert(repeated.Renderer == TaskbarRendererKind.Overlay &&
+           repeated.Action == TaskbarHostAttachAction.FallbackToOverlay &&
+           auto.DesiredRenderer == TaskbarRendererKind.Overlay,
+        "Repeated transient embedded failures must pin this taskbar host to overlay.");
+    var reset = new TaskbarHostModeState(TaskbarHostMode.Auto);
+    Assert(reset.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "A new host handle must start fresh with embedded instead of persisting an old fallback.");
+
+    var rejected = new TaskbarHostModeState(TaskbarHostMode.Auto);
+    TaskbarHostAttachDecision rejectedDecision = rejected.RecordEmbeddedFailure(TaskbarAttachFailure.Rejected);
+    Assert(rejectedDecision.Renderer == TaskbarRendererKind.Overlay &&
+           rejectedDecision.Action == TaskbarHostAttachAction.FallbackToOverlay,
+        "A rejected embedded attachment must immediately fall back to overlay in Auto mode.");
+    rejected.RecordEmbeddedFailure(TaskbarAttachFailure.Rejected);
+    Assert(rejected.DesiredRenderer == TaskbarRendererKind.Overlay,
+        "Auto fallback must stay per host until the host handle changes.");
+}
+
+{
+    var host = new TaskbarBounds(0, 1040, 1920, 1080);
+    Assert(TaskbarPanelPolicy.IsEmbeddedPlacementValid(host, new TaskbarBounds(1700, 1044, 1800, 1076)),
+        "A positive panel rectangle inside the taskbar host must be valid.");
+    Assert(!TaskbarPanelPolicy.IsEmbeddedPlacementValid(host, new TaskbarBounds(1900, 1044, 2000, 1076)),
+        "A panel extending outside the host must be rejected.");
+    Assert(!TaskbarPanelPolicy.IsEmbeddedPlacementValid(host, new TaskbarBounds(1700, 1044, 1700, 1076)),
+        "An empty panel rectangle must be rejected.");
+    Assert(!TaskbarPanelPolicy.IsEmbeddedPlacementValid(host, new TaskbarBounds(double.NaN, 1044, 1800, 1076)),
+        "A non-finite panel rectangle must be rejected.");
+}
+
+{
+    TaskbarDiagnosticEvent attach = TaskbarDiagnosticEvents.HostAttach(
+        TaskbarRendererKind.Embedded, succeeded: false, "verify-failed");
+    TaskbarDiagnosticEvent recovery = TaskbarDiagnosticEvents.Recovery("host-changed");
+    Assert(attach.Context == "taskbar.host-attach" &&
+           attach.Message == "kind=embedded success=false reason=verify-failed",
+        "Host attach diagnostics must log renderer kind, success, and stable reason tokens.");
+    Assert(recovery.Context == "taskbar.recovery" &&
+           recovery.Message == "reason=host-changed",
+        "Recovery diagnostics must log stable reason tokens.");
+}
+
+Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, prevents parallel UI Automation probes, fails closed without a host, chooses embedded/overlay per host with fallback policy, and emits rate-limited privacy-safe diagnostics.");
 
 static TaskbarHostCandidate Candidate(long handle, string className,
     bool isTopLevel = true, bool visible = true, string ownerExecutable = "explorer.exe",
