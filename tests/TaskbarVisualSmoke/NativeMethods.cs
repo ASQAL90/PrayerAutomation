@@ -43,6 +43,48 @@ internal static class NativeMethods
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public InputUnion Union;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int Dx;
+        public int Dy;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort Vk;
+        public ushort Scan;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MonitorInfoEx
     {
@@ -145,6 +187,20 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
@@ -332,4 +388,99 @@ internal static class NativeMethods
         }
         return new Rect(left, top, Math.Max(0, width), Math.Max(0, height));
     }
+
+    /// <summary>Sends one keyboard key press or release with SendInput.</summary>
+    /// <param name="vk">Virtual-key code.</param>
+    /// <param name="keyDown">True for key down, false for key up.</param>
+    /// <returns>True when the input event was accepted.</returns>
+    internal static bool SendKey(ushort vk, bool keyDown)
+    {
+        Input[] inputs = [CreateKeyInput(vk, keyDown)];
+        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+    }
+
+    /// <summary>Sends a shortcut by pressing keys in order and releasing them in reverse.</summary>
+    /// <param name="keys">Virtual-key codes in press order.</param>
+    /// <returns>True when every input event was accepted.</returns>
+    internal static bool SendShortcut(params ushort[] keys)
+    {
+        if (keys.Length == 0) return true;
+        var inputs = new List<Input>(keys.Length * 2);
+        foreach (ushort vk in keys) inputs.Add(CreateKeyInput(vk, keyDown: true));
+        for (int index = keys.Length - 1; index >= 0; index--)
+            inputs.Add(CreateKeyInput(keys[index], keyDown: false));
+        return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>()) == (uint)inputs.Count;
+    }
+
+    /// <summary>Sends a left mouse click at the current cursor position.</summary>
+    /// <returns>True when both the down and up events were accepted.</returns>
+    internal static bool SendLeftClick()
+    {
+        Input[] inputs =
+        [
+            CreateMouseInput(0x0002), // MOUSEEVENTF_LEFTDOWN
+            CreateMouseInput(0x0004)  // MOUSEEVENTF_LEFTUP
+        ];
+        return SendInput(2, inputs, Marshal.SizeOf<Input>()) == 2;
+    }
+
+    /// <summary>Moves the cursor to physical screen coordinates.</summary>
+    /// <param name="x">X coordinate.</param>
+    /// <param name="y">Y coordinate.</param>
+    /// <returns>True when the cursor moved.</returns>
+    internal static bool SetCursorPosition(int x, int y) => SetCursorPos(x, y);
+
+    /// <summary>Reads the cursor position in physical screen coordinates.</summary>
+    /// <param name="x">X coordinate.</param>
+    /// <param name="y">Y coordinate.</param>
+    /// <returns>True when the position was read.</returns>
+    internal static bool GetCursorPosition(out int x, out int y)
+    {
+        if (GetCursorPos(out NativePoint point))
+        {
+            x = point.X;
+            y = point.Y;
+            return true;
+        }
+        x = 0;
+        y = 0;
+        return false;
+    }
+
+    /// <summary>Gets the foreground window handle.</summary>
+    /// <returns>Foreground window handle, or zero when none.</returns>
+    internal static IntPtr GetForegroundWindowHandle() => GetForegroundWindow();
+
+    private static Input CreateKeyInput(ushort vk, bool keyDown) => new()
+    {
+        Type = 1, // INPUT_KEYBOARD
+        Union = new InputUnion
+        {
+            Keyboard = new KeyboardInput
+            {
+                Vk = vk,
+                Scan = 0,
+                Flags = keyDown ? 0u : 0x0002u, // KEYEVENTF_KEYUP
+                Time = 0,
+                ExtraInfo = IntPtr.Zero
+            }
+        }
+    };
+
+    private static Input CreateMouseInput(uint flags) => new()
+    {
+        Type = 0, // INPUT_MOUSE
+        Union = new InputUnion
+        {
+            Mouse = new MouseInput
+            {
+                Dx = 0,
+                Dy = 0,
+                MouseData = 0,
+                Flags = flags,
+                Time = 0,
+                ExtraInfo = IntPtr.Zero
+            }
+        }
+    };
 }

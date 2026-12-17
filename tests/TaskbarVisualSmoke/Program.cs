@@ -77,6 +77,10 @@ internal static class Program
             ? [options.Monitor]
             : usable.Count > 1 ? ["primary", "all"] : ["primary"];
 
+        Console.WriteLine("PERINGATAN: uji ini akan mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, dan Peek. " +
+            "Jangan menyentuh keyboard atau mouse. Tekan Enter untuk mulai (5 detik).");
+        await Task.Delay(3000);
+
         foreach (string mode in modes)
         {
             foreach (string monitor in monitors)
@@ -96,6 +100,14 @@ internal static class Program
                     IReadOnlyList<CheckEntry> entries = await AttachChecks.RunAsync(
                         scenario, mode, monitor, harness, usable, selected, report);
                     foreach (CheckEntry entry in entries) report.Add(entry);
+                    bool hasPanel = harness.FindPanelWindows(usable).Any(window =>
+                        selected.Any(host => host.Handle == window.Host));
+                    if (hasPanel)
+                    {
+                        IReadOnlyList<CheckEntry> interactionEntries = await InteractionChecks.RunAsync(
+                            scenario, harness, selected, options.OutputDirectory);
+                        foreach (CheckEntry entry in interactionEntries) report.Add(entry);
+                    }
                 }
                 catch (Exception ex)
                 {
