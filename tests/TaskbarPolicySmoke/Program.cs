@@ -259,6 +259,20 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
 }
 
 {
+    var coordinator = new TaskbarCaptureCoordinator(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(1000));
+    DateTimeOffset start = new(2026, 12, 17, 8, 0, 0, TimeSpan.Zero);
+    long generation = coordinator.NotifyLayoutChanged(start);
+    for (int elapsed = 50; elapsed < 1000; elapsed += 50)
+        generation = coordinator.NotifyLayoutChanged(start.AddMilliseconds(elapsed));
+
+    Assert(!coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(999), out _),
+        "A hot layout stream must keep waiting before either the quiet period or the maximum wait is reached.");
+    Assert(coordinator.TryStartCapture(start + TimeSpan.FromMilliseconds(1000), out long captureGeneration) &&
+           captureGeneration == generation,
+        "A continuous layout stream must not starve capture past the maximum wait.");
+}
+
+{
     var coordinator = new TaskbarAutomationProbeCoordinator();
     var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -280,17 +280,28 @@ internal sealed class TaskbarAutomationProbeCoordinator
 internal sealed class TaskbarCaptureCoordinator
 {
     private readonly TimeSpan _quietPeriod;
+    private readonly TimeSpan _maximumWait;
     private DateTimeOffset _lastLayoutChanged;
+    private DateTimeOffset? _pendingSince;
     private long _generation;
     private bool _captureInFlight;
     private bool _capturePending;
 
-    /// <summary>Initializes a capture coordinator.</summary>
+    /// <summary>Initializes a capture coordinator with a one-second maximum wait.</summary>
     /// <param name="quietPeriod">Minimum delay after the latest layout change.</param>
     internal TaskbarCaptureCoordinator(TimeSpan quietPeriod)
+        : this(quietPeriod, TimeSpan.FromSeconds(1)) { }
+
+    /// <summary>Initializes a capture coordinator with an upper bound on waiting for a quiet period.</summary>
+    /// <param name="quietPeriod">Minimum delay after the latest layout change.</param>
+    /// <param name="maximumWait">Maximum delay from the first pending layout change.</param>
+    internal TaskbarCaptureCoordinator(TimeSpan quietPeriod, TimeSpan maximumWait)
     {
         if (quietPeriod < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(quietPeriod));
+        if (maximumWait < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(maximumWait));
+        if (maximumWait < quietPeriod) throw new ArgumentOutOfRangeException(nameof(maximumWait));
         _quietPeriod = quietPeriod;
+        _maximumWait = maximumWait;
     }
 
     /// <summary>Records one accepted layout change and requests one future capture.</summary>
@@ -298,25 +309,35 @@ internal sealed class TaskbarCaptureCoordinator
     /// <returns>The new layout generation.</returns>
     internal long NotifyLayoutChanged(DateTimeOffset changedAt)
     {
+        if (!_capturePending) _pendingSince = changedAt;
         _lastLayoutChanged = changedAt;
         _generation++;
         _capturePending = true;
         return _generation;
     }
 
-    /// <summary>Starts a capture when the quiet period has elapsed and no capture is running.</summary>
+    /// <summary>Starts a capture when the quiet period has elapsed or the maximum wait is reached.</summary>
     /// <param name="now">Current time.</param>
     /// <param name="generation">Started capture generation.</param>
     /// <returns>True when a capture may start.</returns>
     internal bool TryStartCapture(DateTimeOffset now, out long generation)
     {
-        if (_captureInFlight || !_capturePending || now - _lastLayoutChanged < _quietPeriod)
+        if (_captureInFlight || !_capturePending)
+        {
+            generation = _generation;
+            return false;
+        }
+        bool quietElapsed = now - _lastLayoutChanged >= _quietPeriod;
+        bool maximumWaitElapsed = _pendingSince is DateTimeOffset pendingSince &&
+            now - pendingSince >= _maximumWait;
+        if (!quietElapsed && !maximumWaitElapsed)
         {
             generation = _generation;
             return false;
         }
         _captureInFlight = true;
         _capturePending = false;
+        _pendingSince = null;
         generation = _generation;
         return true;
     }
@@ -334,6 +355,7 @@ internal sealed class TaskbarCaptureCoordinator
             return TaskbarCaptureResultDecision.DiscardStale;
         }
         _capturePending = false;
+        _pendingSince = null;
         return timedOut
             ? TaskbarCaptureResultDecision.RetainAfterTimeout
             : TaskbarCaptureResultDecision.Apply;
