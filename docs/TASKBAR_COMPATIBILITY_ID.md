@@ -8,7 +8,7 @@ Status verifikasi: **`visual=unverified`**. Pemeriksaan otomatis menjalankan atu
 
 Panel jadwal di taskbar dibuat sebagai jendela anak (child window) milik taskbar Explorer, yaitu `Shell_TrayWnd` untuk layar utama dan `Shell_SecondaryTrayWnd` untuk layar lain. Posisi, ukuran, dan area yang terlihat mengikuti ruang kosong di taskbar. Explorer tidak diubah, tidak ada DLL yang disisipkan ke Explorer, dan mode normal tidak meminta hak administrator.
 
-Bila jendela anak tidak bisa dipasang, panel dapat memakai hamparan sementara (overlay) di atas taskbar. Hamparan hanya dipakai bila posisi taskbar masih bisa diverifikasi. Bila posisi tidak bisa dipastikan, panel disembunyikan dan widget desktop tetap tersedia.
+Bila jendela anak tidak bisa dipasang, panel dapat memakai hamparan sementara (overlay) di atas taskbar. Hamparan hanya dipakai bila posisi taskbar masih bisa diverifikasi. Bila posisi tidak bisa dipastikan, panel disembunyikan dan widget desktop tetap tersedia. Pembacaan taskbar yang melewati batas waktu atau gagal diulang pada pemeriksaan berikutnya.
 
 ## Mode panel taskbar
 

@@ -8,7 +8,8 @@
 - Pengaturan **Mode panel taskbar** ditambahkan di **Opsi widget** dengan pilihan **Otomatis**, **Di dalam taskbar**, dan **Hamparan sementara**. **Di dalam taskbar** tidak berpindah diam-diam ke hamparan. **Hamparan sementara** menyembunyikan panel bila posisi taskbar tidak terverifikasi.
 - Setting `taskbar_widget_mode` tidak lagi dipakai. Nilai lama seperti `popup` dan `native` dibaca sebagai `auto`, lalu kunci lama dibuang saat pengaturan disimpan tanpa merusak berkas pengaturan.
 - Jendela anak diperiksa setelah dipasang: harus terlihat, memiliki parent dan style anak yang benar, berada di dalam taskbar, dan memakai region sesuai slot. Panel tidak disembunyikan hanya karena layout di sekeliling taskbar berubah selama geometri host tetap sama.
-- Pembacaan taskbar dibatasi dengan jeda 250 ms dan batas tunggu 1 detik, sehingga event layout yang beruntun tidak menunda pembaruan tanpa batas.
+- Pembacaan taskbar dibatasi dengan jeda 250 ms dan batas tunggu 1 detik, sehingga event layout yang beruntun tidak menunda pembaruan tanpa batas. Bila pembacaan melewati batas waktu atau gagal, panel mencoba lagi pada pemeriksaan berikutnya.
+- Mode **Di dalam taskbar** mencoba ulang kegagalan sementara sebelum menyatakan panel tidak tersedia untuk taskbar itu.
 - Status menjelaskan panel embedded yang tidak tersedia, perpindahan ke hamparan sementara, dan hamparan yang tidak bisa diverifikasi. Log menambah `taskbar.host-attach` dan `taskbar.recovery` tanpa path, handle, atau nama pengguna.
 - Status verifikasi: `visual=unverified`. Build x64 dan x86 baru diperiksa sampai kompilasi, dan aturan mode/fallback diuji otomatis. Matriks manual Windows 10/11 masih harus dijalankan; lihat [TASKBAR_COMPATIBILITY_ID.md](TASKBAR_COMPATIBILITY_ID.md) dan [UI_ACCEPTANCE_ID.md](UI_ACCEPTANCE_ID.md) bagian F.
 
