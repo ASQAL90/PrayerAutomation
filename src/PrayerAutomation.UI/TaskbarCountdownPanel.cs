@@ -571,12 +571,13 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     private readonly TaskbarHostStatusState _hostStatusState = new();
     private DateTime _scheduleDay;
     private TaskbarScreenMode _screenMode;
+    private bool _lostAllHosts;
     private bool _disposed;
 
     /// <summary>Gets the canonical configured host mode for this panel manager.</summary>
     internal string HostModeToken => TaskbarPanelPolicy.NormalizeHostModeToken(_settings.TaskbarWidgetHostMode);
-    /// <summary>Gets the renderer mode of the panel (always "popup" until embedded hosting is wired).</summary>
-    internal string RendererMode => "popup";
+    /// <summary>Gets the active renderer mode, or the configured host mode before one attaches.</summary>
+    internal string RendererMode => _renderers.Renderers.FirstOrDefault()?.RendererMode ?? HostModeToken;
 
     /// <summary>Initializes the panel and starts its timer; delegates to the full constructor.</summary>
     /// <param name="settings">Application settings.</param>
@@ -663,7 +664,15 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     {
         if (_disposed) return;
         IReadOnlyList<TaskbarHostCandidate> hosts = _discoverHosts(_screenMode);
-        _renderers.Reconcile(hosts.Select(host => host.Handle).Where(handle => handle != IntPtr.Zero));
+        TaskbarHostReconciliation reconciliation = _renderers.Reconcile(
+            hosts.Select(host => host.Handle).Where(handle => handle != IntPtr.Zero));
+        bool replaced = reconciliation.Removed.Count > 0 && reconciliation.Added.Count > 0;
+        if (replaced || _lostAllHosts && reconciliation.Added.Count > 0)
+            WriteDiagnostic(TaskbarDiagnosticEvents.Recovery("host-changed"));
+        if (reconciliation.Removed.Count > 0 && _renderers.Renderers.Count == 0)
+            _lostAllHosts = true;
+        else if (_renderers.Renderers.Count > 0)
+            _lostAllHosts = false;
         WriteDiagnostic(TaskbarDiagnosticEvents.HostSelection(_screenMode, hosts));
         TaskbarHostAvailabilityDecision availability =
             TaskbarWidgetSupport.EvaluateHostAvailability(hosts.Count > 0);

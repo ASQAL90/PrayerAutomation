@@ -531,6 +531,25 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
     Assert(recovery.Context == "taskbar.recovery" &&
            recovery.Message == "reason=host-changed",
         "Recovery diagnostics must log stable reason tokens.");
+    TaskbarDiagnosticEvent fallback = TaskbarDiagnosticEvents.Recovery("embedded-fallback");
+    Assert(fallback.Key == "taskbar.recovery:embedded-fallback" &&
+           fallback.Message == "reason=embedded-fallback",
+        "Fallback recovery must use the same stable privacy-safe token format.");
+    var limiter = new TaskbarDiagnosticRateLimiter(TimeSpan.FromSeconds(30));
+    DateTimeOffset now = new(2026, 12, 17, 8, 0, 0, TimeSpan.Zero);
+    Assert(limiter.ShouldWrite(attach.Key, now) && !limiter.ShouldWrite(attach.Key, now) &&
+           limiter.ShouldWrite(recovery.Key, now),
+        "Attach and recovery diagnostics must be rate-limited independently by their stable keys.");
+}
+
+{
+    Assert(TaskbarWidgetSupport.EmbeddedFallbackStatus.Contains("hamparan sementara", StringComparison.Ordinal) &&
+           !TaskbarWidgetSupport.EmbeddedFallbackStatus.Contains("explorer.exe", StringComparison.OrdinalIgnoreCase),
+        "Auto fallback status must explain the overlay fallback without exposing process details.");
+    Assert(TaskbarWidgetSupport.EmbeddedUnavailableStatus.Contains("tidak tersedia", StringComparison.Ordinal) &&
+           TaskbarWidgetSupport.EmbeddedUnavailableStatus.Contains("Widget desktop", StringComparison.Ordinal) &&
+           TaskbarWidgetSupport.OverlayUnavailableStatus.Contains("Widget desktop", StringComparison.Ordinal),
+        "Embedded-only and overlay failure statuses must explain the result and keep the desktop widget available.");
 }
 
 Console.WriteLine("PASS: taskbar policy selects Explorer hosts by screen mode, rejects proxies, retains verified geometry, debounces layout events, discards stale captures, retains timed-out panels, suppresses repeated visibility changes, prevents parallel UI Automation probes, fails closed without a host, chooses embedded/overlay per host with fallback policy, and emits rate-limited privacy-safe diagnostics.");
