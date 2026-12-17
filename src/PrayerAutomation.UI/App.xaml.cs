@@ -38,8 +38,9 @@ public partial class App : Application
     private string _taskbarStatus = string.Empty;
     /// <summary>Gets the taskbar widget enabled state, honoring an active preview over saved settings.</summary>
     private bool EffectiveTaskbarWidgetEnabled => _taskbarAppearancePreview?.Enabled ?? Settings.TaskbarWidgetEnabled;
-    /// <summary>Gets the taskbar widget mode, honoring an active preview over saved settings.</summary>
-    private string EffectiveTaskbarWidgetMode => _taskbarAppearancePreview?.Mode ?? Settings.TaskbarWidgetMode;
+    /// <summary>Gets the taskbar panel host mode, honoring an active preview over saved settings.</summary>
+    private string EffectiveTaskbarWidgetMode =>
+        _taskbarAppearancePreview?.Mode ?? TaskbarPanelPolicy.NormalizeHostModeToken(Settings.TaskbarWidgetHostMode);
     /// <summary>Gets the taskbar screen selection, honoring an active preview over saved settings.</summary>
     private string EffectiveTaskbarWidgetMonitorMode =>
         _taskbarAppearancePreview?.MonitorMode ?? Settings.TaskbarWidgetMonitorMode;
@@ -449,15 +450,16 @@ public partial class App : Application
 
     /// <summary>Applies a transient taskbar widget appearance preview without saving settings.</summary>
     /// <param name="enabled">Whether the preview shows the taskbar widget.</param>
-    /// <param name="mode">Taskbar widget mode ("popup" or "native").</param>
+    /// <param name="mode">Taskbar panel host mode ("auto", "embedded", or "overlay").</param>
     /// <param name="monitorMode">Taskbar screen selection ("primary" or "all").</param>
     internal void ApplyTaskbarAppearancePreview(bool enabled, string mode, string monitorMode)
     {
-        if (_isShuttingDown || mode is not ("popup" or "native")) return;
+        if (_isShuttingDown) return;
+        string normalizedHostMode = TaskbarPanelPolicy.NormalizeHostModeToken(mode);
         string normalizedMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(monitorMode) == TaskbarScreenMode.All
             ? AppSettings.TaskbarWidgetMonitorModeAll
             : AppSettings.TaskbarWidgetMonitorModePrimary;
-        _taskbarAppearancePreview = (enabled, mode, normalizedMonitorMode);
+        _taskbarAppearancePreview = (enabled, normalizedHostMode, normalizedMonitorMode);
         SynchronizeTaskbarWidget();
     }
 
@@ -479,7 +481,7 @@ public partial class App : Application
             TaskbarWidgetAvailability availability = TaskbarWidgetSupport.Inspect();
             if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && availability.CanEnable)
             {
-                if (_taskbarPanel is not null && _taskbarPanel.RendererMode != mode)
+                if (_taskbarPanel is not null && _taskbarPanel.HostModeToken != mode)
                 {
                     _taskbarPanel.Dispose();
                     _taskbarPanel = null;
@@ -489,7 +491,7 @@ public partial class App : Application
                     // the shared saved settings, including later successful Save updates.
                     _taskbarPanel = new TaskbarCountdownPanel(new AppSettings
                     {
-                        TaskbarWidgetMode = mode,
+                        TaskbarWidgetHostMode = mode,
                         TaskbarWidgetMonitorMode = monitorMode
                     },
                         ShowTaskbarDetail, PublishTaskbarStatus,

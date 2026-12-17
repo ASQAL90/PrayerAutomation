@@ -681,6 +681,14 @@
                                                     <ComboBoxItem Content="Semua layar" Tag="all" />
                                                 </ComboBox>
                                             </StackPanel>
+                                            <StackPanel Margin="3,0,3,4">
+                                                <TextBlock Text="Mode panel taskbar" Margin="0,0,0,2" />
+                                                <ComboBox Name="TaskbarWidgetHostModeBox" AutomationProperties.AutomationId="TaskbarWidgetHostModeBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="TaskbarPreviewOptions_Changed" ToolTip="Otomatis memakai panel di dalam taskbar bila didukung, lalu hamparan sementara bila tidak.">
+                                                    <ComboBoxItem Content="Otomatis" Tag="auto" />
+                                                    <ComboBoxItem Content="Di dalam taskbar" Tag="embedded" />
+                                                    <ComboBoxItem Content="Hamparan sementara" Tag="overlay" />
+                                                </ComboBox>
+                                            </StackPanel>
                                             <TextBlock Name="TaskbarWidgetMonitorHelp" Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
                                             <TextBlock Name="TaskbarWidgetStatus" AutomationProperties.AutomationId="TaskbarWidgetStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource PrimaryTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
                                         </StackPanel>

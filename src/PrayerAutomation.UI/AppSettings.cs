@@ -106,8 +106,15 @@ internal sealed class AppSettings
     [JsonPropertyName("update_auto_check")] public bool UpdateAutoCheck { get; set; } = true;
     /// <summary>Update tag the user chose to skip, or null.</summary>
     [JsonPropertyName("ignored_update_version")] public string? IgnoredUpdateVersion { get; set; }
-    /// <summary>Taskbar widget renderer mode; only "popup" is supported.</summary>
-    [JsonPropertyName("taskbar_widget_mode")] public string TaskbarWidgetMode { get; set; } = "popup";
+    /// <summary>Canonical identifier for automatic embedded-with-overlay-fallback hosting.</summary>
+    public const string TaskbarWidgetHostModeAuto = "auto";
+    /// <summary>Canonical identifier for required embedded hosting.</summary>
+    public const string TaskbarWidgetHostModeEmbedded = "embedded";
+    /// <summary>Canonical identifier for the temporary overlay host.</summary>
+    public const string TaskbarWidgetHostModeOverlay = "overlay";
+    /// <summary>Taskbar panel host mode: auto, embedded, or overlay.</summary>
+    [JsonPropertyName("taskbar_widget_host_mode")]
+    public string TaskbarWidgetHostMode { get; set; } = TaskbarWidgetHostModeAuto;
     /// <summary>Canonical identifier for the primary taskbar screen.</summary>
     public const string TaskbarWidgetMonitorModePrimary = "primary";
     /// <summary>Canonical identifier for every taskbar screen.</summary>
@@ -213,8 +220,9 @@ internal sealed class AppSettings
         WidgetMode = WidgetSettingsLogic.NormalizeMode(savedWidgetMode);
         WidgetMotion = WidgetSettingsLogic.NormalizeMotion(WidgetMotion, legacyMinimalMode);
         WidgetPosition = WidgetSettingsLogic.NormalizePosition(WidgetPosition);
-        // Only the popup renderer is supported; the native WinUI backend was removed.
-        TaskbarWidgetMode = "popup";
+        // Retired taskbar_widget_mode values are dropped; host selection uses one setting.
+        OtherSettings?.Remove("taskbar_widget_mode");
+        TaskbarWidgetHostMode = TaskbarPanelPolicy.NormalizeHostModeToken(TaskbarWidgetHostMode);
         TaskbarWidgetMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(TaskbarWidgetMonitorMode) ==
             TaskbarScreenMode.All
             ? TaskbarWidgetMonitorModeAll

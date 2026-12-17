@@ -60,6 +60,29 @@ AppSettings? restoredSettings = JsonSerializer.Deserialize<AppSettings>(settings
 Assert(restoredSettings is not null && restoredSettings.FullOfflineDataEnabled,
     "Centang paket data lengkap ikut tersimpan di config.");
 
+string defaultHostModeJson = JsonSerializer.Serialize(AppSettings.CreateFreshInstall());
+Assert(defaultHostModeJson.Contains("\"taskbar_widget_host_mode\":\"auto\"", StringComparison.Ordinal) &&
+       !defaultHostModeJson.Contains("taskbar_widget_mode", StringComparison.Ordinal),
+    "New settings must persist taskbar_widget_host_mode=auto and drop the retired taskbar_widget_mode key.");
+AppSettings legacyHostMode = JsonSerializer.Deserialize<AppSettings>(
+    "{\"taskbar_widget_mode\":\"popup\",\"taskbar_widget_host_mode\":\"embedded\"}")!;
+legacyHostMode.Normalize();
+Assert(legacyHostMode.TaskbarWidgetHostMode == "embedded" &&
+       !JsonSerializer.Serialize(legacyHostMode).Contains("taskbar_widget_mode", StringComparison.Ordinal),
+    "The host mode setting must persist while the retired taskbar_widget_mode key is removed.");
+AppSettings legacyOnly = JsonSerializer.Deserialize<AppSettings>("{\"taskbar_widget_mode\":\"popup\"}")!;
+legacyOnly.Normalize();
+Assert(legacyOnly.TaskbarWidgetHostMode == "auto",
+    "A legacy popup taskbar_widget_mode must normalize to the safe Auto host mode.");
+AppSettings invalidHostMode = JsonSerializer.Deserialize<AppSettings>("{\"taskbar_widget_host_mode\":\"native\"}")!;
+invalidHostMode.Normalize();
+Assert(invalidHostMode.TaskbarWidgetHostMode == "auto",
+    "An unknown or retired native host mode must normalize to Auto.");
+AppSettings overlayHostMode = JsonSerializer.Deserialize<AppSettings>("{\"taskbar_widget_host_mode\":\"overlay\"}")!;
+overlayHostMode.Normalize();
+Assert(overlayHostMode.TaskbarWidgetHostMode == "overlay",
+    "A valid overlay host mode must survive normalization.");
+
 DateTime reminderDate = new(2026, 11, 25, 0, 0, 0, DateTimeKind.Unspecified);
 CalendarObservance[] todayObservances =
 [

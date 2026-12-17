@@ -39,6 +39,8 @@ internal static class WidgetSettingsInteractionSmoke
         using (var fixture = new Fixture(application, isolateSave: true))
             VerifyTaskbarScreenModePreviewRollbackAndSave(fixture);
         using (var fixture = new Fixture(application, isolateSave: true))
+            VerifyTaskbarHostModePreviewRollbackAndSave(fixture);
+        using (var fixture = new Fixture(application, isolateSave: true))
             VerifySaveRetainsTabAndEstablishesBaseline(fixture);
     }
 
@@ -98,6 +100,20 @@ internal static class WidgetSettingsInteractionSmoke
                    text.Name == "TaskbarWidgetMonitorHelp" &&
                    text.Text == "Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap."),
             "The taskbar screen selector must keep its label and approved explanation.");
+        ComboBox taskbarHostModeBox = fixture.Field<ComboBox>("TaskbarWidgetHostModeBox");
+        ComboBoxItem[] taskbarHostModeItems = taskbarHostModeBox.Items.OfType<ComboBoxItem>().ToArray();
+        Assert(taskbarHostModeItems.Length == 3 &&
+               taskbarHostModeItems[0].Content as string == "Otomatis" &&
+               taskbarHostModeItems[0].Tag as string == "auto" &&
+               taskbarHostModeItems[1].Content as string == "Di dalam taskbar" &&
+               taskbarHostModeItems[1].Tag as string == "embedded" &&
+               taskbarHostModeItems[2].Content as string == "Hamparan sementara" &&
+               taskbarHostModeItems[2].Tag as string == "overlay",
+            "The taskbar panel mode selector must offer Otomatis, Di dalam taskbar, and Hamparan sementara.");
+        Assert(taskbarHostModeBox.IsEnabled == taskbarMonitorBox.IsEnabled,
+            "The taskbar panel mode selector must follow the same enablement as other taskbar options.");
+        Assert(VisualDescendants(optionsColumn).OfType<TextBlock>().Any(text => text.Text == "Mode panel taskbar"),
+            "The taskbar panel mode selector must keep its label.");
 
         GroupBox reminderGroup = fixture.Field<GroupBox>("ReminderSettingsGroup");
         FrameworkElement reminderColumn = fixture.Field<FrameworkElement>("ReminderSettingsColumn");
@@ -148,6 +164,7 @@ internal static class WidgetSettingsInteractionSmoke
         AssertControlFitsColumn(fixture, "WidgetAutoHideCheckBox", optionsColumn);
         AssertControlFitsColumn(fixture, "TaskbarWidgetEnabledCheckBox", optionsColumn);
         AssertControlFitsColumn(fixture, "TaskbarWidgetMonitorBox", optionsColumn);
+        AssertControlFitsColumn(fixture, "TaskbarWidgetHostModeBox", optionsColumn);
         AssertControlFitsColumn(fixture, "ReminderEnabledCheckBox", reminderColumn);
         AssertControlFitsColumn(fixture, "ReminderMinutesBox", reminderColumn);
         AssertControlFitsColumn(fixture, "ReminderMessageBox", reminderColumn);
@@ -528,6 +545,42 @@ internal static class WidgetSettingsInteractionSmoke
         Console.WriteLine("TASKBAR_SCREEN_MODE PASS: live preview, save isolation, Cancel rollback, and persisted selection.");
     }
 
+    /// <summary>Verifies taskbar panel host mode preview isolation, Cancel rollback, and Save persistence.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    private static void VerifyTaskbarHostModePreviewRollbackAndSave(Fixture fixture)
+    {
+        string settingsBefore = JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType);
+        fixture.Select("TaskbarWidgetHostModeBox", "embedded");
+        Pump();
+
+        Assert(fixture.TaskbarPreviewHostMode == "embedded",
+            "Selecting Di dalam taskbar must forward the host mode to the live preview.");
+        Assert(JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType) == settingsBefore,
+            "Changing the taskbar panel host mode must not mutate saved settings before Save.");
+
+        fixture.InvokeMain("CancelSettings_Click", fixture.MainWindow, new RoutedEventArgs());
+        Pump();
+        Assert(fixture.SelectedTag("TaskbarWidgetHostModeBox") == "auto" && fixture.TaskbarPreviewHostMode is null,
+            "Cancel must restore the saved taskbar panel host mode and clear its preview.");
+        Assert(JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType) == settingsBefore,
+            "Cancel must not persist the taskbar panel host mode.");
+
+        fixture.Select("TaskbarWidgetHostModeBox", "overlay");
+        fixture.Field<Button>("SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Assert(fixture.Field<TextBlock>("SettingsStatusLabel").Text.StartsWith("Pengaturan tersimpan.", StringComparison.Ordinal),
+            "The real Save button must persist the taskbar panel host mode.");
+        using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(fixture.SavePath!)))
+            Assert(saved.RootElement.GetProperty("taskbar_widget_host_mode").GetString() == "overlay" &&
+                   !saved.RootElement.TryGetProperty("taskbar_widget_mode", out _),
+                "Save must persist Hamparan sementara and omit the retired taskbar_widget_mode key.");
+        Assert(fixture.SelectedTag("TaskbarWidgetHostModeBox") == "overlay" &&
+               (string?)fixture.SettingsType.GetProperty("TaskbarWidgetHostMode", I)!.GetValue(fixture.Settings) == "overlay" &&
+               fixture.InvokeMain("HasUnsavedSettingsChanges") is false,
+            "Saving Hamparan sementara must copy the value into active settings, repopulate the form, and establish a clean baseline.");
+        Console.WriteLine("TASKBAR_HOST_MODE PASS: live preview, save isolation, Cancel rollback, and persisted selection.");
+    }
+
     /// <summary>Reads visible text from a WPF visual tree in deterministic depth-first order.</summary>
     /// <param name="root">Visual root.</param>
     /// <returns>Concatenated text content.</returns>
@@ -714,6 +767,15 @@ internal static class WidgetSettingsInteractionSmoke
             {
                 object? preview = AppField("_taskbarAppearancePreview");
                 return preview?.GetType().GetField("Item3")?.GetValue(preview) as string;
+            }
+        }
+        /// <summary>Gets the taskbar host mode currently carried by the live preview.</summary>
+        public string? TaskbarPreviewHostMode
+        {
+            get
+            {
+                object? preview = AppField("_taskbarAppearancePreview");
+                return preview?.GetType().GetField("Item2")?.GetValue(preview) as string;
             }
         }
         /// <summary>Reads a private field on the application type.</summary>

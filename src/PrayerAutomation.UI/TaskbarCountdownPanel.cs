@@ -643,7 +643,9 @@ internal sealed class TaskbarCountdownPanel : IDisposable
     private TaskbarScreenMode _screenMode;
     private bool _disposed;
 
-    /// <summary>Gets the renderer mode of the panel (always "popup").</summary>
+    /// <summary>Gets the canonical configured host mode for this panel manager.</summary>
+    internal string HostModeToken => TaskbarPanelPolicy.NormalizeHostModeToken(_settings.TaskbarWidgetHostMode);
+    /// <summary>Gets the renderer mode of the panel (always "popup" until embedded hosting is wired).</summary>
     internal string RendererMode => "popup";
 
     /// <summary>Initializes the panel and starts its timer; delegates to the full constructor.</summary>

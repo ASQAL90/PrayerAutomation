@@ -362,7 +362,7 @@ internal static class Program
         ComboBox method = Control<ComboBox>("MethodBox"); int oldMethod = method.SelectedIndex;
         Quiet(()=>method.SelectedIndex = (oldMethod + 1) % method.Items.Count); bool methodDirty = Dirty(); Quiet(()=>method.SelectedIndex = oldMethod);
         Check("calculation_method_dirty_and_revert",methodDirty && !Dirty());
-        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox"})
+        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox","TaskbarWidgetHostModeBox"})
         {
             ComboBox combo = Control<ComboBox>(n); object oldItem = combo.SelectedItem;
             Quiet(()=>combo.SelectedIndex = (combo.SelectedIndex + 1) % combo.Items.Count); bool changed = Dirty();
@@ -396,7 +396,7 @@ internal static class Program
             Control<TextBox>("HijriDateCorrectionBox").Text = "-1";
             Control<ComboBox>("LockScreenDurationBox").SelectedValue = "19";
             Control<TextBox>("DhuhaAfterSunriseBox").Text = "27";
-            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox"})
+            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetMonitorBox","TaskbarWidgetHostModeBox"})
             {
                 ComboBox c = Control<ComboBox>(n); c.SelectedIndex = (c.SelectedIndex + 1) % c.Items.Count;
             }

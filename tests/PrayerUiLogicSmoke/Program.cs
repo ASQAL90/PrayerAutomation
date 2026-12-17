@@ -323,6 +323,19 @@ var taskbarMonitorHelp = xaml.Descendants(presentation + "TextBlock")
 Assert((string?)taskbarMonitorHelp?.Attribute("Text") ==
        "Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap.",
     "The taskbar screen selector must keep the approved explanation.");
+var taskbarHostModeBox = xaml.Descendants(presentation + "ComboBox")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetHostModeBox");
+Assert(taskbarHostModeBox is not null,
+    "Settings must expose a taskbar panel mode selector.");
+var taskbarHostModeItems = taskbarHostModeBox?.Elements(presentation + "ComboBoxItem")
+    .Select(element => (element.Attribute("Content")?.Value ?? string.Empty,
+        element.Attribute("Tag")?.Value ?? string.Empty))
+    .ToArray() ?? [];
+Assert(taskbarHostModeItems.SequenceEqual(new[]
+       {
+           ("Otomatis", "auto"), ("Di dalam taskbar", "embedded"), ("Hamparan sementara", "overlay")
+       }),
+    "The taskbar panel mode selector must offer Otomatis, Di dalam taskbar, and Hamparan sementara with canonical tags.");
 var taskbarOptionsColumn = xaml.Descendants(presentation + "Grid")
     .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == "WidgetOptionsColumn");
 var taskbarOptionsStack = taskbarOptionsColumn?.Element(presentation + "StackPanel");
@@ -332,8 +345,13 @@ int taskbarCheckboxIndex = Array.FindIndex(taskbarOptionChildren, element =>
 int taskbarMonitorIndex = Array.FindIndex(taskbarOptionChildren, element =>
     element.Descendants(presentation + "ComboBox")
         .Any(descendant => (string?)descendant.Attribute("Name") == "TaskbarWidgetMonitorBox"));
+int taskbarHostModeIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    element.Descendants(presentation + "ComboBox")
+        .Any(descendant => (string?)descendant.Attribute("Name") == "TaskbarWidgetHostModeBox"));
 Assert(taskbarCheckboxIndex >= 0 && taskbarMonitorIndex > taskbarCheckboxIndex,
     "The taskbar screen selector must appear below Tampilkan jadwal di taskbar.");
+Assert(taskbarHostModeIndex > taskbarMonitorIndex,
+    "The taskbar panel mode selector must appear below the Tampilkan di selector.");
 var globalButtonStyle = xaml.Descendants(presentation + "Style")
     .SingleOrDefault(element => (string?)element.Attribute("TargetType") == "Button" &&
                                 element.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Key") is null);
