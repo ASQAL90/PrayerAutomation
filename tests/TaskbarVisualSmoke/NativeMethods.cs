@@ -130,6 +130,26 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     internal static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr data);
 
+    /// <summary>Enumerates all top-level windows, including windows in higher shell z-bands.</summary>
+    /// <returns>Top-level window handles in enumeration order.</returns>
+    internal static IReadOnlyList<IntPtr> EnumerateTopLevelWindows()
+    {
+        // EnumWindows only walks the default desktop bands on Windows 11, so
+        // Start and Search windows can be missing. FindWindowEx with a null
+        // parent starts from the desktop window list and crosses bands.
+        var windows = new List<IntPtr>();
+        var seen = new HashSet<IntPtr>();
+        IntPtr after = IntPtr.Zero;
+        while (true)
+        {
+            IntPtr found = FindWindowEx(IntPtr.Zero, after, null, null);
+            if (found == IntPtr.Zero || !seen.Add(found)) break;
+            windows.Add(found);
+            after = found;
+        }
+        return windows;
+    }
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsWindow(IntPtr window);
@@ -547,8 +567,9 @@ internal static class NativeMethods
     /// <param name="window">Expected window handle.</param>
     /// <param name="x">X coordinate in physical screen pixels.</param>
     /// <param name="y">Y coordinate in physical screen pixels.</param>
-    /// <returns>True when the window is painted at the point, ignoring the Aero Peek preview layer.</returns>
-    internal static bool IsWindowVisiblyAtPoint(IntPtr window, int x, int y)
+    /// <param name="allowLivePreview">True only while the test explicitly expects Aero Peek to be active.</param>
+    /// <returns>True when the window is painted at the point.</returns>
+    internal static bool IsWindowVisiblyAtPoint(IntPtr window, int x, int y, bool allowLivePreview = false)
     {
         IntPtr hit = GetWindowAtPoint(x, y);
         if (hit == IntPtr.Zero) return false;
@@ -556,7 +577,46 @@ internal static class NativeMethods
         // DWM's LivePreview window carries the Aero Peek desktop preview. Windows
         // with DWMWA_EXCLUDED_FROM_PEEK (our panel) stay painted above that
         // preview even though it sits higher in z-order and catches hit-testing.
-        return string.Equals(GetWindowClassName(hit), "LivePreview", StringComparison.Ordinal);
+        // Outside the Peek check itself this layer means Peek got stuck, so it
+        // must not be treated as a transparent pass-through.
+        return allowLivePreview &&
+            string.Equals(GetWindowClassName(hit), "LivePreview", StringComparison.Ordinal);
+    }
+
+    /// <summary>Finds a displayed Aero Peek (LivePreview) window, or zero when Peek is not active.</summary>
+    /// <returns>LivePreview window handle, or zero.</returns>
+    internal static IntPtr FindLivePreviewWindow()
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground != IntPtr.Zero && IsWindow(foreground) &&
+            string.Equals(GetWindowClassName(foreground), "LivePreview", StringComparison.Ordinal) &&
+            IsWindowDisplayed(foreground)) return foreground;
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, _) =>
+        {
+            if (!string.Equals(GetWindowClassName(window), "LivePreview", StringComparison.Ordinal)) return true;
+            if (!IsWindowDisplayed(window)) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        if (found != IntPtr.Zero) return found;
+        foreach (IntPtr window in EnumerateTopLevelWindows())
+        {
+            if (!string.Equals(GetWindowClassName(window), "LivePreview", StringComparison.Ordinal)) continue;
+            if (!IsWindowDisplayed(window)) continue;
+            return window;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Describes whether Aero Peek is currently active, including the preview window and foreground state.</summary>
+    /// <returns>Short Indonesian status text.</returns>
+    internal static string DescribePeekState()
+    {
+        IntPtr preview = FindLivePreviewWindow();
+        return preview == IntPtr.Zero
+            ? "Peek tidak aktif"
+            : $"Peek aktif: {DescribeWindow(preview)}";
     }
 
     /// <summary>Describes the window currently under a screen point for failure details.</summary>
@@ -634,9 +694,11 @@ internal static class NativeMethods
         const uint KeyUp = 0x0002;
         const uint ExtendedKey = 0x0001;
         uint flags = keyDown ? 0u : KeyUp;
-        // Extended keys (both Win keys, right Alt/Ctrl) need the flag for shell
-        // hooks; without it Aero Peek can stay active after Win+comma is released.
-        if (vk is 0xA3 or 0xA5 or 0x5B or 0x5C) flags |= ExtendedKey;
+        // Right Alt/Ctrl and the right Windows key are extended keys. The left
+        // Windows key (VK_LWIN) is NOT extended: tagging it makes the shell see
+        // mismatched keyboard state, which can leave Aero Peek stuck and make
+        // Win+S fail to open Search.
+        if (vk is 0xA3 or 0xA5 or 0x5C) flags |= ExtendedKey;
         return new Input
         {
             Type = 1, // INPUT_KEYBOARD

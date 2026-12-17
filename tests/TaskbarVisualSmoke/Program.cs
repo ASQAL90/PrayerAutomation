@@ -111,6 +111,16 @@ internal static class Program
             foreach (string monitor in monitors)
             {
                 string scenario = $"{mode}-{monitor}";
+                // A stuck Aero Peek layer would make every visibility check judge
+                // the wrong desktop, so never start a scenario on top of it.
+                if (NativeMethods.FindLivePreviewWindow() != IntPtr.Zero &&
+                    !await InteractionChecks.TryRecoverPeekAsync())
+                {
+                    report.Add(new CheckEntry(scenario, "Desktop bersih", CheckStatus.Fail,
+                        $"Peek masih aktif sebelum skenario dimulai: {NativeMethods.DescribePeekState()}; " +
+                        "skenario dilewati."));
+                    continue;
+                }
                 IReadOnlyList<TaskbarHostInfo> currentHosts = HostDiscovery.FindHosts()
                     .Where(HostDiscovery.IsExplorerHost)
                     .ToList();
@@ -135,6 +145,13 @@ internal static class Program
                         IReadOnlyList<CheckEntry> interactionEntries = await InteractionChecks.RunAsync(
                             scenario, harness, selected, options.OutputDirectory);
                         foreach (CheckEntry entry in interactionEntries) report.Add(entry);
+                        if (NativeMethods.FindLivePreviewWindow() != IntPtr.Zero &&
+                            !await InteractionChecks.TryRecoverPeekAsync())
+                        {
+                            report.Add(new CheckEntry(scenario, "Desktop bersih", CheckStatus.Fail,
+                                $"Peek masih aktif setelah interaksi: {NativeMethods.DescribePeekState()}; " +
+                                "skenario berikutnya akan dilewati sampai desktop pulih."));
+                        }
                         if (restartRequested && restartConfirmed && !restartHandled)
                         {
                             IReadOnlyList<CheckEntry> restartEntries = await ExplorerRestartCheck.RunAsync(

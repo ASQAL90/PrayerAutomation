@@ -60,17 +60,37 @@ internal static class InteractionChecks
             return entries;
         }
 
+        // Never start interaction checks on top of a stale Aero Peek layer:
+        // every click and visibility check afterwards would judge the wrong desktop.
+        if (NativeMethods.FindLivePreviewWindow() != IntPtr.Zero && !await TryRecoverPeekAsync())
+        {
+            entries.Add(new CheckEntry(scenario, "Desktop bersih", CheckStatus.Fail,
+                $"Peek masih aktif sebelum interaksi dimulai: {NativeMethods.DescribePeekState()}; skenario dihentikan."));
+            entries.Add(new CheckEntry(scenario, "Interaksi keyboard", CheckStatus.Skipped,
+                "Skenario dihentikan karena desktop masih dalam keadaan Peek."));
+            entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Skipped,
+                "Skenario dihentikan karena desktop masih dalam keadaan Peek."));
+            return entries;
+        }
+
         bool cursorSaved = NativeMethods.GetCursorPosition(out int savedX, out int savedY);
         bool desktopShownByHarness = false;
         bool inputDenied = false;
+        bool abortRemaining = false;
         bool denialRecorded = false;
+        string stopReason = "";
+        bool CanContinue() => !inputDenied && !abortRemaining;
         bool Track(bool accepted)
         {
             if (accepted) return true;
             inputDenied = true;
+            if (string.IsNullOrEmpty(stopReason))
+                stopReason = $"input simulasi ditolak ({NativeMethods.DescribeInputEnvironment()}; " +
+                    $"{NativeMethods.DescribePeekState()})";
             if (!denialRecorded)
             {
-                entries.Add(new CheckEntry(scenario, "Input simulasi", CheckStatus.Fail, InputDeniedMessage));
+                entries.Add(new CheckEntry(scenario, "Input simulasi", CheckStatus.Fail,
+                    $"{InputDeniedMessage} {NativeMethods.DescribeInputEnvironment()}; {NativeMethods.DescribePeekState()}."));
                 denialRecorded = true;
             }
             return false;
@@ -79,7 +99,7 @@ internal static class InteractionChecks
         Rect screenBounds = NativeMethods.GetVirtualScreenBounds();
         try
         {
-            if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkD)))
+            if (CanContinue() && Track(await SendShortcutAsync(VkLWin, VkD)))
             {
                 desktopShownByHarness = true;
                 await Task.Delay(700);
@@ -92,7 +112,7 @@ internal static class InteractionChecks
                         : $"Panel tidak kembali dalam {FormatSeconds(step.ElapsedMs)} dtk: {step.Reason}"));
             }
 
-            if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkD)))
+            if (CanContinue() && Track(await SendShortcutAsync(VkLWin, VkD)))
             {
                 desktopShownByHarness = false;
                 await Task.Delay(500);
@@ -105,60 +125,85 @@ internal static class InteractionChecks
                         : $"Panel tidak kembali dalam {FormatSeconds(step.ElapsedMs)} dtk: {step.Reason}"));
             }
 
-            if (!inputDenied)
+            void Abort(string reason)
             {
-                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                if (string.IsNullOrEmpty(stopReason)) stopReason = reason;
+                abortRemaining = true;
+            }
+
+            if (CanContinue())
+            {
+                await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
                     outputDirectory, "Win+S dan Esc", "Search", () => SendShortcutAsync(VkLWin, VkS),
-                    "search", "Win+S membuka Search; panel taskbar tidak terpotong", Track);
+                    "search", "Win+S membuka Search; panel taskbar tidak terpotong", Track, Abort);
             }
 
-            if (!inputDenied)
+            if (CanContinue())
             {
-                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
                     outputDirectory, "Win+Tab dan Esc", "Task View", () => SendShortcutAsync(VkLWin, VkTab),
-                    "task-view", "Win+Tab membuka Task View; panel taskbar tidak terpotong", Track);
+                    "task-view", "Win+Tab membuka Task View; panel taskbar tidak terpotong", Track, Abort);
             }
 
-            if (!inputDenied)
+            if (CanContinue())
             {
-                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
                     outputDirectory, "Tombol Start dan Esc", "Start", () => SendKeyPressAsync(VkLWin),
-                    "start", "Tombol Start terbuka; panel taskbar tidak terpotong", Track);
+                    "start", "Tombol Start terbuka; panel taskbar tidak terpotong", Track, Abort);
             }
 
-            if (!inputDenied)
+            if (CanContinue())
             {
                 await SystrayCheckAsync(
-                    entries, scenario, panel, expectedHosts, screenBounds, outputDirectory, Track);
+                    entries, scenario, panel, expectedHosts, screenBounds, outputDirectory, Track, Abort);
             }
 
-            if (!inputDenied)
+            if (CanContinue())
             {
                 bool winDown = NativeMethods.SendKey(VkLWin, keyDown: true);
                 await Task.Delay(60);
                 bool commaDown = NativeMethods.SendKey(VkOemComma, keyDown: true);
                 if (Track(winDown && commaDown))
                 {
-                    await Task.Delay(600);
-                    StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+                    bool peekActive = await WaitForPeekStartAsync(TimeSpan.FromMilliseconds(1000));
+                    StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout, peekActive);
                     AddScreenshot(entries, scenario, "peek", screenBounds, outputDirectory,
                         "Peek (Win+,) ditahan; panel taskbar tetap rapi");
                     bool commaReleased = NativeMethods.SendKey(VkOemComma, keyDown: false);
-                    await Task.Delay(150);
+                    await Task.Delay(120);
                     bool winReleased = NativeMethods.SendKey(VkLWin, keyDown: false);
                     bool modifiersReleased = await ReleaseModifiersAsync();
-                    if (!Track(commaReleased && winReleased && modifiersReleased)) inputDenied = true;
-                    await Task.Delay(600);
+                    Track(commaReleased && winReleased && modifiersReleased);
+                    bool peekEnded = await WaitForPeekEndAsync(TimeSpan.FromSeconds(2));
+                    if (!peekEnded) peekEnded = await TryRecoverPeekAsync();
+                    await Task.Delay(400);
                     StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                    bool ok = during.Visible && after.Visible;
-                    entries.Add(new CheckEntry(scenario, "Peek (Win+,)", ok ? CheckStatus.Pass : CheckStatus.Fail,
-                        ok
-                            ? $"Panel terlihat selama Peek dan tetap terlihat setelah dilepas."
-                            : DescribeFailure(during, after, "Peek", "dilepas")));
+                    if (!peekEnded)
+                    {
+                        Abort($"Peek masih aktif setelah Win+, dilepas ({NativeMethods.DescribePeekState()})");
+                        entries.Add(new CheckEntry(scenario, "Peek (Win+,)", CheckStatus.Fail,
+                            $"Peek tidak berakhir setelah Win+, dilepas: {NativeMethods.DescribePeekState()}; " +
+                            DescribeFailure(during, after, "Peek", "dilepas")));
+                    }
+                    else if (!peekActive)
+                    {
+                        entries.Add(new CheckEntry(scenario, "Peek (Win+,)", CheckStatus.NeedsReview,
+                            $"Jendela Peek (LivePreview) tidak terdeteksi saat Win+, ditahan; " +
+                            $"saat Peek: {(during.Visible ? "panel terlihat" : during.Reason)}; " +
+                            $"setelah dilepas: {(after.Visible ? "panel terlihat kembali" : after.Reason)}."));
+                    }
+                    else
+                    {
+                        bool ok = during.Visible && after.Visible;
+                        entries.Add(new CheckEntry(scenario, "Peek (Win+,)", ok ? CheckStatus.Pass : CheckStatus.Fail,
+                            ok
+                                ? $"Peek terdeteksi aktif; panel terlihat selama Peek dan tetap terlihat setelah dilepas."
+                                : DescribeFailure(during, after, "Peek", "dilepas")));
+                    }
                 }
             }
 
-            if (!inputDenied)
+            if (CanContinue())
             {
                 bool clickInputAccepted = await ClickCheckAsync(
                     entries, scenario, panel, expectedHosts, outputDirectory);
@@ -167,11 +212,19 @@ internal static class InteractionChecks
                     entries.Add(new CheckEntry(scenario, "Input simulasi", CheckStatus.Pass,
                         "Semua input simulasi diterima."));
                 }
+                else
+                {
+                    Track(false);
+                    abortRemaining = true;
+                    if (string.IsNullOrEmpty(stopReason)) stopReason = "klik panel ditolak";
+                }
             }
         }
         finally
         {
             await ReleaseInputAsync();
+            if (NativeMethods.FindLivePreviewWindow() != IntPtr.Zero)
+                await TryRecoverPeekAsync();
             if (desktopShownByHarness)
             {
                 await SendShortcutAsync(VkLWin, VkD);
@@ -180,7 +233,83 @@ internal static class InteractionChecks
             }
             if (cursorSaved) NativeMethods.SetCursorPosition(savedX, savedY);
         }
+        if (inputDenied || abortRemaining)
+        {
+            string reason = string.IsNullOrEmpty(stopReason)
+                ? "input simulasi ditolak atau desktop belum pulih" : stopReason;
+            foreach (string name in RemainingCheckNames)
+            {
+                if (entries.Any(entry => entry.Name == name)) continue;
+                entries.Add(new CheckEntry(scenario, name, CheckStatus.Skipped,
+                    $"Dilewati karena {reason}."));
+            }
+        }
         return entries;
+    }
+
+    private static readonly string[] RemainingCheckNames =
+    [
+        "Win+D buka", "Win+D tutup", "Win+S dan Esc", "Win+Tab dan Esc", "Tombol Start dan Esc",
+        "Systray terbuka", "Systray dan panel", "Systray dan Esc", "Peek (Win+,)",
+        "Klik panel membuka Detail"
+    ];
+
+    /// <summary>Waits until the Aero Peek preview window appears.</summary>
+    /// <param name="timeout">Maximum wait time.</param>
+    /// <returns>True when Peek is active.</returns>
+    private static async Task<bool> WaitForPeekStartAsync(TimeSpan timeout)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (NativeMethods.FindLivePreviewWindow() == IntPtr.Zero)
+        {
+            if (stopwatch.Elapsed >= timeout) return false;
+            await Task.Delay(60);
+        }
+        return true;
+    }
+
+    /// <summary>Waits until the Aero Peek preview window disappears.</summary>
+    /// <param name="timeout">Maximum wait time.</param>
+    /// <returns>True when Peek is no longer active.</returns>
+    private static async Task<bool> WaitForPeekEndAsync(TimeSpan timeout)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (NativeMethods.FindLivePreviewWindow() != IntPtr.Zero)
+        {
+            if (stopwatch.Elapsed >= timeout) return false;
+            await Task.Delay(80);
+        }
+        return true;
+    }
+
+    /// <summary>Attempts safe recovery steps when Aero Peek remains active after the keys were released.</summary>
+    /// <returns>True when the desktop is no longer covered by Aero Peek.</returns>
+    internal static async Task<bool> TryRecoverPeekAsync()
+    {
+        if (NativeMethods.FindLivePreviewWindow() == IntPtr.Zero) return true;
+        await ReleaseModifiersAsync();
+        if (await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(700))) return true;
+        await SendEscapeAsync();
+        if (await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(800))) return true;
+        if (NativeMethods.GetCursorPosition(out int cursorX, out int cursorY))
+        {
+            // Moving the pointer is documented to dismiss Aero Peek; avoid clicking.
+            int nudgeX = cursorX < 50 ? cursorX + 2 : cursorX - 2;
+            NativeMethods.SetCursorPosition(nudgeX, cursorY);
+            await Task.Delay(80);
+            NativeMethods.SetCursorPosition(cursorX, cursorY);
+        }
+        if (await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(800))) return true;
+        // A stuck shell Peek state often clears after a fresh Windows-key tap.
+        NativeMethods.SendKey(VkLWin, keyDown: true);
+        await Task.Delay(60);
+        NativeMethods.SendKey(VkLWin, keyDown: false);
+        if (await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(1000))) return true;
+        // Close the Start menu if the tap above opened it.
+        await SendEscapeAsync();
+        if (await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(800))) return true;
+        await ReleaseModifiersAsync();
+        return await WaitForPeekEndAsync(TimeSpan.FromMilliseconds(700));
     }
 
     /// <summary>Releases every synthetic key immediately; safe from ProcessExit handlers.</summary>
@@ -342,7 +471,8 @@ internal static class InteractionChecks
                 $"Klik panel ditolak: SendInput mouse gagal di ({centerX},{centerY}) " +
                 $"(kode {clickResult.Error}; {cursorDetail}); " +
                 $"jendela di titik: {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
-                $"{NativeMethods.DescribeInputEnvironment()}; " +
+                $"{NativeMethods.DescribeInputEnvironment()}; {NativeMethods.DescribePeekState()}; " +
+                $"renderer: {panel.DescribeRendererState()}; " +
                 $"diagnostik panel: {panel.RecentDiagnostics(10)}."));
             return false;
         }
@@ -361,6 +491,7 @@ internal static class InteractionChecks
             problems.Add($"titik klik {(pointHit ? "menghantam panel" : "tidak menghantam panel")}; " +
                 $"jendela di ({centerX},{centerY}): {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
                 $"handle panel 0x{target.Handle.ToInt64():X}; " +
+                $"renderer: {panel.DescribeRendererState()}; " +
                 $"diagnostik panel: {panel.RecentDiagnostics(10)}");
         }
         entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
@@ -375,7 +506,8 @@ internal static class InteractionChecks
         IReadOnlyList<TaskbarHostInfo> expectedHosts,
         Rect screenBounds,
         string outputDirectory,
-        Func<bool, bool> track)
+        Func<bool, bool> track,
+        Action<string> abort)
     {
         TaskbarHostInfo? host = expectedHosts
             .OrderBy(candidate => candidate.IsPrimary ? 0 : 1)
@@ -461,6 +593,7 @@ internal static class InteractionChecks
         entries.Add(new CheckEntry(scenario, "Systray dan Esc",
             escapeAccepted && flyoutClosed && after.Visible ? CheckStatus.Pass : CheckStatus.Fail,
             closeDetail));
+        if (!flyoutClosed) abort("flyout systray masih terbuka setelah Esc");
     }
 
     private static AutomationElement? FindSystrayOverflowButton(TaskbarHostInfo host)
@@ -517,28 +650,42 @@ internal static class InteractionChecks
 
     private static IntPtr FindOverflowWindow(uint explorerProcessId)
     {
-        IntPtr found = IntPtr.Zero;
-        NativeMethods.EnumWindows((window, _) =>
+        foreach (IntPtr window in AllTopLevelWindows())
         {
             NativeMethods.GetWindowThreadProcessId(window, out uint processId);
-            if (processId != explorerProcessId || !NativeMethods.IsWindowDisplayed(window)) return true;
+            if (processId != explorerProcessId || !NativeMethods.IsWindowDisplayed(window)) continue;
             string className = NativeMethods.GetWindowClassName(window);
             if (className.Contains("overflow", StringComparison.OrdinalIgnoreCase) ||
                 className.Contains("xamlisland", StringComparison.OrdinalIgnoreCase))
-            {
-                found = window;
-                return false;
-            }
+                return window;
+        }
+        return IntPtr.Zero;
+    }
+
+    private static HashSet<IntPtr> AllTopLevelWindows()
+    {
+        // FindWindowEx starting from the desktop crosses shell z-bands that
+        // EnumWindows alone may skip on Windows 11; merge both for safety.
+        var windows = new HashSet<IntPtr>(NativeMethods.EnumerateTopLevelWindows());
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            windows.Add(window);
             return true;
         }, IntPtr.Zero);
-        return found;
+        return windows;
     }
 
     private static readonly string[] ShellProcessNames =
-        ["explorer", "SearchHost", "SearchApp", "StartMenuExperienceHost", "ShellExperienceHost", "TextInputHost"];
+    [
+        "explorer", "SearchHost", "SearchApp", "SearchUI", "StartMenuExperienceHost",
+        "ShellExperienceHost", "TextInputHost"
+    ];
+    private static readonly string[] TaskbarShellClasses = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
     private static readonly TimeSpan ShellFlyoutTimeout = TimeSpan.FromSeconds(5);
 
-    private static async Task<bool> RunFlyoutCheckAsync(
+    private sealed record ShellSnapshot(HashSet<IntPtr> Windows, HashSet<string> UiaKeys);
+
+    private static async Task RunFlyoutCheckAsync(
         List<CheckEntry> entries,
         string scenario,
         PanelHarness panel,
@@ -550,42 +697,77 @@ internal static class InteractionChecks
         Func<Task<bool>> sendOpen,
         string screenshotName,
         string caption,
-        Func<bool, bool> track)
+        Func<bool, bool> track,
+        Action<string> abort)
     {
-        HashSet<IntPtr> before = VisibleShellWindows();
-        if (!track(await sendOpen())) return false;
+        ShellSnapshot before = CaptureShellSnapshot();
+        if (!track(await sendOpen())) return;
         // Wait for the shell flyout itself to appear before judging the panel.
         // Search, Start, and Task View can be slow on their first cold open.
-        (bool opened, HashSet<IntPtr> flyoutWindows) =
-            await WaitForShellFlyoutAsync(before, ShellFlyoutTimeout);
-        if (!opened) await Task.Delay(500);
+        bool opened = await WaitForShellFlyoutAsync(before, ShellFlyoutTimeout);
+        if (!opened) await Task.Delay(400);
         StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
         AddScreenshot(entries, scenario, screenshotName, screenBounds, outputDirectory, caption);
-        bool escapeAccepted = await CloseShellFlyoutAsync(flyoutWindows, opened);
-        if (!track(escapeAccepted)) return false;
+        (bool escapeAccepted, bool closed) = await CloseShellFlyoutAsync(before, opened);
+        if (!escapeAccepted)
+        {
+            track(false);
+            return;
+        }
         StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+        if (!closed)
+        {
+            abort($"flyout {label} masih terbuka setelah Esc");
+            entries.Add(new CheckEntry(scenario, checkName, CheckStatus.Fail,
+                $"Flyout {label} masih terdeteksi terbuka setelah Esc; " +
+                DescribeFailure(during, after, label, "Esc")));
+            return;
+        }
         bool ok = during.Visible && after.Visible;
-        string detail = ok
-            ? opened
-                ? $"Flyout {label} terdeteksi terbuka; panel terlihat dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
-                : $"Panel terlihat saat {label} dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk; " +
-                  "jendela flyout tidak terdeteksi lewat daftar jendela shell."
-            : DescribeFailure(during, after, label, "Esc") +
-              (opened ? "" : $"; flyout {label} tidak terdeteksi terbuka");
-        entries.Add(new CheckEntry(scenario, checkName, ok ? CheckStatus.Pass : CheckStatus.Fail, detail));
-        return true;
+        if (!ok)
+        {
+            entries.Add(new CheckEntry(scenario, checkName, CheckStatus.Fail,
+                DescribeFailure(during, after, label, "Esc") +
+                (opened ? "" : $"; flyout {label} tidak terdeteksi terbuka")));
+            return;
+        }
+        if (!opened)
+        {
+            entries.Add(new CheckEntry(scenario, checkName, CheckStatus.NeedsReview,
+                $"Flyout {label} tidak terdeteksi terbuka lewat jendela shell maupun UI Automation; " +
+                $"panel terlihat dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk. " +
+                $"Jendela di titik panel: {DescribePanelCenterHit(panel, expectedHosts)}."));
+            return;
+        }
+        entries.Add(new CheckEntry(scenario, checkName, CheckStatus.Pass,
+            $"Flyout {label} terdeteksi terbuka; panel terlihat dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."));
     }
+
+    private static string DescribePanelCenterHit(PanelHarness panel, IReadOnlyList<TaskbarHostInfo> hosts)
+    {
+        PanelWindow? first = panel.FindPanelWindows(hosts)
+            .FirstOrDefault(window => hosts.Any(host => host.Handle == window.Host));
+        if (first is null) return "panel tidak ditemukan";
+        int centerX = (int)Math.Round(first.Bounds.Left + first.Bounds.Width / 2);
+        int centerY = (int)Math.Round(first.Bounds.Top + first.Bounds.Height / 2);
+        return NativeMethods.DescribeWindowAt(centerX, centerY);
+    }
+
+    private static ShellSnapshot CaptureShellSnapshot() =>
+        new(VisibleShellWindows(), VisibleShellUiaKeys());
 
     private static HashSet<IntPtr> VisibleShellWindows()
     {
         var windows = new HashSet<IntPtr>();
         var processNames = new Dictionary<uint, string>();
-        NativeMethods.EnumWindows((window, _) =>
+        foreach (IntPtr window in AllTopLevelWindows())
         {
-            if (!IsShellProcess(window, processNames)) return true;
-            bool displayed = NativeMethods.IsWindowDisplayed(window);
-            if (!displayed) return true;
-            if (NativeMethods.GetWindowClassName(window).Length > 0) windows.Add(window);
+            if (!IsShellProcess(window, processNames)) continue;
+            if (!NativeMethods.IsWindowDisplayed(window)) continue;
+            string className = NativeMethods.GetWindowClassName(window);
+            // Taskbar internals change constantly and are not shell flyouts.
+            if (TaskbarShellClasses.Contains(className, StringComparer.Ordinal)) continue;
+            if (className.Length > 0) windows.Add(window);
             // Shell flyouts (Search, Task View, Start, tray overflow) are sometimes
             // child windows of a shell host rather than new top-level windows.
             NativeMethods.EnumChildWindows(window, (child, _) =>
@@ -595,15 +777,65 @@ internal static class InteractionChecks
                     windows.Add(child);
                 return true;
             }, IntPtr.Zero);
-            return true;
-        }, IntPtr.Zero);
+        }
         return windows;
+    }
+
+    private static HashSet<string> VisibleShellUiaKeys()
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            AutomationElementCollection children = AutomationElement.RootElement.FindAll(
+                TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
+            var processNames = new Dictionary<uint, string>();
+            foreach (AutomationElement element in children)
+            {
+                try
+                {
+                    AutomationElement.AutomationElementInformation current = element.Current;
+                    if (current.ProcessId <= 0 ||
+                        !IsShellProcessName((uint)current.ProcessId, processNames)) continue;
+                    if (TaskbarShellClasses.Contains(current.ClassName, StringComparer.Ordinal)) continue;
+                    if (current.IsOffscreen) continue;
+                    Rect bounds = current.BoundingRectangle;
+                    if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1) continue;
+                    string key;
+                    try
+                    {
+                        int[] runtimeId = element.GetRuntimeId();
+                        key = runtimeId.Length > 0
+                            ? string.Join(".", runtimeId)
+                            : $"{current.ProcessId}:{current.ClassName}:{current.Name}";
+                    }
+                    catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+                    {
+                        key = $"{current.ProcessId}:{current.ClassName}:{current.Name}";
+                    }
+                    keys.Add(key);
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+                {
+                    // The element vanished while the shell surface was rebuilding.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or
+            COMException or UnauthorizedAccessException or TimeoutException or ArgumentException)
+        {
+            // UIA can transiently fail while shell surfaces rebuild; Win32 detection still runs.
+        }
+        return keys;
     }
 
     private static bool IsShellProcess(IntPtr window, Dictionary<uint, string> processNames)
     {
         NativeMethods.GetWindowThreadProcessId(window, out uint processId);
-        if (processId == 0) return false;
+        return processId != 0 && IsShellProcessName(processId, processNames);
+    }
+
+    private static bool IsShellProcessName(uint processId, Dictionary<uint, string> processNames)
+    {
         if (!processNames.TryGetValue(processId, out string? processName))
         {
             try { processName = Process.GetProcessById((int)processId).ProcessName; }
@@ -613,44 +845,46 @@ internal static class InteractionChecks
         return ShellProcessNames.Contains(processName, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static async Task<(bool Opened, HashSet<IntPtr> Windows)> WaitForShellFlyoutAsync(
-        HashSet<IntPtr> before,
+    private static bool HasNewShellFlyout(ShellSnapshot before) =>
+        VisibleShellWindows().Any(window => !before.Windows.Contains(window)) ||
+        VisibleShellUiaKeys().Any(key => !before.UiaKeys.Contains(key));
+
+    private static async Task<bool> WaitForShellFlyoutAsync(
+        ShellSnapshot before,
         TimeSpan timeout)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
         while (true)
         {
-            HashSet<IntPtr> now = VisibleShellWindows();
-            HashSet<IntPtr> added = now.Where(window => !before.Contains(window)).ToHashSet();
-            if (added.Count > 0) return (true, added);
-            if (stopwatch.Elapsed >= timeout) return (false, []);
+            if (HasNewShellFlyout(before)) return true;
+            if (stopwatch.Elapsed >= timeout) return false;
             await Task.Delay(80);
         }
     }
 
-    private static async Task<bool> CloseShellFlyoutAsync(HashSet<IntPtr> flyoutWindows, bool opened)
+    private static async Task<(bool InputAccepted, bool Closed)> CloseShellFlyoutAsync(
+        ShellSnapshot before,
+        bool opened)
     {
+        TimeSpan perAttempt = opened ? TimeSpan.FromMilliseconds(1200) : TimeSpan.FromMilliseconds(700);
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            if (!await SendEscapeAsync()) return false;
-            if (!opened) return true;
-            if (await WaitForShellWindowsClosedAsync(flyoutWindows, TimeSpan.FromMilliseconds(1200)))
+            if (!await SendEscapeAsync()) return (false, false);
+            if (await WaitForShellFlyoutClosedAsync(before, perAttempt))
             {
-                await Task.Delay(200);
-                return true;
+                await Task.Delay(150);
+                return (true, true);
             }
         }
-        return false;
+        return (true, false);
     }
 
-    private static async Task<bool> WaitForShellWindowsClosedAsync(HashSet<IntPtr> flyoutWindows, TimeSpan timeout)
+    private static async Task<bool> WaitForShellFlyoutClosedAsync(ShellSnapshot before, TimeSpan timeout)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
         while (true)
         {
-            bool stillDisplayed = flyoutWindows.Any(window =>
-                NativeMethods.IsWindow(window) && NativeMethods.IsWindowDisplayed(window));
-            if (!stillDisplayed) return true;
+            if (!HasNewShellFlyout(before)) return true;
             if (stopwatch.Elapsed >= timeout) return false;
             await Task.Delay(80);
         }
@@ -671,20 +905,24 @@ internal static class InteractionChecks
     private static async Task<StepResult> WaitForPanelAsync(
         PanelHarness panel,
         IReadOnlyList<TaskbarHostInfo> expectedHosts,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        bool allowLivePreview = false)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
         string reason = "";
         while (true)
         {
-            (bool visible, string detail) = CheckVisibleInside(panel, expectedHosts);
+            (bool visible, string detail) = CheckVisibleInside(panel, expectedHosts, allowLivePreview);
             if (visible) return new StepResult(true, stopwatch.Elapsed.TotalMilliseconds, "");
             reason = detail;
             if (stopwatch.Elapsed >= timeout)
             {
                 string diagnostics = panel.RecentDiagnostics(10);
                 return new StepResult(false, stopwatch.Elapsed.TotalMilliseconds,
-                    $"{reason}; diagnostik panel: {diagnostics}");
+                    $"{reason}; renderer: {panel.DescribeRendererState()}; " +
+                    $"panel diketahui: {panel.DescribeKnownPanels()}; " +
+                    $"jendela proses: {panel.DescribeOwnWindows(expectedHosts)}; " +
+                    $"{NativeMethods.DescribePeekState()}; diagnostik panel: {diagnostics}");
             }
             await Task.Delay(50);
         }
@@ -692,7 +930,8 @@ internal static class InteractionChecks
 
     private static (bool Visible, string Reason) CheckVisibleInside(
         PanelHarness panel,
-        IReadOnlyList<TaskbarHostInfo> expectedHosts)
+        IReadOnlyList<TaskbarHostInfo> expectedHosts,
+        bool allowLivePreview = false)
     {
         IReadOnlyList<PanelWindow> windows = panel.FindPanelWindows(expectedHosts);
         foreach (TaskbarHostInfo host in expectedHosts)
@@ -703,8 +942,7 @@ internal static class InteractionChecks
             {
                 PanelWindow? hidden = windows.FirstOrDefault(window => window.Host == host.Handle);
                 return (false, hidden is null
-                    ? $"jendela panel tidak ditemukan untuk {host.ClassName} " +
-                      $"(jendela proses: {panel.DescribeOwnWindows(expectedHosts)})"
+                    ? $"jendela panel tidak ditemukan untuk {host.ClassName}"
                     : $"panel tersembunyi (WS_VISIBLE mati) untuk {host.ClassName}");
             }
             if (!NativeMethods.IsWindowDisplayed(match.Handle))
@@ -717,7 +955,7 @@ internal static class InteractionChecks
             // report reflects what the user actually sees.
             int centerX = (int)Math.Round(match.Bounds.Left + match.Bounds.Width / 2);
             int centerY = (int)Math.Round(match.Bounds.Top + match.Bounds.Height / 2);
-            if (!NativeMethods.IsWindowVisiblyAtPoint(match.Handle, centerX, centerY))
+            if (!NativeMethods.IsWindowVisiblyAtPoint(match.Handle, centerX, centerY, allowLivePreview))
                 return (false, $"panel tertutup di titik tengah ({centerX},{centerY}) oleh " +
                     NativeMethods.DescribeWindowAt(centerX, centerY));
         }

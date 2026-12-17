@@ -15,7 +15,15 @@ internal sealed record PanelWindow(
     Rect Bounds,
     uint Style,
     uint ExStyle,
-    int Dpi);
+    int Dpi)
+{
+    /// <summary>Gets the immediate parent window handle (zero for top-level windows).</summary>
+    internal IntPtr Parent { get; init; }
+    /// <summary>Gets the root ancestor window handle.</summary>
+    internal IntPtr Root { get; init; }
+    /// <summary>Gets the current window title.</summary>
+    internal string Title { get; init; } = "";
+}
 
 /// <summary>Product status strings read from the UI assembly without adding product test APIs.</summary>
 internal static class ProductStatusText
@@ -45,6 +53,7 @@ internal sealed class PanelHarness : IDisposable
     private readonly object _statusGate = new();
     private readonly List<(DateTimeOffset At, string Context, string Message)> _diagnostics = [];
     private readonly object _diagnosticGate = new();
+    private readonly Dictionary<IntPtr, IntPtr> _knownPanels = [];
     private readonly Action _openDetail;
     private string _rendererMode = "";
     private int _openDetailCount;
@@ -147,7 +156,7 @@ internal sealed class PanelHarness : IDisposable
     }
 
     /// <summary>Describes panel-related windows owned by this process for missing-panel diagnostics.</summary>
-    /// <param name="hosts">Taskbar hosts whose child windows are also inspected.</param>
+    /// <param name="hosts">Taskbar hosts included in the diagnostic context.</param>
     /// <returns>Compact window descriptions, or "tidak ada".</returns>
     internal string DescribeOwnWindows(IReadOnlyList<TaskbarHostInfo> hosts)
     {
@@ -156,35 +165,124 @@ internal sealed class PanelHarness : IDisposable
         uint processId = (uint)Environment.ProcessId;
         void Describe(IntPtr window)
         {
-            if (!seen.Add(window) || descriptions.Count >= 8) return;
+            if (descriptions.Count >= 12 || !seen.Add(window)) return;
             NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
             if (ownerPid != processId) return;
             string title = NativeMethods.GetWindowTitle(window);
             string className = NativeMethods.GetWindowClassName(window);
             if (!title.StartsWith(PanelTitlePrefix, StringComparison.Ordinal) &&
-                !className.StartsWith("HwndWrapper", StringComparison.Ordinal)) return;
+                !className.StartsWith("HwndWrapper", StringComparison.Ordinal) &&
+                !_knownPanels.ContainsKey(window)) return;
+            string bounds = NativeMethods.TryGetWindowRect(window, out Rect rect)
+                ? $"({rect.Left:0},{rect.Top:0})-({rect.Right:0},{rect.Bottom:0})"
+                : "rect=tidak terbaca";
             descriptions.Add(
                 $"0x{window.ToInt64():X} '{title}' kelas '{className}' " +
                 $"style 0x{NativeMethods.GetWindowStyle(window):X8} ex 0x{NativeMethods.GetWindowExStyle(window):X8} " +
                 $"terlihat={NativeMethods.IsWindowVisible(window)} " +
+                $"parent=0x{NativeMethods.GetParent(window).ToInt64():X} " +
                 $"root=0x{NativeMethods.GetAncestor(window, 2).ToInt64():X} " +
-                $"owner=0x{NativeMethods.GetOwner(window).ToInt64():X}");
+                $"owner=0x{NativeMethods.GetOwner(window).ToInt64():X} {bounds}");
         }
-        NativeMethods.EnumWindows((window, _) =>
+        // Walk every top-level window's subtree so a panel reparented outside
+        // the taskbar during a shell flyout is still found in failure details.
+        // FindWindowEx-based enumeration also sees shell windows in higher z-bands.
+        foreach (IntPtr window in NativeMethods.EnumerateTopLevelWindows())
         {
+            if (descriptions.Count >= 12) break;
             Describe(window);
-            return descriptions.Count < 8;
-        }, IntPtr.Zero);
+            if (descriptions.Count < 12)
+            {
+                NativeMethods.EnumChildWindows(window, (child, _) =>
+                {
+                    Describe(child);
+                    return descriptions.Count < 12;
+                }, IntPtr.Zero);
+            }
+        }
         foreach (TaskbarHostInfo host in hosts)
         {
-            if (descriptions.Count >= 8) break;
+            if (descriptions.Count >= 12) break;
             NativeMethods.EnumChildWindows(host.Handle, (window, _) =>
             {
                 Describe(window);
-                return descriptions.Count < 8;
+                return descriptions.Count < 12;
             }, IntPtr.Zero);
         }
         return descriptions.Count == 0 ? "tidak ada" : string.Join(" | ", descriptions);
+    }
+
+    /// <summary>Describes the panel handles currently known to the production renderers.</summary>
+    /// <returns>Compact renderer and handle state, or an error marker.</returns>
+    internal string DescribeRendererState()
+    {
+        try
+        {
+            FieldInfo? registryField = _panel.GetType().GetField("_renderers", InstanceMembers);
+            object? registry = registryField?.GetValue(_panel);
+            PropertyInfo? renderersProperty = registry?.GetType().GetProperty("Renderers", InstanceMembers);
+            if (renderersProperty?.GetValue(registry) is not System.Collections.IEnumerable renderers)
+                return "renderer tidak terbaca";
+            var parts = new List<string>();
+            foreach (object renderer in renderers)
+            {
+                Type rendererType = renderer.GetType();
+                IntPtr host = rendererType.GetField("_host", InstanceMembers)?.GetValue(renderer) is IntPtr hostValue
+                    ? hostValue : IntPtr.Zero;
+                object? active = rendererType.GetField("_renderer", InstanceMembers)?.GetValue(renderer);
+                string kind = active?.GetType().GetProperty("Kind", InstanceMembers)?.GetValue(active)?.ToString() ?? "none";
+                IntPtr panel = active?.GetType().GetProperty("PanelHandle", InstanceMembers)?.GetValue(active) is IntPtr panelValue
+                    ? panelValue : IntPtr.Zero;
+                string panelDetail = "panel=0";
+                if (panel != IntPtr.Zero)
+                {
+                    bool exists = NativeMethods.IsWindow(panel);
+                    panelDetail = exists
+                        ? $"panel=0x{panel.ToInt64():X} ada judul='{NativeMethods.GetWindowTitle(panel)}' " +
+                          $"kelas='{NativeMethods.GetWindowClassName(panel)}' parent=0x{NativeMethods.GetParent(panel).ToInt64():X} " +
+                          $"root=0x{NativeMethods.GetAncestor(panel, 2).ToInt64():X} " +
+                          $"terlihat={NativeMethods.IsWindowVisible(panel)}"
+                        : $"panel=0x{panel.ToInt64():X} sudah tidak ada";
+                }
+                parts.Add($"host=0x{host.ToInt64():X} valid={NativeMethods.IsWindow(host)} " +
+                    $"terlihat={NativeMethods.IsWindowVisible(host)} kind={kind} {panelDetail}");
+            }
+            string currentHosts = string.Join(",", HostDiscovery.FindHosts().Select(host =>
+                $"0x{host.Handle.ToInt64():X} {host.ClassName}"));
+            return parts.Count == 0
+                ? $"renderer=none host saat ini=[{currentHosts}]"
+                : $"{string.Join(" | ", parts)}; host saat ini=[{currentHosts}]";
+        }
+        catch (Exception ex)
+        {
+            return $"renderer tidak terbaca: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    /// <summary>Returns a short lightweight description of previously observed panel handles.</summary>
+    /// <returns>Known handle state, or a marker when no panel was observed yet.</returns>
+    internal string DescribeKnownPanels()
+    {
+        if (_knownPanels.Count == 0) return "panel belum pernah ditemukan";
+        var parts = new List<string>();
+        foreach ((IntPtr handle, IntPtr host) in _knownPanels.ToArray())
+        {
+            if (!NativeMethods.IsWindow(handle))
+            {
+                parts.Add($"0x{handle.ToInt64():X} untuk host 0x{host.ToInt64():X} sudah tidak ada");
+                continue;
+            }
+            string title = NativeMethods.GetWindowTitle(handle);
+            string className = NativeMethods.GetWindowClassName(handle);
+            string bounds = NativeMethods.TryGetWindowRect(handle, out Rect rect)
+                ? $"({rect.Left:0},{rect.Top:0})-({rect.Right:0},{rect.Bottom:0})"
+                : "rect=tidak terbaca";
+            parts.Add($"0x{handle.ToInt64():X} untuk host 0x{host.ToInt64():X} ada " +
+                $"judul='{title}' kelas='{className}' parent=0x{NativeMethods.GetParent(handle).ToInt64():X} " +
+                $"root=0x{NativeMethods.GetAncestor(handle, 2).ToInt64():X} " +
+                $"terlihat={NativeMethods.IsWindowVisible(handle)} {bounds}");
+        }
+        return string.Join(" | ", parts);
     }
 
     private void HandleOpenDetail()
@@ -209,15 +307,21 @@ internal sealed class PanelHarness : IDisposable
         var hostHandles = hosts.Select(host => host.Handle).ToHashSet();
         uint processId = (uint)Environment.ProcessId;
 
-        NativeMethods.EnumWindows((window, _) =>
+        void TryAdd(IntPtr window, IntPtr hostHint, bool requireTitle)
         {
+            if (!seen.Add(window)) return;
             NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
-            if (ownerPid != processId || !seen.Add(window)) return true;
-            if (!NativeMethods.GetWindowTitle(window).StartsWith(PanelTitlePrefix, StringComparison.Ordinal)) return true;
-            if (NativeMethods.GetAncestor(window, 2) != window) return true;
-            if (!NativeMethods.TryGetWindowRect(window, out Rect bounds)) return true;
+            if (ownerPid != processId) return;
+            string title = NativeMethods.GetWindowTitle(window);
+            if (requireTitle && !title.StartsWith(PanelTitlePrefix, StringComparison.Ordinal)) return;
+            if (!NativeMethods.TryGetWindowRect(window, out Rect bounds)) return;
             IntPtr owner = NativeMethods.GetOwner(window);
-            IntPtr host = hostHandles.Contains(owner) ? owner : MatchHost(hosts, bounds);
+            IntPtr parent = NativeMethods.GetParent(window);
+            IntPtr root = NativeMethods.GetAncestor(window, 2);
+            IntPtr host = hostHint != IntPtr.Zero && hostHandles.Contains(hostHint) ? hostHint : IntPtr.Zero;
+            if (host == IntPtr.Zero && hostHandles.Contains(owner)) host = owner;
+            if (host == IntPtr.Zero && hostHandles.Contains(root)) host = root;
+            if (host == IntPtr.Zero) host = MatchHost(hosts, bounds);
             uint style = NativeMethods.GetWindowStyle(window);
             uint exStyle = NativeMethods.GetWindowExStyle(window);
             windows.Add(new PanelWindow(
@@ -228,34 +332,82 @@ internal sealed class PanelHarness : IDisposable
                 bounds,
                 style,
                 exStyle,
-                (int)NativeMethods.GetDpiForWindow(window)));
-            return true;
-        }, IntPtr.Zero);
+                (int)NativeMethods.GetDpiForWindow(window))
+            {
+                Parent = parent,
+                Root = root,
+                Title = title
+            });
+            if (host != IntPtr.Zero) _knownPanels[window] = host;
+        }
+
+        foreach (IntPtr window in NativeMethods.EnumerateTopLevelWindows())
+        {
+            NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
+            if (ownerPid != processId) continue;
+            if (NativeMethods.GetAncestor(window, 2) != window) continue;
+            if (!NativeMethods.GetWindowTitle(window).StartsWith(PanelTitlePrefix, StringComparison.Ordinal)) continue;
+            TryAdd(window, IntPtr.Zero, requireTitle: true);
+        }
 
         foreach (TaskbarHostInfo host in hosts)
         {
             NativeMethods.EnumChildWindows(host.Handle, (window, _) =>
             {
                 NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
-                if (ownerPid != processId || !seen.Add(window)) return true;
-                if (NativeMethods.GetParent(window) != host.Handle) return true;
+                if (ownerPid != processId) return true;
                 if (!NativeMethods.GetWindowTitle(window).StartsWith(PanelTitlePrefix, StringComparison.Ordinal)) return true;
-                if (!NativeMethods.TryGetWindowRect(window, out Rect bounds)) return true;
-                uint style = NativeMethods.GetWindowStyle(window);
-                uint exStyle = NativeMethods.GetWindowExStyle(window);
-                windows.Add(new PanelWindow(
-                    window,
-                    host.Handle,
-                    IsEmbedded: true,
-                    IsOverlay: false,
-                    bounds,
-                    style,
-                    exStyle,
-                    (int)NativeMethods.GetDpiForWindow(window)));
+                TryAdd(window, host.Handle, requireTitle: true);
                 return true;
             }, IntPtr.Zero);
         }
+
+        // Keep tracking panel handles already proven to belong to this harness.
+        // Windows shell transitions can temporarily hide a child from the usual
+        // host-subtree enumeration even while the window is still painted.
+        foreach ((IntPtr handle, IntPtr previousHost) in _knownPanels.ToArray())
+        {
+            if (seen.Contains(handle) || !NativeMethods.IsWindow(handle)) continue;
+            TryAdd(handle, previousHost, requireTitle: false);
+        }
+
+        // Last resort: scan subtrees outside the expected taskbar hosts. A shell
+        // transition can reparent the panel's HWND into another shell window.
+        bool missingForHost = hosts.Any(host => !windows.Any(window =>
+            window.Host == host.Handle && NativeMethods.IsWindowDisplayed(window.Handle)));
+        if (missingForHost)
+        {
+            var processNames = new Dictionary<uint, string>();
+            foreach (IntPtr top in NativeMethods.EnumerateTopLevelWindows())
+            {
+                NativeMethods.GetWindowThreadProcessId(top, out uint topPid);
+                if (topPid != processId && !IsExplorerProcess(topPid, processNames)) continue;
+                NativeMethods.EnumChildWindows(top, (window, _) =>
+                {
+                    if (seen.Contains(window)) return true;
+                    NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
+                    if (ownerPid != processId) return true;
+                    if (!NativeMethods.GetWindowTitle(window).StartsWith(PanelTitlePrefix, StringComparison.Ordinal)) return true;
+                    TryAdd(window, IntPtr.Zero, requireTitle: true);
+                    return true;
+                }, IntPtr.Zero);
+            }
+        }
+
+        foreach (IntPtr stale in _knownPanels.Keys.Where(handle => !NativeMethods.IsWindow(handle)).ToList())
+            _knownPanels.Remove(stale);
         return windows;
+    }
+
+    private static bool IsExplorerProcess(uint processId, Dictionary<uint, string> processNames)
+    {
+        if (!processNames.TryGetValue(processId, out string? processName))
+        {
+            try { processName = System.Diagnostics.Process.GetProcessById((int)processId).ProcessName; }
+            catch (ArgumentException) { processName = ""; }
+            processNames[processId] = processName;
+        }
+        return string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase);
     }
 
     private static IntPtr MatchHost(IReadOnlyList<TaskbarHostInfo> hosts, Rect panelBounds)
