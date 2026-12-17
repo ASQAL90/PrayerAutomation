@@ -42,7 +42,9 @@ internal enum TaskbarHideReason
     /// <summary>Embedded hosting was unavailable and the configured mode forbids overlay.</summary>
     EmbeddedUnavailable,
     /// <summary>Overlay placement could not be verified safely.</summary>
-    OverlayUnavailable
+    OverlayUnavailable,
+    /// <summary>The shell layout changed while the host geometry no longer matched the verified placement.</summary>
+    LayoutChanged
 }
 
 /// <summary>Privacy-safe diagnostic event ready for the application log.</summary>

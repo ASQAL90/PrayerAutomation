@@ -190,7 +190,7 @@ internal static class InteractionChecks
         {
             NativeMethods.SendKey(VkOemComma, keyDown: false);
             foreach (ushort vk in ModifierKeys) NativeMethods.SendKey(vk, keyDown: false);
-            if (!ModifierKeys.Any(NativeMethods.IsKeyDown)) return;
+            if (!ModifierKeys.Any(NativeMethods.IsKeyDown) && !NativeMethods.IsKeyDown(VkOemComma)) return;
             Thread.Sleep(60);
         }
     }
@@ -201,9 +201,10 @@ internal static class InteractionChecks
         // with gaps, then verify through GetAsyncKeyState and retry until clear.
         for (int attempt = 0; attempt < 6; attempt++)
         {
+            NativeMethods.SendKey(VkOemComma, keyDown: false);
             foreach (ushort vk in ModifierKeys) NativeMethods.SendKey(vk, keyDown: false);
             await Task.Delay(120);
-            if (!ModifierKeys.Any(NativeMethods.IsKeyDown)) return true;
+            if (!ModifierKeys.Any(NativeMethods.IsKeyDown) && !NativeMethods.IsKeyDown(VkOemComma)) return true;
         }
         return false;
     }
@@ -340,7 +341,9 @@ internal static class InteractionChecks
             entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
                 $"Klik panel ditolak: SendInput mouse gagal di ({centerX},{centerY}) " +
                 $"(kode {clickResult.Error}; {cursorDetail}); " +
-                $"jendela di titik: {NativeMethods.DescribeWindowAt(centerX, centerY)}."));
+                $"jendela di titik: {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
+                $"{NativeMethods.DescribeInputEnvironment()}; " +
+                $"diagnostik panel: {panel.RecentDiagnostics(10)}."));
             return false;
         }
         if (countOk && visible && focusOk)
@@ -357,7 +360,8 @@ internal static class InteractionChecks
         {
             problems.Add($"titik klik {(pointHit ? "menghantam panel" : "tidak menghantam panel")}; " +
                 $"jendela di ({centerX},{centerY}): {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
-                $"handle panel 0x{target.Handle.ToInt64():X}");
+                $"handle panel 0x{target.Handle.ToInt64():X}; " +
+                $"diagnostik panel: {panel.RecentDiagnostics(10)}");
         }
         entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
             string.Join("; ", problems)));
@@ -531,7 +535,7 @@ internal static class InteractionChecks
     }
 
     private static readonly string[] ShellProcessNames =
-        ["explorer", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost"];
+        ["explorer", "SearchHost", "SearchApp", "StartMenuExperienceHost", "ShellExperienceHost", "TextInputHost"];
     private static readonly TimeSpan ShellFlyoutTimeout = TimeSpan.FromSeconds(5);
 
     private static async Task<bool> RunFlyoutCheckAsync(
@@ -575,19 +579,38 @@ internal static class InteractionChecks
     private static HashSet<IntPtr> VisibleShellWindows()
     {
         var windows = new HashSet<IntPtr>();
+        var processNames = new Dictionary<uint, string>();
         NativeMethods.EnumWindows((window, _) =>
         {
-            if (!NativeMethods.IsWindowDisplayed(window)) return true;
-            NativeMethods.GetWindowThreadProcessId(window, out uint processId);
-            string processName;
-            try { processName = Process.GetProcessById((int)processId).ProcessName; }
-            catch (ArgumentException) { return true; }
-            if (!ShellProcessNames.Contains(processName, StringComparer.OrdinalIgnoreCase)) return true;
-            if (NativeMethods.GetWindowClassName(window).Length == 0) return true;
-            windows.Add(window);
+            if (!IsShellProcess(window, processNames)) return true;
+            bool displayed = NativeMethods.IsWindowDisplayed(window);
+            if (!displayed) return true;
+            if (NativeMethods.GetWindowClassName(window).Length > 0) windows.Add(window);
+            // Shell flyouts (Search, Task View, Start, tray overflow) are sometimes
+            // child windows of a shell host rather than new top-level windows.
+            NativeMethods.EnumChildWindows(window, (child, _) =>
+            {
+                if (NativeMethods.IsWindowDisplayed(child) &&
+                    NativeMethods.GetWindowClassName(child).Length > 0)
+                    windows.Add(child);
+                return true;
+            }, IntPtr.Zero);
             return true;
         }, IntPtr.Zero);
         return windows;
+    }
+
+    private static bool IsShellProcess(IntPtr window, Dictionary<uint, string> processNames)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out uint processId);
+        if (processId == 0) return false;
+        if (!processNames.TryGetValue(processId, out string? processName))
+        {
+            try { processName = Process.GetProcessById((int)processId).ProcessName; }
+            catch (ArgumentException) { processName = ""; }
+            processNames[processId] = processName;
+        }
+        return ShellProcessNames.Contains(processName, StringComparer.OrdinalIgnoreCase);
     }
 
     private static async Task<(bool Opened, HashSet<IntPtr> Windows)> WaitForShellFlyoutAsync(
@@ -657,7 +680,12 @@ internal static class InteractionChecks
             (bool visible, string detail) = CheckVisibleInside(panel, expectedHosts);
             if (visible) return new StepResult(true, stopwatch.Elapsed.TotalMilliseconds, "");
             reason = detail;
-            if (stopwatch.Elapsed >= timeout) return new StepResult(false, stopwatch.Elapsed.TotalMilliseconds, reason);
+            if (stopwatch.Elapsed >= timeout)
+            {
+                string diagnostics = panel.RecentDiagnostics(10);
+                return new StepResult(false, stopwatch.Elapsed.TotalMilliseconds,
+                    $"{reason}; diagnostik panel: {diagnostics}");
+            }
             await Task.Delay(50);
         }
     }
@@ -675,7 +703,8 @@ internal static class InteractionChecks
             {
                 PanelWindow? hidden = windows.FirstOrDefault(window => window.Host == host.Handle);
                 return (false, hidden is null
-                    ? $"jendela panel tidak ditemukan untuk {host.ClassName}"
+                    ? $"jendela panel tidak ditemukan untuk {host.ClassName} " +
+                      $"(jendela proses: {panel.DescribeOwnWindows(expectedHosts)})"
                     : $"panel tersembunyi (WS_VISIBLE mati) untuk {host.ClassName}");
             }
             if (!NativeMethods.IsWindowDisplayed(match.Handle))
@@ -688,7 +717,7 @@ internal static class InteractionChecks
             // report reflects what the user actually sees.
             int centerX = (int)Math.Round(match.Bounds.Left + match.Bounds.Width / 2);
             int centerY = (int)Math.Round(match.Bounds.Top + match.Bounds.Height / 2);
-            if (!NativeMethods.IsWindowAtPoint(match.Handle, centerX, centerY))
+            if (!NativeMethods.IsWindowVisiblyAtPoint(match.Handle, centerX, centerY))
                 return (false, $"panel tertutup di titik tengah ({centerX},{centerY}) oleh " +
                     NativeMethods.DescribeWindowAt(centerX, centerY));
         }

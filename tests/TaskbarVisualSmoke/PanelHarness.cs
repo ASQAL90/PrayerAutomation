@@ -3,6 +3,8 @@ extern alias ProductUi;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using Expression = System.Linq.Expressions.Expression;
+using ParameterExpression = System.Linq.Expressions.ParameterExpression;
 
 /// <summary>Snapshot of one panel window owned by the harness process.</summary>
 internal sealed record PanelWindow(
@@ -41,6 +43,8 @@ internal sealed class PanelHarness : IDisposable
     private readonly PropertyInfo _rendererModeProperty;
     private readonly List<string> _statusMessages = [];
     private readonly object _statusGate = new();
+    private readonly List<(DateTimeOffset At, string Context, string Message)> _diagnostics = [];
+    private readonly object _diagnosticGate = new();
     private readonly Action _openDetail;
     private string _rendererMode = "";
     private int _openDetailCount;
@@ -68,14 +72,25 @@ internal sealed class PanelHarness : IDisposable
             .Single(candidate =>
             {
                 ParameterInfo[] parameters = candidate.GetParameters();
-                return parameters.Length == 4 &&
+                return parameters.Length == 9 &&
                     parameters[0].ParameterType == settingsType &&
                     parameters[1].ParameterType == typeof(Action) &&
                     parameters[2].ParameterType == typeof(Action<string>);
             });
+        Type diagnosticType = assembly.GetType("PrayerAutomation.UI.TaskbarDiagnosticEvent", throwOnError: true)!;
+        ParameterExpression diagnosticParameter = Expression.Parameter(diagnosticType, "diagnostic");
+        MethodInfo recordMethod = typeof(PanelHarness).GetMethod(
+            nameof(RecordDiagnostic), InstanceMembers)
+            ?? throw new MissingMemberException(nameof(PanelHarness), nameof(RecordDiagnostic));
+        Delegate diagnosticSink = Expression.Lambda(
+            typeof(Action<>).MakeGenericType(diagnosticType),
+            Expression.Call(Expression.Constant(this), recordMethod,
+                Expression.Convert(diagnosticParameter, typeof(object))),
+            diagnosticParameter).Compile();
         try
         {
-            _panel = constructor.Invoke([settings, (Action)HandleOpenDetail, statusSink, null]);
+            _panel = constructor.Invoke(
+                [settings, (Action)HandleOpenDetail, statusSink, null, null, null, true, null, diagnosticSink]);
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
@@ -95,6 +110,81 @@ internal sealed class PanelHarness : IDisposable
     internal IReadOnlyList<string> StatusMessages
     {
         get { lock (_statusGate) return _statusMessages.ToList(); }
+    }
+
+    private void RecordDiagnostic(object diagnostic)
+    {
+        Type type = diagnostic.GetType();
+        string context = type.GetProperty("Context")?.GetValue(diagnostic) as string ?? "taskbar";
+        string message = type.GetProperty("Message")?.GetValue(diagnostic) as string ?? "";
+        lock (_diagnosticGate)
+        {
+            _diagnostics.Add((DateTimeOffset.Now, context, message));
+            if (_diagnostics.Count > 400)
+                _diagnostics.RemoveRange(0, _diagnostics.Count - 400);
+        }
+    }
+
+    /// <summary>Returns the latest distinct panel diagnostic events for failure details.</summary>
+    /// <param name="maxLines">Maximum number of distinct events to include.</param>
+    /// <returns>Chronological event summary, or "belum ada" when nothing was published.</returns>
+    internal string RecentDiagnostics(int maxLines)
+    {
+        List<(DateTimeOffset At, string Context, string Message)> snapshot;
+        lock (_diagnosticGate) snapshot = _diagnostics.ToList();
+        var selected = new List<(DateTimeOffset At, string Context, string Message)>();
+        for (int index = snapshot.Count - 1; index >= 0 && selected.Count < maxLines; index--)
+        {
+            var candidate = snapshot[index];
+            if (selected.Any(item => item.Context == candidate.Context && item.Message == candidate.Message))
+                continue;
+            selected.Add(candidate);
+        }
+        if (selected.Count == 0) return "belum ada";
+        selected.Reverse();
+        return string.Join("; ", selected.Select(item =>
+            $"{item.At:HH:mm:ss.fff} {item.Context}: {item.Message}"));
+    }
+
+    /// <summary>Describes panel-related windows owned by this process for missing-panel diagnostics.</summary>
+    /// <param name="hosts">Taskbar hosts whose child windows are also inspected.</param>
+    /// <returns>Compact window descriptions, or "tidak ada".</returns>
+    internal string DescribeOwnWindows(IReadOnlyList<TaskbarHostInfo> hosts)
+    {
+        var descriptions = new List<string>();
+        var seen = new HashSet<IntPtr>();
+        uint processId = (uint)Environment.ProcessId;
+        void Describe(IntPtr window)
+        {
+            if (!seen.Add(window) || descriptions.Count >= 8) return;
+            NativeMethods.GetWindowThreadProcessId(window, out uint ownerPid);
+            if (ownerPid != processId) return;
+            string title = NativeMethods.GetWindowTitle(window);
+            string className = NativeMethods.GetWindowClassName(window);
+            if (!title.StartsWith(PanelTitlePrefix, StringComparison.Ordinal) &&
+                !className.StartsWith("HwndWrapper", StringComparison.Ordinal)) return;
+            descriptions.Add(
+                $"0x{window.ToInt64():X} '{title}' kelas '{className}' " +
+                $"style 0x{NativeMethods.GetWindowStyle(window):X8} ex 0x{NativeMethods.GetWindowExStyle(window):X8} " +
+                $"terlihat={NativeMethods.IsWindowVisible(window)} " +
+                $"root=0x{NativeMethods.GetAncestor(window, 2).ToInt64():X} " +
+                $"owner=0x{NativeMethods.GetOwner(window).ToInt64():X}");
+        }
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            Describe(window);
+            return descriptions.Count < 8;
+        }, IntPtr.Zero);
+        foreach (TaskbarHostInfo host in hosts)
+        {
+            if (descriptions.Count >= 8) break;
+            NativeMethods.EnumChildWindows(host.Handle, (window, _) =>
+            {
+                Describe(window);
+                return descriptions.Count < 8;
+            }, IntPtr.Zero);
+        }
+        return descriptions.Count == 0 ? "tidak ada" : string.Join(" | ", descriptions);
     }
 
     private void HandleOpenDetail()

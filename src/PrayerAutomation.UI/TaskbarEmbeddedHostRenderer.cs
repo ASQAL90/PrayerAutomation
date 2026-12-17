@@ -554,16 +554,15 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
     private bool HideForPendingLayout(TaskbarHideReason? hideReason = null)
     {
         if (HasUnchangedHostGeometry()) return true;
+        TaskbarHideReason effectiveReason = hideReason ?? TaskbarHideReason.LayoutChanged;
         if (TaskbarPanelLayout.Native.IsWindow(_trackedHost) &&
             _source is not null && HasEmbeddedOwnership(_trackedHost))
         {
             TaskbarPanelLayout.Native.ShowWindow(PanelHandle, 0);
-            if (hideReason is TaskbarHideReason reason)
-                WriteDiagnostic(TaskbarDiagnosticEvents.Hide(reason));
+            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(effectiveReason));
             return false;
         }
-        if (hideReason is TaskbarHideReason releaseReason)
-            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(releaseReason));
+        WriteDiagnostic(TaskbarDiagnosticEvents.Hide(effectiveReason));
         RemoveChild();
         return false;
     }

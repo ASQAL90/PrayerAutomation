@@ -537,18 +537,17 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         // Discovery/cover rejection does not hide an independently valid placement.
         // Popup retention re-pins without replaying ShowWindow on an already-visible surface.
         if (HasUnchangedHostGeometry()) return RestorePopupVisibility();
+        TaskbarHideReason effectiveReason = hideReason ?? TaskbarHideReason.LayoutChanged;
         // The renderer keeps its HWND only while the actual host still exists.
         // A lost host/parent still releases the renderer and its resources.
         if (TaskbarPanelLayout.Native.IsWindow(_trackedHost) &&
             _source is not null && HasPopupOwnership(_trackedHost))
         {
             TaskbarPanelLayout.Native.ShowWindow(PanelHandle, 0);
-            if (hideReason is TaskbarHideReason reason)
-                WriteDiagnostic(TaskbarDiagnosticEvents.Hide(reason));
+            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(effectiveReason));
             return false;
         }
-        if (hideReason is TaskbarHideReason releaseReason)
-            WriteDiagnostic(TaskbarDiagnosticEvents.Hide(releaseReason));
+        WriteDiagnostic(TaskbarDiagnosticEvents.Hide(effectiveReason));
         RemoveChild();
         return false;
     }

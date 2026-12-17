@@ -207,7 +207,7 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassNameW(IntPtr window, StringBuilder className, int maxCount);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("gdi32.dll", SetLastError = true)]
     internal static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
 
     [DllImport("user32.dll")]
@@ -230,6 +230,10 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClipCursor(out NativeRect rect);
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(NativePoint point);
@@ -483,12 +487,24 @@ internal static class NativeMethods
         if (!GetCursorPosition(out int actualX, out int actualY))
             return new(false, Marshal.GetLastWin32Error(), false, 0, 0);
         bool landed = Math.Abs(actualX - x) <= 2 && Math.Abs(actualY - y) <= 2;
-        if (moved && !landed)
+        if (!landed)
         {
             moved = SendMouseMoveAbsolute(screen, x, y);
             await Task.Delay(140);
             if (GetCursorPosition(out actualX, out actualY))
                 landed = Math.Abs(actualX - x) <= 2 && Math.Abs(actualY - y) <= 2;
+        }
+        if (!landed)
+        {
+            // Some shell states swallow injected relative moves; SetCursorPos
+            // moves the pointer directly and is verified the same way.
+            bool positioned = SetCursorPos(x, y);
+            await Task.Delay(140);
+            if (positioned && GetCursorPosition(out actualX, out actualY))
+            {
+                landed = Math.Abs(actualX - x) <= 2 && Math.Abs(actualY - y) <= 2;
+                moved = moved || landed;
+            }
         }
         if (!moved || !landed) return new(false, Marshal.GetLastWin32Error(), landed, actualX, actualY);
         Input[] down = [CreateMouseInput(0x0002, 0, 0)]; // MOUSEEVENTF_LEFTDOWN
@@ -527,19 +543,54 @@ internal static class NativeMethods
         return hit != IntPtr.Zero && (hit == window || IsChild(window, hit));
     }
 
+    /// <summary>Checks whether the supplied window is what the user sees at a point.</summary>
+    /// <param name="window">Expected window handle.</param>
+    /// <param name="x">X coordinate in physical screen pixels.</param>
+    /// <param name="y">Y coordinate in physical screen pixels.</param>
+    /// <returns>True when the window is painted at the point, ignoring the Aero Peek preview layer.</returns>
+    internal static bool IsWindowVisiblyAtPoint(IntPtr window, int x, int y)
+    {
+        IntPtr hit = GetWindowAtPoint(x, y);
+        if (hit == IntPtr.Zero) return false;
+        if (hit == window || IsChild(window, hit)) return true;
+        // DWM's LivePreview window carries the Aero Peek desktop preview. Windows
+        // with DWMWA_EXCLUDED_FROM_PEEK (our panel) stay painted above that
+        // preview even though it sits higher in z-order and catches hit-testing.
+        return string.Equals(GetWindowClassName(hit), "LivePreview", StringComparison.Ordinal);
+    }
+
     /// <summary>Describes the window currently under a screen point for failure details.</summary>
     /// <param name="x">X coordinate in physical screen pixels.</param>
     /// <param name="y">Y coordinate in physical screen pixels.</param>
-    /// <returns>Class name, process id, and title of the window at the point.</returns>
-    internal static string DescribeWindowAt(int x, int y)
+    /// <returns>Class name, process id, title, and extended style flags of the window at the point.</returns>
+    internal static string DescribeWindowAt(int x, int y) =>
+        DescribeWindow(GetWindowAtPoint(x, y));
+
+    /// <summary>Describes a window for failure details.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Class name, process id, title, and visibility flags.</returns>
+    internal static string DescribeWindow(IntPtr window)
     {
-        IntPtr window = GetWindowAtPoint(x, y);
         if (window == IntPtr.Zero) return "tidak ada jendela";
         GetWindowThreadProcessId(window, out uint processId);
         string className = GetWindowClassName(window);
         string title = GetWindowTitle(window);
+        uint extended = GetWindowExStyle(window);
+        bool cloaked = DwmGetWindowAttribute(window, 14, out int cloakedValue, sizeof(int)) == 0 && cloakedValue != 0;
         return $"kelas '{className}' pid {processId}" +
-            (string.IsNullOrEmpty(title) ? "" : $" judul '{title}'");
+            (string.IsNullOrEmpty(title) ? "" : $" judul '{title}'") +
+            $" exstyle=0x{extended:X8}" +
+            (cloaked ? " ter-cloak" : "");
+    }
+
+    /// <summary>Summarizes foreground and cursor-clipping state for input failure details.</summary>
+    /// <returns>Foreground window description and cursor clip rectangle.</returns>
+    internal static string DescribeInputEnvironment()
+    {
+        string clip = GetClipCursor(out NativeRect rect)
+            ? $"({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom})"
+            : "tidak diketahui";
+        return $"fokus depan: {DescribeWindow(GetForegroundWindow())}; clip kursor: {clip}";
     }
 
     /// <summary>Reads the Win32 error code of the last failed input call.</summary>
@@ -583,9 +634,9 @@ internal static class NativeMethods
         const uint KeyUp = 0x0002;
         const uint ExtendedKey = 0x0001;
         uint flags = keyDown ? 0u : KeyUp;
-        // Right-side modifiers are extended keys; sending the flag keeps the
-        // scancode paired with the correct physical key for shell hooks.
-        if (vk is 0xA3 or 0xA5 or 0x5C) flags |= ExtendedKey;
+        // Extended keys (both Win keys, right Alt/Ctrl) need the flag for shell
+        // hooks; without it Aero Peek can stay active after Win+comma is released.
+        if (vk is 0xA3 or 0xA5 or 0x5B or 0x5C) flags |= ExtendedKey;
         return new Input
         {
             Type = 1, // INPUT_KEYBOARD
