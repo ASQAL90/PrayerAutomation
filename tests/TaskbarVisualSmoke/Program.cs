@@ -31,7 +31,11 @@ internal static class Program
             try
             {
                 await RunAsync(report, options, dpiReady);
-                report.Write();
+                if (!WriteReport(report))
+                {
+                    exitCode = 2;
+                    return;
+                }
                 exitCode = report.ExitCode;
                 Console.WriteLine($"Laporan: {report.HtmlPath}");
                 TryOpenReport(report, options);
@@ -39,10 +43,9 @@ internal static class Program
             catch (Exception ex)
             {
                 report.Add(new CheckEntry("Umum", "Harness berjalan", CheckStatus.Fail,
-                    $"Kesalahan tak terduga: {ex.GetType().Name}: {ex.Message}"));
-                report.Write();
-                exitCode = report.ExitCode;
-                Console.Error.WriteLine($"Kesalahan tak terduga: {ex.GetType().Name}: {ex.Message}");
+                    $"Kesalahan tak terduga: {ex.GetType().Name}: {DescribeException(ex)}"));
+                if (!WriteReport(report)) exitCode = 2;
+                Console.Error.WriteLine($"Kesalahan tak terduga: {ex.GetType().Name}: {DescribeException(ex)}");
                 TryOpenReport(report, options);
             }
             finally
@@ -81,7 +84,7 @@ internal static class Program
             : usable.Count > 1 ? ["primary", "all"] : ["primary"];
 
         Console.WriteLine("PERINGATAN: uji ini akan mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, dan Peek. " +
-            "Jangan menyentuh keyboard atau mouse. Tekan Enter untuk mulai (5 detik).");
+            "Jangan menyentuh keyboard atau mouse. Uji dimulai dalam 3 detik.");
         await Task.Delay(3000);
 
         bool restartRequested = options.IncludeExplorerRestart;
@@ -140,7 +143,7 @@ internal static class Program
                 catch (Exception ex)
                 {
                     report.Add(new CheckEntry(scenario, "Skenario berjalan", CheckStatus.Fail,
-                        $"Kesalahan saat menjalankan skenario: {ex.GetType().Name}: {ex.Message}"));
+                        $"Kesalahan saat menjalankan skenario: {ex.GetType().Name}: {DescribeException(ex)}"));
                 }
                 finally
                 {
@@ -154,6 +157,29 @@ internal static class Program
             report.Add(new CheckEntry("Umum", "Restart Explorer", CheckStatus.Skipped,
                 "Tidak ada panel terpasang untuk diuji."));
         }
+    }
+
+    private static bool WriteReport(SmokeReport report)
+    {
+        try
+        {
+            report.Write();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Gagal menulis laporan ke {report.OutputDirectory}: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static string DescribeException(Exception ex)
+    {
+        string message = ex.Message;
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(profile))
+            message = message.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+        return message;
     }
 
     private static void TryOpenReport(SmokeReport report, SmokeOptions options)

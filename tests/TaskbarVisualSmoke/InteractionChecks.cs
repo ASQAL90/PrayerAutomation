@@ -153,7 +153,11 @@ internal static class InteractionChecks
             }
 
             if (!inputDenied)
+            {
                 await ClickCheckAsync(entries, scenario, panel, expectedHosts, outputDirectory);
+                entries.Add(new CheckEntry(scenario, "Input simulasi", CheckStatus.Pass,
+                    "Semua input simulasi diterima."));
+            }
         }
         finally
         {

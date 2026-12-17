@@ -68,14 +68,17 @@ internal static class ExplorerRestartCheck
                 await Task.Delay(100);
             }
 
-            try
+            if (Process.GetProcessesByName("explorer").Length == 0)
             {
-                Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
-                FileNotFoundException)
-            {
-                startError = ex.Message;
+                try
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
+                    FileNotFoundException)
+                {
+                    startError = ex.Message;
+                }
             }
 
             stopwatch.Restart();

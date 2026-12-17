@@ -29,7 +29,9 @@ internal static class NativeMethods
         public uint PlatformId;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string ServicePack;
-        public uint SuiteMask;
+        public ushort ServicePackMajor;
+        public ushort ServicePackMinor;
+        public ushort SuiteMask;
         public byte ProductType;
         public byte Reserved;
     }
