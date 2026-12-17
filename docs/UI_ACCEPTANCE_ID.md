@@ -158,6 +158,32 @@ Persiapan:
 3. Sediakan aplikasi lain untuk mengisi taskbar sampai padat, dan siapkan pengaturan Windows untuk mengubah posisi taskbar serta skala DPI.
 4. Bila memakai alat pihak ketiga yang mempertahankan taskbar Explorer, catat nama dan versinya. Jangan memasang shell replacement baru khusus untuk tes ini.
 
+### Menjalankan harness uji visual
+
+Harness ini menjalankan pemeriksaan otomatis untuk panel taskbar dan menyimpan screenshot. Hasilnya tidak menggantikan penilaian mata pada tampilan panel.
+
+1. Unduh artefak `TaskbarVisualSmoke-win-x64` dari job `dotnet-build` di GitHub Actions, lalu ekstrak `TaskbarVisualSmoke-win-x64.zip` ke folder baru.
+2. Tutup jendela yang berisi data sensitif. Screenshot dapat memuat isi desktop.
+3. Klik dua kali `Jalankan-UjiTaskbar.cmd`. Untuk melihat pesan lengkap, buka Command Prompt di folder itu lalu jalankan `Jalankan-UjiTaskbar.cmd`.
+4. Setelah peringatan muncul, jangan menyentuh keyboard atau mouse sampai uji selesai. Harness mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, Peek, dan klik pada panel.
+5. Buka `laporan.html` di folder `hasil-uji-taskbar-YYYYMMDD-HHMMSS`. Folder itu juga berisi `laporan.json` dan folder `screenshot/`.
+6. Periksa semua item berstatus **Perlu dilihat** beserta gambarnya. Status **Lulus** dan **Gagal** berasal dari pemeriksaan otomatis. Status **Dilewati** disertai alasannya.
+
+Harness tidak membaca atau mengubah `config.json` pengguna. Panel yang diuji adalah panel produksi dengan pengaturan baru di memori.
+
+Argumen yang bisa ditambahkan ke `Jalankan-UjiTaskbar.cmd`:
+
+| Argumen | Fungsi |
+| --- | --- |
+| `--out <folder>` | Menyimpan laporan ke folder tertentu. Tanpa argumen ini, nama folder mengikuti waktu, misalnya `hasil-uji-taskbar-20261217-093000`. |
+| `--mode auto\|embedded\|overlay` | Menjalankan satu mode saja. Tanpa argumen ini, ketiga mode dijalankan. |
+| `--monitor primary\|all` | Membatasi pilihan layar. Tanpa argumen ini, layar utama diuji lebih dulu, lalu semua layar bila ada lebih dari satu taskbar. |
+| `--include-explorer-restart` | Menambahkan uji mulai ulang Explorer. Harness meminta ketikan `ya` sebelum melanjutkan. |
+| `--no-open` | Tidak membuka `laporan.html` di browser setelah uji selesai. |
+| `--no-pause` | Tidak menahan jendela Command Prompt di akhir uji. |
+
+Ulangi uji ini untuk Windows 10 dengan taskbar di kiri, kanan, atas, dan bawah; pengaturan dua monitor dengan DPI berbeda; serta alat pihak ketiga yang mempertahankan taskbar Explorer. Simpan seluruh folder hasil uji dan kirimkan untuk ditinjau. Hasil pemeriksaan otomatis belum membuktikan kerapian tampilan, kontras, atau animasi Peek sampai screenshot dan item **Perlu dilihat** diperiksa.
+
 | ID | Tindakan | Hasil yang diharapkan | Hasil Anda |
 |---|---|---|---|
 | T01 | Pada mode **Otomatis**, tampilkan beberapa jadwal lalu tekan Win+D beberapa kali. | Panel tetap terlihat bersama taskbar, tidak hilang terus-menerus, dan kembali ke posisi semula setelah Show Desktop ditutup. | Belum diuji |
