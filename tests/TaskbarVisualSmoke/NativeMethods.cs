@@ -232,6 +232,9 @@ internal static class NativeMethods
     private static extern bool GetCursorPos(out NativePoint point);
 
     [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
@@ -460,23 +463,65 @@ internal static class NativeMethods
         return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>()) == (uint)inputs.Count;
     }
 
-    /// <summary>Moves the cursor to a virtual-screen point and clicks the left button.</summary>
+    /// <summary>Result of one synthetic left click attempt.</summary>
+    internal readonly record struct MouseClickResult(
+        bool Accepted, int Error, bool CursorLanded, int ActualX, int ActualY);
+
+    /// <summary>Moves the cursor to a virtual-screen point and clicks the left button in steps.</summary>
     /// <param name="x">X coordinate in physical screen pixels.</param>
     /// <param name="y">Y coordinate in physical screen pixels.</param>
-    /// <returns>True when the move, down, and up events were all accepted.</returns>
-    internal static bool SendLeftClickAt(int x, int y)
+    /// <returns>Whether the click was accepted and where the cursor actually landed.</returns>
+    internal static async Task<MouseClickResult> SendLeftClickAtAsync(int x, int y)
     {
         Rect screen = GetVirtualScreenBounds();
-        if (screen.Width <= 1 || screen.Height <= 1) return false;
+        if (screen.Width <= 1 || screen.Height <= 1) return new(false, 0, false, 0, 0);
+        // Send the move, button down, and button up as separate calls with gaps.
+        // A single SendInput batch can deliver the click to the window under the
+        // old cursor position while the shell is still processing the warp.
+        bool moved = SendMouseMoveAbsolute(screen, x, y);
+        await Task.Delay(140);
+        if (!GetCursorPosition(out int actualX, out int actualY))
+            return new(false, Marshal.GetLastWin32Error(), false, 0, 0);
+        bool landed = Math.Abs(actualX - x) <= 2 && Math.Abs(actualY - y) <= 2;
+        if (moved && !landed)
+        {
+            moved = SendMouseMoveAbsolute(screen, x, y);
+            await Task.Delay(140);
+            if (GetCursorPosition(out actualX, out actualY))
+                landed = Math.Abs(actualX - x) <= 2 && Math.Abs(actualY - y) <= 2;
+        }
+        if (!moved || !landed) return new(false, Marshal.GetLastWin32Error(), landed, actualX, actualY);
+        Input[] down = [CreateMouseInput(0x0002, 0, 0)]; // MOUSEEVENTF_LEFTDOWN
+        if (SendInput(1, down, Marshal.SizeOf<Input>()) != 1)
+            return new(false, Marshal.GetLastWin32Error(), true, actualX, actualY);
+        await Task.Delay(70);
+        Input[] up = [CreateMouseInput(0x0004, 0, 0)]; // MOUSEEVENTF_LEFTUP
+        if (SendInput(1, up, Marshal.SizeOf<Input>()) != 1)
+            return new(false, Marshal.GetLastWin32Error(), true, actualX, actualY);
+        return new(true, 0, true, actualX, actualY);
+    }
+
+    private static bool SendMouseMoveAbsolute(Rect screen, int x, int y)
+    {
         int normalizedX = (int)Math.Round((x - screen.Left) * 65535.0 / (screen.Width - 1));
         int normalizedY = (int)Math.Round((y - screen.Top) * 65535.0 / (screen.Height - 1));
-        Input[] inputs =
-        [
-            CreateMouseInput(0x0001 | 0x8000 | 0x4000, normalizedX, normalizedY), // MOVE|ABSOLUTE|VIRTUALDESK
-            CreateMouseInput(0x0002, 0, 0), // MOUSEEVENTF_LEFTDOWN
-            CreateMouseInput(0x0004, 0, 0)  // MOUSEEVENTF_LEFTUP
-        ];
-        return SendInput(3, inputs, Marshal.SizeOf<Input>()) == 3;
+        Input[] inputs = [CreateMouseInput(0x0001 | 0x8000 | 0x4000, normalizedX, normalizedY)];
+        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+    }
+
+    /// <summary>Describes the window currently under a screen point for failure details.</summary>
+    /// <param name="x">X coordinate in physical screen pixels.</param>
+    /// <param name="y">Y coordinate in physical screen pixels.</param>
+    /// <returns>Class name, process id, and title of the window at the point.</returns>
+    internal static string DescribeWindowAt(int x, int y)
+    {
+        IntPtr window = WindowFromPoint(new NativePoint { X = x, Y = y });
+        if (window == IntPtr.Zero) return "tidak ada jendela";
+        GetWindowThreadProcessId(window, out uint processId);
+        string className = GetWindowClassName(window);
+        string title = GetWindowTitle(window);
+        return $"kelas '{className}' pid {processId}" +
+            (string.IsNullOrEmpty(title) ? "" : $" judul '{title}'");
     }
 
     /// <summary>Reads the Win32 error code of the last failed input call.</summary>

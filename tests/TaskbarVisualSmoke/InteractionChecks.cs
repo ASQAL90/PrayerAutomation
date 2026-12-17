@@ -82,10 +82,10 @@ internal static class InteractionChecks
             if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkD)))
             {
                 desktopShownByHarness = true;
-                await Task.Delay(600);
+                await Task.Delay(700);
+                StepResult step = await WaitForStablePanelAsync(panel, expectedHosts, RecoveryTimeout);
                 AddScreenshot(entries, scenario, "win-d-buka", screenBounds, outputDirectory,
                     "Win+D membuka desktop; panel harus tetap terlihat bersama taskbar");
-                StepResult step = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
                 entries.Add(new CheckEntry(scenario, "Win+D buka", step.Visible ? CheckStatus.Pass : CheckStatus.Fail,
                     step.Visible
                         ? $"Panel tetap terlihat dan berada di dalam host dalam {FormatSeconds(step.ElapsedMs)} dtk."
@@ -95,7 +95,8 @@ internal static class InteractionChecks
             if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkD)))
             {
                 desktopShownByHarness = false;
-                StepResult step = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+                await Task.Delay(500);
+                StepResult step = await WaitForStablePanelAsync(panel, expectedHosts, RecoveryTimeout);
                 AddScreenshot(entries, scenario, "win-d-tutup", screenBounds, outputDirectory,
                     "Win+D menutup desktop; panel kembali ke posisi semula");
                 entries.Add(new CheckEntry(scenario, "Win+D tutup", step.Visible ? CheckStatus.Pass : CheckStatus.Fail,
@@ -104,49 +105,25 @@ internal static class InteractionChecks
                         : $"Panel tidak kembali dalam {FormatSeconds(step.ElapsedMs)} dtk: {step.Reason}"));
             }
 
-            if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkS)))
+            if (!inputDenied)
             {
-                await Task.Delay(800);
-                StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                AddScreenshot(entries, scenario, "search", screenBounds, outputDirectory,
-                    "Win+S membuka Search; panel taskbar tidak terpotong");
-                if (!Track(await SendEscapeAsync())) inputDenied = true;
-                StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                bool ok = during.Visible && after.Visible;
-                entries.Add(new CheckEntry(scenario, "Win+S dan Esc", ok ? CheckStatus.Pass : CheckStatus.Fail,
-                    ok
-                        ? $"Panel terlihat saat Search dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
-                        : DescribeFailure(during, after, "Search", "Esc")));
+                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                    outputDirectory, "Win+S dan Esc", "Search", () => SendShortcutAsync(VkLWin, VkS),
+                    "search", "Win+S membuka Search; panel taskbar tidak terpotong", Track);
             }
 
-            if (!inputDenied && Track(await SendShortcutAsync(VkLWin, VkTab)))
+            if (!inputDenied)
             {
-                await Task.Delay(800);
-                StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                AddScreenshot(entries, scenario, "task-view", screenBounds, outputDirectory,
-                    "Win+Tab membuka Task View; panel taskbar tidak terpotong");
-                if (!Track(await SendEscapeAsync())) inputDenied = true;
-                StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                bool ok = during.Visible && after.Visible;
-                entries.Add(new CheckEntry(scenario, "Win+Tab dan Esc", ok ? CheckStatus.Pass : CheckStatus.Fail,
-                    ok
-                        ? $"Panel terlihat saat Task View dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
-                        : DescribeFailure(during, after, "Task View", "Esc")));
+                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                    outputDirectory, "Win+Tab dan Esc", "Task View", () => SendShortcutAsync(VkLWin, VkTab),
+                    "task-view", "Win+Tab membuka Task View; panel taskbar tidak terpotong", Track);
             }
 
-            if (!inputDenied && Track(await SendKeyPressAsync(VkLWin)))
+            if (!inputDenied)
             {
-                await Task.Delay(600);
-                StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                AddScreenshot(entries, scenario, "start", screenBounds, outputDirectory,
-                    "Tombol Start terbuka; panel taskbar tidak terpotong");
-                if (!Track(await SendEscapeAsync())) inputDenied = true;
-                StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
-                bool ok = during.Visible && after.Visible;
-                entries.Add(new CheckEntry(scenario, "Tombol Start dan Esc", ok ? CheckStatus.Pass : CheckStatus.Fail,
-                    ok
-                        ? $"Panel terlihat saat Start dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
-                        : DescribeFailure(during, after, "Start", "Esc")));
+                inputDenied = !await RunFlyoutCheckAsync(entries, scenario, panel, expectedHosts, screenBounds,
+                    outputDirectory, "Tombol Start dan Esc", "Start", () => SendKeyPressAsync(VkLWin),
+                    "start", "Tombol Start terbuka; panel taskbar tidak terpotong", Track);
             }
 
             if (!inputDenied)
@@ -307,14 +284,12 @@ internal static class InteractionChecks
         int countBefore = panel.OpenDetailCount;
         int centerX = (int)Math.Round(target.Bounds.Left + target.Bounds.Width / 2);
         int centerY = (int)Math.Round(target.Bounds.Top + target.Bounds.Height / 2);
-        bool clicked = false;
+        NativeMethods.MouseClickResult clickResult;
         bool visible = false;
         bool focusOk = false;
-        int clickError = 0;
         try
         {
-            clicked = NativeMethods.SendLeftClickAt(centerX, centerY);
-            if (!clicked) clickError = NativeMethods.GetLastInputError();
+            clickResult = await NativeMethods.SendLeftClickAtAsync(centerX, centerY);
             await Task.Delay(400);
             visible = CheckVisibleInside(panel, [targetHost]).Visible;
             focusOk = NativeMethods.GetForegroundWindowHandle() == foregroundBefore;
@@ -331,11 +306,15 @@ internal static class InteractionChecks
         AddScreenshot(entries, scenario, "klik-panel", hostBounds, outputDirectory,
             "Klik panel; detail harus terbuka dan panel tidak merebut fokus");
 
-        if (!clicked)
+        if (!clickResult.Accepted)
         {
+            string cursorDetail = clickResult.CursorLanded
+                ? $"kursor mendarat di ({clickResult.ActualX},{clickResult.ActualY})"
+                : $"kursor mendarat di ({clickResult.ActualX},{clickResult.ActualY}), bukan ({centerX},{centerY})";
             entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
                 $"Klik panel ditolak: SendInput mouse gagal di ({centerX},{centerY}) " +
-                $"(kode {clickError}); pastikan jendela uji aktif dan desktop tidak terkunci."));
+                $"(kode {clickResult.Error}; {cursorDetail}); " +
+                $"jendela di titik: {NativeMethods.DescribeWindowAt(centerX, centerY)}."));
             return false;
         }
         if (countOk && visible && focusOk)
@@ -348,6 +327,11 @@ internal static class InteractionChecks
         if (!countOk) problems.Add($"callback Detail dipanggil {panel.OpenDetailCount - countBefore} kali");
         if (!visible) problems.Add("panel tidak terlihat setelah klik");
         if (!focusOk) problems.Add("fokus jendela depan berpindah");
+        if (!countOk)
+        {
+            problems.Add($"jendela di ({centerX},{centerY}): {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
+                $"handle panel 0x{target.Handle.ToInt64():X}");
+        }
         entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
             string.Join("; ", problems)));
         return true;
@@ -387,20 +371,15 @@ internal static class InteractionChecks
         int clickX = (int)Math.Round(buttonBounds.Left + buttonBounds.Width / 2);
         int clickY = (int)Math.Round(buttonBounds.Top + buttonBounds.Height / 2);
         bool saved = NativeMethods.GetCursorPosition(out int savedX, out int savedY);
-        bool clicked = false;
-        int clickError = 0;
+        NativeMethods.MouseClickResult clickResult;
         bool flyoutOpened = false;
         StepResult during = default;
         try
         {
-            clicked = NativeMethods.SendLeftClickAt(clickX, clickY);
-            if (!clicked)
+            clickResult = await NativeMethods.SendLeftClickAtAsync(clickX, clickY);
+            if (clickResult.Accepted)
             {
-                clickError = NativeMethods.GetLastInputError();
-            }
-            else
-            {
-                flyoutOpened = await WaitForOverflowWindowAsync(host.ProcessId, true, TimeSpan.FromSeconds(2));
+                flyoutOpened = await WaitForOverflowWindowAsync(host.ProcessId, true, TimeSpan.FromSeconds(4));
                 await Task.Delay(250);
                 if (flyoutOpened) flyoutOpened = await WaitForOverflowWindowAsync(host.ProcessId, true, TimeSpan.FromMilliseconds(100));
                 if (flyoutOpened) during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
@@ -411,13 +390,14 @@ internal static class InteractionChecks
             if (saved) NativeMethods.SetCursorPosition(savedX, savedY);
         }
 
-        if (!track(clicked)) return;
+        if (!track(clickResult.Accepted)) return;
         if (!flyoutOpened)
         {
             AddScreenshot(entries, scenario, "systray-tidak-terbuka", screenBounds, outputDirectory,
                 "Klik tombol ikon tersembunyi; flyout systray tidak terdeteksi");
             entries.Add(new CheckEntry(scenario, "Systray terbuka", CheckStatus.Fail,
-                "Tombol ikon tersembunyi diklik, tetapi flyout systray tidak terdeteksi dalam 2 dtk."));
+                $"Tombol ikon tersembunyi diklik di ({clickX},{clickY}), tetapi flyout systray tidak terdeteksi " +
+                $"dalam 4 dtk. Jendela di titik klik: {NativeMethods.DescribeWindowAt(clickX, clickY)}."));
             return;
         }
 
@@ -523,6 +503,117 @@ internal static class InteractionChecks
         return found;
     }
 
+    private static readonly string[] ShellProcessNames =
+        ["explorer", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost"];
+    private static readonly TimeSpan ShellFlyoutTimeout = TimeSpan.FromSeconds(5);
+
+    private static async Task<bool> RunFlyoutCheckAsync(
+        List<CheckEntry> entries,
+        string scenario,
+        PanelHarness panel,
+        IReadOnlyList<TaskbarHostInfo> expectedHosts,
+        Rect screenBounds,
+        string outputDirectory,
+        string checkName,
+        string label,
+        Func<Task<bool>> sendOpen,
+        string screenshotName,
+        string caption,
+        Func<bool, bool> track)
+    {
+        HashSet<IntPtr> before = VisibleShellWindows();
+        if (!track(await sendOpen())) return false;
+        // Wait for the shell flyout itself to appear before judging the panel.
+        // Search, Start, and Task View can be slow on their first cold open.
+        (bool opened, HashSet<IntPtr> flyoutWindows) =
+            await WaitForShellFlyoutAsync(before, ShellFlyoutTimeout);
+        if (!opened) await Task.Delay(500);
+        StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+        AddScreenshot(entries, scenario, screenshotName, screenBounds, outputDirectory, caption);
+        bool escapeAccepted = await CloseShellFlyoutAsync(flyoutWindows, opened);
+        if (!track(escapeAccepted)) return false;
+        StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+        bool ok = during.Visible && after.Visible;
+        string detail = ok
+            ? opened
+                ? $"Flyout {label} terdeteksi terbuka; panel terlihat dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
+                : $"Panel terlihat saat {label} dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk; " +
+                  "jendela flyout tidak terdeteksi lewat daftar jendela shell."
+            : DescribeFailure(during, after, label, "Esc") +
+              (opened ? "" : $"; flyout {label} tidak terdeteksi terbuka");
+        entries.Add(new CheckEntry(scenario, checkName, ok ? CheckStatus.Pass : CheckStatus.Fail, detail));
+        return true;
+    }
+
+    private static HashSet<IntPtr> VisibleShellWindows()
+    {
+        var windows = new HashSet<IntPtr>();
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            if (!NativeMethods.IsWindowDisplayed(window)) return true;
+            NativeMethods.GetWindowThreadProcessId(window, out uint processId);
+            string processName;
+            try { processName = Process.GetProcessById((int)processId).ProcessName; }
+            catch (ArgumentException) { return true; }
+            if (!ShellProcessNames.Contains(processName, StringComparer.OrdinalIgnoreCase)) return true;
+            if (NativeMethods.GetWindowClassName(window).Length == 0) return true;
+            windows.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return windows;
+    }
+
+    private static async Task<(bool Opened, HashSet<IntPtr> Windows)> WaitForShellFlyoutAsync(
+        HashSet<IntPtr> before,
+        TimeSpan timeout)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (true)
+        {
+            HashSet<IntPtr> now = VisibleShellWindows();
+            HashSet<IntPtr> added = now.Where(window => !before.Contains(window)).ToHashSet();
+            if (added.Count > 0) return (true, added);
+            if (stopwatch.Elapsed >= timeout) return (false, []);
+            await Task.Delay(80);
+        }
+    }
+
+    private static async Task<bool> CloseShellFlyoutAsync(HashSet<IntPtr> flyoutWindows, bool opened)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (!await SendEscapeAsync()) return false;
+            if (!opened) return true;
+            if (await WaitForShellWindowsClosedAsync(flyoutWindows, TimeSpan.FromMilliseconds(1200))) return true;
+        }
+        return false;
+    }
+
+    private static async Task<bool> WaitForShellWindowsClosedAsync(HashSet<IntPtr> flyoutWindows, TimeSpan timeout)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (true)
+        {
+            bool stillDisplayed = flyoutWindows.Any(window =>
+                NativeMethods.IsWindow(window) && NativeMethods.IsWindowDisplayed(window));
+            if (!stillDisplayed) return true;
+            if (stopwatch.Elapsed >= timeout) return false;
+            await Task.Delay(80);
+        }
+    }
+
+    private static async Task<StepResult> WaitForStablePanelAsync(
+        PanelHarness panel,
+        IReadOnlyList<TaskbarHostInfo> expectedHosts,
+        TimeSpan timeout)
+    {
+        StepResult step = await WaitForPanelAsync(panel, expectedHosts, timeout);
+        if (!step.Visible) return step;
+        await Task.Delay(250);
+        (bool stillVisible, string reason) = CheckVisibleInside(panel, expectedHosts);
+        return stillVisible ? step : new StepResult(false, step.ElapsedMs, $"sempat terlihat lalu {reason}");
+    }
+
     private static async Task<StepResult> WaitForPanelAsync(
         PanelHarness panel,
         IReadOnlyList<TaskbarHostInfo> expectedHosts,
@@ -549,7 +640,13 @@ internal static class InteractionChecks
         {
             PanelWindow? match = windows.FirstOrDefault(window =>
                 window.Host == host.Handle && NativeMethods.IsWindowVisible(window.Handle));
-            if (match is null) return (false, $"panel tidak terlihat untuk {host.ClassName}");
+            if (match is null)
+            {
+                PanelWindow? hidden = windows.FirstOrDefault(window => window.Host == host.Handle);
+                return (false, hidden is null
+                    ? $"jendela panel tidak ditemukan untuk {host.ClassName}"
+                    : $"panel tersembunyi (WS_VISIBLE mati) untuk {host.ClassName}");
+            }
             if (!NativeMethods.IsWindowDisplayed(match.Handle))
                 return (false, $"panel {NativeMethods.DescribeDisplayState(match.Handle)} untuk {host.ClassName}");
             Rect hostBounds = NativeMethods.TryGetWindowRect(host.Handle, out Rect current) ? current : host.Bounds;
