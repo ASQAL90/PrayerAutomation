@@ -140,6 +140,33 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsIconic(IntPtr window);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
+
+    /// <summary>Checks whether a window is visible, not minimized, and not cloaked by DWM.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>True when the window is actually painted on screen.</returns>
+    internal static bool IsWindowDisplayed(IntPtr window) =>
+        DescribeDisplayState(window) == "tampil";
+
+    /// <summary>Describes why a window is not painted on screen, or "tampil" when it is.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Short Indonesian state label for report details.</returns>
+    internal static string DescribeDisplayState(IntPtr window)
+    {
+        if (!IsWindowVisible(window)) return "tidak terlihat (WS_VISIBLE mati)";
+        if (IsIconic(window)) return "terminimize";
+        // DWMWA_CLOAKED (14) is nonzero when DWM hides the window, e.g. during
+        // Show Desktop or virtual-desktop switches.
+        if (DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+            return $"ter-cloak DWM (0x{cloaked:X})";
+        return "tampil";
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsChild(IntPtr parent, IntPtr window);
 
     [DllImport("user32.dll")]
@@ -203,6 +230,12 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vk);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
@@ -414,17 +447,28 @@ internal static class NativeMethods
         return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>()) == (uint)inputs.Count;
     }
 
-    /// <summary>Sends a left mouse click at the current cursor position.</summary>
-    /// <returns>True when both the down and up events were accepted.</returns>
-    internal static bool SendLeftClick()
+    /// <summary>Moves the cursor to a virtual-screen point and clicks the left button.</summary>
+    /// <param name="x">X coordinate in physical screen pixels.</param>
+    /// <param name="y">Y coordinate in physical screen pixels.</param>
+    /// <returns>True when the move, down, and up events were all accepted.</returns>
+    internal static bool SendLeftClickAt(int x, int y)
     {
+        Rect screen = GetVirtualScreenBounds();
+        if (screen.Width <= 1 || screen.Height <= 1) return false;
+        int normalizedX = (int)Math.Round((x - screen.Left) * 65535.0 / (screen.Width - 1));
+        int normalizedY = (int)Math.Round((y - screen.Top) * 65535.0 / (screen.Height - 1));
         Input[] inputs =
         [
-            CreateMouseInput(0x0002), // MOUSEEVENTF_LEFTDOWN
-            CreateMouseInput(0x0004)  // MOUSEEVENTF_LEFTUP
+            CreateMouseInput(0x0001 | 0x8000 | 0x4000, normalizedX, normalizedY), // MOVE|ABSOLUTE|VIRTUALDESK
+            CreateMouseInput(0x0002, 0, 0), // MOUSEEVENTF_LEFTDOWN
+            CreateMouseInput(0x0004, 0, 0)  // MOUSEEVENTF_LEFTUP
         ];
-        return SendInput(2, inputs, Marshal.SizeOf<Input>()) == 2;
+        return SendInput(3, inputs, Marshal.SizeOf<Input>()) == 3;
     }
+
+    /// <summary>Reads the Win32 error code of the last failed input call.</summary>
+    /// <returns>Win32 error code.</returns>
+    internal static int GetLastInputError() => Marshal.GetLastWin32Error();
 
     /// <summary>Moves the cursor to physical screen coordinates.</summary>
     /// <param name="x">X coordinate.</param>
@@ -453,31 +497,45 @@ internal static class NativeMethods
     /// <returns>Foreground window handle, or zero when none.</returns>
     internal static IntPtr GetForegroundWindowHandle() => GetForegroundWindow();
 
-    private static Input CreateKeyInput(ushort vk, bool keyDown) => new()
-    {
-        Type = 1, // INPUT_KEYBOARD
-        Union = new InputUnion
-        {
-            Keyboard = new KeyboardInput
-            {
-                Vk = vk,
-                Scan = 0,
-                Flags = keyDown ? 0u : 0x0002u, // KEYEVENTF_KEYUP
-                Time = 0,
-                ExtraInfo = IntPtr.Zero
-            }
-        }
-    };
+    /// <summary>Checks whether a virtual key is currently reported as down.</summary>
+    /// <param name="vk">Virtual-key code.</param>
+    /// <returns>True when the high bit of GetAsyncKeyState is set.</returns>
+    internal static bool IsKeyDown(ushort vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private static Input CreateMouseInput(uint flags) => new()
+    private static Input CreateKeyInput(ushort vk, bool keyDown)
+    {
+        const uint KeyUp = 0x0002;
+        const uint ExtendedKey = 0x0001;
+        uint flags = keyDown ? 0u : KeyUp;
+        // Right-side modifiers are extended keys; sending the flag keeps the
+        // scancode paired with the correct physical key for shell hooks.
+        if (vk is 0xA3 or 0xA5 or 0x5C) flags |= ExtendedKey;
+        return new Input
+        {
+            Type = 1, // INPUT_KEYBOARD
+            Union = new InputUnion
+            {
+                Keyboard = new KeyboardInput
+                {
+                    Vk = vk,
+                    Scan = (ushort)MapVirtualKey(vk, 0),
+                    Flags = flags,
+                    Time = 0,
+                    ExtraInfo = IntPtr.Zero
+                }
+            }
+        };
+    }
+
+    private static Input CreateMouseInput(uint flags, int dx, int dy) => new()
     {
         Type = 0, // INPUT_MOUSE
         Union = new InputUnion
         {
             Mouse = new MouseInput
             {
-                Dx = 0,
-                Dy = 0,
+                Dx = dx,
+                Dy = dy,
                 MouseData = 0,
                 Flags = flags,
                 Time = 0,

@@ -23,10 +23,14 @@ internal static class AttachChecks
         while (DateTime.UtcNow < deadline)
         {
             windows = panel.FindPanelWindows(allHosts);
-            if (selectedHosts.Any(host => windows.Any(window => window.Host == host.Handle))) break;
+            if (selectedHosts.All(host => windows.Any(window =>
+                window.Host == host.Handle && NativeMethods.IsWindowDisplayed(window.Handle)))) break;
             await Task.Delay(100);
         }
         windows = panel.FindPanelWindows(allHosts);
+        // Let the WPF visual finish its first paint before the taskbar screenshot.
+        if (windows.Any(window => NativeMethods.IsWindowDisplayed(window.Handle)))
+            await Task.Delay(300);
         panel.RefreshRendererMode();
         IReadOnlyList<string> statuses = panel.StatusMessages;
         var entries = new List<CheckEntry>();
@@ -158,7 +162,8 @@ internal static class AttachChecks
     private static CheckEntry EvaluateWindow(string scenario, TaskbarHostInfo host, PanelWindow window)
     {
         var problems = new List<string>();
-        if (!NativeMethods.IsWindowVisible(window.Handle)) problems.Add("jendela tidak terlihat");
+        string displayState = NativeMethods.DescribeDisplayState(window.Handle);
+        if (displayState != "tampil") problems.Add($"jendela {displayState}");
         NativeMethods.GetWindowThreadProcessId(window.Handle, out uint processId);
         if (processId != (uint)Environment.ProcessId)
             problems.Add($"proses jendela {processId} bukan proses harness");
@@ -184,11 +189,12 @@ internal static class AttachChecks
         }
         else if (window.IsOverlay)
         {
-            if (NativeMethods.IsChild(host.Handle, window.Handle) ||
-                NativeMethods.GetParent(window.Handle) == host.Handle)
-                problems.Add("jendela overlay menjadi child host");
+            // An owned popup has the host as GW_OWNER/GetParent; only WS_CHILD or a real
+            // parent link (GA_PARENT) would make it a child of the taskbar.
             if ((style & WsPopup) == 0) problems.Add("WS_POPUP tidak aktif");
             if ((style & WsChild) != 0) problems.Add("WS_CHILD aktif pada overlay");
+            if (NativeMethods.GetAncestor(window.Handle, 1) == host.Handle)
+                problems.Add("jendela overlay menjadi child host");
             if ((exStyle & OverlayRequiredExtended) != OverlayRequiredExtended)
                 problems.Add($"extended style overlay tidak lengkap (0x{exStyle:X8})");
             IntPtr owner = NativeMethods.GetOwner(window.Handle);

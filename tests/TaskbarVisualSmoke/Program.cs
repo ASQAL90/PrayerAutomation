@@ -50,10 +50,12 @@ internal static class Program
             }
             finally
             {
+                InteractionChecks.ReleaseHeldKeysNow();
                 application.Shutdown();
             }
         };
         application.Run();
+        InteractionChecks.ReleaseHeldKeysNow();
         return exitCode;
     }
 
@@ -84,7 +86,8 @@ internal static class Program
             : usable.Count > 1 ? ["primary", "all"] : ["primary"];
 
         Console.WriteLine("PERINGATAN: uji ini akan mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, dan Peek. " +
-            "Jangan menyentuh keyboard atau mouse. Uji dimulai dalam 3 detik.");
+            "Jangan menyentuh keyboard atau mouse. Uji dimulai dalam 3 detik. " +
+            "Jika tombol Windows terasa tertahan setelah uji, tekan Ctrl+Alt+Del lalu Esc.");
         await Task.Delay(3000);
 
         bool restartRequested = options.IncludeExplorerRestart;

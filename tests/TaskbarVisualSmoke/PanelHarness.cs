@@ -127,8 +127,7 @@ internal sealed class PanelHarness : IDisposable
             if (NativeMethods.GetAncestor(window, 2) != window) return true;
             if (!NativeMethods.TryGetWindowRect(window, out Rect bounds)) return true;
             IntPtr owner = NativeMethods.GetOwner(window);
-            if (owner != IntPtr.Zero && !hostHandles.Contains(owner)) return true;
-            IntPtr host = owner != IntPtr.Zero ? owner : MatchHost(hosts, bounds);
+            IntPtr host = hostHandles.Contains(owner) ? owner : MatchHost(hosts, bounds);
             uint style = NativeMethods.GetWindowStyle(window);
             uint exStyle = NativeMethods.GetWindowExStyle(window);
             windows.Add(new PanelWindow(
