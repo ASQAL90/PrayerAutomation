@@ -147,7 +147,35 @@ Uji F02–F03 memakai jaringan yang tersedia di PC uji; jangan mengirim kredensi
 
 **Probe 2.9.5:** ekstrak ZIP, buka folder `diagnostik`, lalu jalankan `Cek-GambarLockScreen.cmd` pada mode **Picture**, **Spotlight**, dan **Slideshow** (satu folder hasil per mode). Probe v3 mencoba beberapa jalur baca dan melaporkan objek stream terpisah dari byte yang benar-benar terbaca, ukuran/hash/dimensi, folder Slideshow, serta `stream_matches_original_image=ya/tidak/tidak diketahui`. Probe tidak menulis `SetImageStreamAsync`, tidak mengubah registry, dan tidak menghapus riwayat. Kirim folder `lockscreen-probe-*` beserta `hasil.txt`; gambar `gambar-lock-screen.*` hanya perlu dikirim bila Anda bersedia. Hasil ketiga mode menentukan apakah bridge memakai gambar stream, gambar bawaan, atau perlu ditinjau ulang.
 
-## F. Jika hasil tidak sesuai
+## F. Panel taskbar 2.9.9 — visual=unverified
+
+Bagian ini menguji panel taskbar yang sekarang dicoba sebagai jendela anak milik taskbar Explorer. Hasil visual di Windows 10 dan Windows 11 belum dibuktikan oleh kompilasi atau smoke test. Jalankan di PC uji Windows, catat versi Windows dan hasil tiap baris, lalu ubah **Hasil Anda** hanya setelah pengujian selesai.
+
+Persiapan:
+
+1. Aktifkan **Tampilkan jadwal di taskbar** dan pilih lokasi yang jadwalnya tidak sedang penuh.
+2. Mulai dengan **Mode panel taskbar** = **Otomatis**, lalu simpan dan jalankan ulang aplikasi.
+3. Sediakan aplikasi lain untuk mengisi taskbar sampai padat, dan siapkan pengaturan Windows untuk mengubah posisi taskbar serta skala DPI.
+4. Bila memakai alat pihak ketiga yang mempertahankan taskbar Explorer, catat nama dan versinya. Jangan memasang shell replacement baru khusus untuk tes ini.
+
+| ID | Tindakan | Hasil yang diharapkan | Hasil Anda |
+|---|---|---|---|
+| T01 | Pada mode **Otomatis**, tampilkan beberapa jadwal lalu tekan Win+D beberapa kali. | Panel tetap terlihat bersama taskbar, tidak hilang terus-menerus, dan kembali ke posisi semula setelah Show Desktop ditutup. | Belum diuji |
+| T02 | Buka Search, Task View, Start menu, lalu arahkan kursor ke tombol Peek di ujung taskbar. | Panel tidak tertutup oleh jendela tersebut dan tetap di dalam batas taskbar. | Belum diuji |
+| T03 | Buka beberapa aplikasi sampai taskbar penuh, lalu tutup sebagian. | Panel menyempit atau meringkas saat ruang sempit, lalu tampil lagi saat ruang cukup. Ikon dan urutan tombol taskbar tidak bergeser. | Belum diuji |
+| T04 | Klik panel beberapa kali. | Jendela Detail terbuka tanpa memindahkan fokus secara tidak sengaja, dan panel tetap berada di taskbar. | Belum diuji |
+| T05 | Pindahkan taskbar ke kiri, kanan, atas, lalu bawah; ulangi dengan perataan ikon kiri dan tengah. | Panel mengikuti posisi dan perataan taskbar, tidak keluar dari batas layar, dan area taskbar lain tetap bisa diklik. | Belum diuji |
+| T06 | Gunakan dua monitor dengan skala DPI berbeda, dengan **Tampilkan di** = **Semua layar**. | Panel di setiap taskbar tampil pada ukuran dan posisi yang benar, tidak terpotong, dan tidak menumpuk di satu monitor. | Belum diuji |
+| T07 | Dengan pengaturan yang sama, buka Pengaturan dan pilih **Tampilkan di** = **Layar utama**, lalu kembali ke **Semua layar**. | Hanya panel di layar utama yang tampil pada pilihan pertama; panel monitor lain muncul lagi tanpa mengganggu panel utama. | Belum diuji |
+| T08 | Mulai ulang Explorer (Task Manager → Restart Windows Explorer). | Panel hilang bersama taskbar lalu muncul kembali setelah Explorer siap. Tidak ada panel mengambang di posisi lama. Log memuat `taskbar.host-attach` dan `taskbar.recovery` tanpa path atau nama pengguna. | Belum diuji |
+| T09 | Ulangi T01–T04 dengan **Mode panel taskbar** = **Di dalam taskbar**. | Panel memakai jendela anak. Bila embedded tidak tersedia di komputer itu, panel tidak berpindah ke hamparan dan status menjelaskan bahwa panel di dalam taskbar tidak tersedia. | Belum diuji |
+| T10 | Ulangi T01–T04 dengan **Mode panel taskbar** = **Hamparan sementara**. | Panel memakai hamparan di atas taskbar. Bila posisi taskbar tidak bisa diverifikasi, panel disembunyikan dan status menjelaskannya. | Belum diuji |
+| T11 | Pada alat pihak ketiga yang mempertahankan taskbar Explorer, ulangi T01–T04 pada mode **Otomatis**. Pada shell replacement penuh, cukup amati hasilnya. | Alat yang mempertahankan taskbar Explorer diperlakukan seperti Explorer. Shell replacement penuh memakai hamparan bila posisi taskbar terverifikasi, atau menyembunyikan panel dengan status; tidak ada panel mengambang basi. | Belum diuji |
+| T12 | Hapus `taskbar_widget_host_mode` dari `config.json` atau ganti dengan `popup`, lalu buka aplikasi dan simpan pengaturan. | Aplikasi memakai mode **Otomatis**, tetap membuka pengaturan lain dengan normal, dan menulis `taskbar_widget_host_mode = "auto"` tanpa kunci `taskbar_widget_mode`. | Belum diuji |
+
+Batas klaim: T01–T12 belum dijalankan. Jangan menulis Windows 10 atau Windows 11 lulus sampai semua baris yang relevan dicatat di PC Windows. Rincian perilaku dan cakupan ada di [TASKBAR_COMPATIBILITY_ID.md](TASKBAR_COMPATIBILITY_ID.md).
+
+## G. Jika hasil tidak sesuai
 
 1. Catat ID checklist, versi/folder portable, mode awal, waktu event, tindakan, dan teks status.
 2. Jangan mengaktifkan administrator, menghapus jurnal, atau menambahkan helper EXE sebagai workaround.
