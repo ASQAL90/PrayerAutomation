@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 
 /// <summary>Simulates taskbar-sensitive shortcuts, a panel click, and cleanup.</summary>
 internal static class InteractionChecks
@@ -145,6 +147,12 @@ internal static class InteractionChecks
                     ok
                         ? $"Panel terlihat saat Start dan kembali dalam {FormatSeconds(after.ElapsedMs)} dtk."
                         : DescribeFailure(during, after, "Start", "Esc")));
+            }
+
+            if (!inputDenied)
+            {
+                await SystrayCheckAsync(
+                    entries, scenario, panel, expectedHosts, screenBounds, outputDirectory, Track);
             }
 
             if (!inputDenied)
@@ -343,6 +351,176 @@ internal static class InteractionChecks
         entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
             string.Join("; ", problems)));
         return true;
+    }
+
+    private static async Task SystrayCheckAsync(
+        List<CheckEntry> entries,
+        string scenario,
+        PanelHarness panel,
+        IReadOnlyList<TaskbarHostInfo> expectedHosts,
+        Rect screenBounds,
+        string outputDirectory,
+        Func<bool, bool> track)
+    {
+        TaskbarHostInfo? host = expectedHosts
+            .OrderBy(candidate => candidate.IsPrimary ? 0 : 1)
+            .FirstOrDefault();
+        if (host is null) return;
+
+        AutomationElement? button = FindSystrayOverflowButton(host);
+        if (button is null)
+        {
+            entries.Add(new CheckEntry(scenario, "Systray terbuka", CheckStatus.NeedsReview,
+                "Tombol ikon tersembunyi tidak ditemukan lewat UI Automation; " +
+                "mungkin tidak ada ikon tersembunyi atau tata letak taskbar berbeda."));
+            return;
+        }
+
+        Rect buttonBounds = button.Current.BoundingRectangle;
+        if (buttonBounds.IsEmpty || buttonBounds.Width < 1 || buttonBounds.Height < 1)
+        {
+            entries.Add(new CheckEntry(scenario, "Systray terbuka", CheckStatus.NeedsReview,
+                "Tombol ikon tersembunyi ditemukan tetapi kotak layarnya kosong."));
+            return;
+        }
+
+        int clickX = (int)Math.Round(buttonBounds.Left + buttonBounds.Width / 2);
+        int clickY = (int)Math.Round(buttonBounds.Top + buttonBounds.Height / 2);
+        bool saved = NativeMethods.GetCursorPosition(out int savedX, out int savedY);
+        bool clicked = false;
+        int clickError = 0;
+        bool flyoutOpened = false;
+        StepResult during = default;
+        try
+        {
+            clicked = NativeMethods.SendLeftClickAt(clickX, clickY);
+            if (!clicked)
+            {
+                clickError = NativeMethods.GetLastInputError();
+            }
+            else
+            {
+                flyoutOpened = await WaitForOverflowWindowAsync(host.ProcessId, true, TimeSpan.FromSeconds(2));
+                await Task.Delay(250);
+                if (flyoutOpened) flyoutOpened = await WaitForOverflowWindowAsync(host.ProcessId, true, TimeSpan.FromMilliseconds(100));
+                if (flyoutOpened) during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+            }
+        }
+        finally
+        {
+            if (saved) NativeMethods.SetCursorPosition(savedX, savedY);
+        }
+
+        if (!track(clicked)) return;
+        if (!flyoutOpened)
+        {
+            AddScreenshot(entries, scenario, "systray-tidak-terbuka", screenBounds, outputDirectory,
+                "Klik tombol ikon tersembunyi; flyout systray tidak terdeteksi");
+            entries.Add(new CheckEntry(scenario, "Systray terbuka", CheckStatus.Fail,
+                "Tombol ikon tersembunyi diklik, tetapi flyout systray tidak terdeteksi dalam 2 dtk."));
+            return;
+        }
+
+        AddScreenshot(entries, scenario, "systray-buka", screenBounds, outputDirectory,
+            "Systray terbuka (ikon tersembunyi); panel taskbar tetap rapi dan tidak tertutup");
+        entries.Add(new CheckEntry(scenario, "Systray terbuka", CheckStatus.Pass,
+            "Klik tombol ikon tersembunyi membuka flyout systray."));
+        entries.Add(new CheckEntry(scenario, "Systray dan panel",
+            during.Visible ? CheckStatus.Pass : CheckStatus.Fail,
+            during.Visible
+                ? "Panel tetap terlihat selama flyout systray terbuka."
+                : $"Panel tidak tampil selama flyout systray terbuka: {during.Reason}"));
+
+        bool escapeAccepted = await SendEscapeAsync();
+        bool flyoutClosed = escapeAccepted &&
+            await WaitForOverflowWindowAsync(host.ProcessId, false, TimeSpan.FromSeconds(2));
+        if (!flyoutClosed && escapeAccepted)
+        {
+            escapeAccepted = await SendEscapeAsync();
+            flyoutClosed = escapeAccepted &&
+                await WaitForOverflowWindowAsync(host.ProcessId, false, TimeSpan.FromSeconds(1));
+        }
+        await Task.Delay(150);
+        StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+        if (!track(escapeAccepted)) return;
+        string closeDetail = escapeAccepted && flyoutClosed && after.Visible
+            ? "Flyout systray tertutup dengan Esc dan panel tetap terlihat."
+            : $"Flyout tertutup: {flyoutClosed}; panel terlihat: {after.Visible}; " +
+              $"{(string.IsNullOrEmpty(after.Reason) ? "panel tetap tampil" : after.Reason)}";
+        entries.Add(new CheckEntry(scenario, "Systray dan Esc",
+            escapeAccepted && flyoutClosed && after.Visible ? CheckStatus.Pass : CheckStatus.Fail,
+            closeDetail));
+    }
+
+    private static AutomationElement? FindSystrayOverflowButton(TaskbarHostInfo host)
+    {
+        try
+        {
+            AutomationElement root = AutomationElement.FromHandle(host.Handle);
+            AutomationElementCollection buttons = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+            foreach (AutomationElement element in buttons)
+            {
+                AutomationElement.AutomationElementInformation current = element.Current;
+                if (MatchesOverflowLabel(current.Name) ||
+                    MatchesOverflowLabel(current.AutomationId) ||
+                    MatchesOverflowLabel(current.HelpText))
+                {
+                    return element;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or
+            COMException or UnauthorizedAccessException or TimeoutException or ArgumentException)
+        {
+            // UIA can transiently fail while Explorer rebuilds the taskbar; report NeedsReview.
+        }
+        return null;
+    }
+
+    private static bool MatchesOverflowLabel(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        return value.Contains("hidden icon", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("show hidden", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("ikon tersembunyi", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("overflow", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("chevron", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> WaitForOverflowWindowAsync(
+        uint explorerProcessId,
+        bool visible,
+        TimeSpan timeout)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (true)
+        {
+            bool found = FindOverflowWindow(explorerProcessId) != IntPtr.Zero;
+            if (found == visible) return true;
+            if (stopwatch.Elapsed >= timeout) return false;
+            await Task.Delay(80);
+        }
+    }
+
+    private static IntPtr FindOverflowWindow(uint explorerProcessId)
+    {
+        IntPtr found = IntPtr.Zero;
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            NativeMethods.GetWindowThreadProcessId(window, out uint processId);
+            if (processId != explorerProcessId || !NativeMethods.IsWindowDisplayed(window)) return true;
+            string className = NativeMethods.GetWindowClassName(window);
+            if (className.Contains("overflow", StringComparison.OrdinalIgnoreCase) ||
+                className.Contains("xamlisland", StringComparison.OrdinalIgnoreCase))
+            {
+                found = window;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
     }
 
     private static async Task<StepResult> WaitForPanelAsync(

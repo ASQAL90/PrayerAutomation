@@ -204,6 +204,9 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextW(IntPtr window, StringBuilder text, int maxCount);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr window, StringBuilder className, int maxCount);
+
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
 
@@ -367,6 +370,16 @@ internal static class NativeMethods
     {
         var builder = new StringBuilder(256);
         int length = GetWindowTextW(window, builder, builder.Capacity);
+        return length > 0 ? builder.ToString(0, length) : "";
+    }
+
+    /// <summary>Reads a window class name.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Window class name, or an empty string when unavailable.</returns>
+    internal static string GetWindowClassName(IntPtr window)
+    {
+        var builder = new StringBuilder(256);
+        int length = GetClassNameW(window, builder, builder.Capacity);
         return length > 0 ? builder.ToString(0, length) : "";
     }
 

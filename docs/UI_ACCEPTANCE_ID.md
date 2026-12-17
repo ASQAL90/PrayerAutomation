@@ -165,9 +165,10 @@ Harness ini menjalankan pemeriksaan otomatis untuk panel taskbar dan menyimpan s
 1. Unduh artefak `TaskbarVisualSmoke-win-x64` dari job `dotnet-build` di GitHub Actions, lalu ekstrak `TaskbarVisualSmoke-win-x64.zip` ke folder baru.
 2. Tutup jendela yang berisi data sensitif. Screenshot dapat memuat isi desktop.
 3. Klik dua kali `Jalankan-UjiTaskbar.cmd`. Untuk melihat pesan lengkap, buka Command Prompt di folder itu lalu jalankan `Jalankan-UjiTaskbar.cmd`.
-4. Setelah peringatan muncul, jangan menyentuh keyboard atau mouse sampai uji selesai. Harness mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, Peek, dan klik pada panel.
-5. Buka `laporan.html` di folder `hasil-uji-taskbar-YYYYMMDD-HHMMSS`. Folder itu juga berisi `laporan.json` dan folder `screenshot/`.
-6. Periksa semua item berstatus **Perlu dilihat** beserta gambarnya. Status **Lulus** dan **Gagal** berasal dari pemeriksaan otomatis. Status **Dilewati** disertai alasannya.
+4. Setelah peringatan muncul, jangan menyentuh keyboard atau mouse sampai uji selesai. Harness mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, tombol ikon tersembunyi systray, Peek, dan klik pada panel.
+5. Jika tombol Windows terasa tertahan setelah uji, misalnya menekan A membuka pengaturan jaringan, tekan-lepas tombol Windows kiri dan kanan, lalu Ctrl, Alt, dan Shift. Bila belum lepas, tekan Ctrl+Alt+Del lalu Esc.
+6. Buka `laporan.html` di folder `hasil-uji-taskbar-YYYYMMDD-HHMMSS`. Folder itu juga berisi `laporan.json` dan folder `screenshot/`.
+7. Periksa semua item berstatus **Perlu dilihat** beserta gambarnya. Status **Lulus** dan **Gagal** berasal dari pemeriksaan otomatis. Status **Dilewati** disertai alasannya.
 
 Harness tidak membaca atau mengubah `config.json` pengguna. Panel yang diuji adalah panel produksi dengan pengaturan baru di memori.
 

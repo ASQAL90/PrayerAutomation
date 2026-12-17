@@ -64,7 +64,7 @@ Tulisan yang sama dibatasi agar tidak memenuhi log saat taskbar terus berubah.
 
 Harness uji visual tersedia sebagai proyek `tests/TaskbarVisualSmoke` dengan peluncur `tools/taskbar-smoke/Jalankan-UjiTaskbar.cmd`. Artefak siap pakai `TaskbarVisualSmoke-win-x64.zip` dibuat oleh job CI `dotnet-build`.
 
-Harness memasang panel produksi ke taskbar Explorer asli, memeriksa host, parent, style, region, bounds, monitor, DPI, pesan status, shortcut Win+D, Win+S, Win+Tab, tombol Start, Peek, serta klik panel untuk membuka Detail. Setiap skenario menghasilkan `laporan.html`, `laporan.json`, dan screenshot. Harness tidak membaca atau mengubah `config.json` pengguna. Status `visual=unverified` tetap berlaku sampai laporan dari PC Windows 10 dan Windows 11 diperiksa; pemeriksaan otomatis tidak menilai kerapian tampilan, kontras, atau animasi Peek.
+Harness memasang panel produksi ke taskbar Explorer asli, memeriksa host, parent, style, region, bounds, monitor, DPI, pesan status, shortcut Win+D, Win+S, Win+Tab, tombol Start, flyout systray melalui tombol ikon tersembunyi, Peek, serta klik panel untuk membuka Detail. Setiap skenario menghasilkan `laporan.html`, `laporan.json`, dan screenshot. Harness tidak membaca atau mengubah `config.json` pengguna. Status `visual=unverified` tetap berlaku sampai laporan dari PC Windows 10 dan Windows 11 diperiksa; pemeriksaan otomatis tidak menilai kerapian tampilan, kontras, atau animasi Peek.
 
 ## Batas klaim
 

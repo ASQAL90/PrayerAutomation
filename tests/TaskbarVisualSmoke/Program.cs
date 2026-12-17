@@ -85,7 +85,8 @@ internal static class Program
             ? [options.Monitor]
             : usable.Count > 1 ? ["primary", "all"] : ["primary"];
 
-        Console.WriteLine("PERINGATAN: uji ini akan mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, dan Peek. " +
+        Console.WriteLine("PERINGATAN: uji ini akan mensimulasikan Win+D, Win+S, Win+Tab, tombol Start, " +
+            "tombol ikon tersembunyi systray, Peek, dan klik panel. " +
             "Jangan menyentuh keyboard atau mouse. Uji dimulai dalam 3 detik. " +
             "Jika tombol Windows terasa tertahan setelah uji, tekan Ctrl+Alt+Del lalu Esc.");
         await Task.Delay(3000);
