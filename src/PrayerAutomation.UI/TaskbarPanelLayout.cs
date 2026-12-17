@@ -26,6 +26,7 @@ internal static class TaskbarPanelLayout
 {
     private static readonly TaskbarAutomationProbeCoordinator AutomationProbeCoordinator = new();
     private static readonly TimeSpan UiAutomationTimeout = TimeSpan.FromSeconds(1);
+    private static readonly string[] TaskbarHostClassNames = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
     /// <summary>Finds a free slot in the taskbar; shorthand for <see cref="FindPlacement"/> bounds.</summary>
     /// <param name="width">Taskbar client width.</param>
@@ -137,16 +138,14 @@ internal static class TaskbarPanelLayout
     /// <returns>The accepted taskbar hosts, with the primary host ranked first.</returns>
     internal static IReadOnlyList<TaskbarHostCandidate> DiscoverHosts(TaskbarScreenMode mode)
     {
+        // Query only the taskbar window classes instead of reading every top-level window name.
         var handles = new List<IntPtr>();
-        Native.EnumWindow callback = (window, _) =>
+        foreach (string className in TaskbarHostClassNames)
         {
-            string className = ReadClassName(window);
-            if (className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
-                handles.Add(window);
-            return true;
-        };
-        Native.EnumWindows(callback, IntPtr.Zero);
-        GC.KeepAlive(callback);
+            IntPtr previous = IntPtr.Zero;
+            while ((previous = Native.FindWindowEx(IntPtr.Zero, previous, className, null)) != IntPtr.Zero)
+                handles.Add(previous);
+        }
         return TaskbarPanelPolicy.DiscoverHosts(handles, InspectHost, mode);
     }
 
@@ -498,9 +497,9 @@ internal static class TaskbarPanelLayout
         [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(IntPtr hook);
         /// <summary>Shows/hides a window.</summary>
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr window, int command);
-        /// <summary>Enumerates all top-level windows on the screen.</summary>
-        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
+        /// <summary>Finds a top-level or child window by class, optionally continuing after a previous match.</summary>
+        [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string className, string? windowTitle);
         /// <summary>Reads a window class name.</summary>
         [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)] internal static extern int GetClassName(IntPtr window, StringBuilder text, int capacity);
         /// <summary>Enumerates child windows of a window.</summary>

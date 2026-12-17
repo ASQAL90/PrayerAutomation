@@ -336,8 +336,6 @@ internal enum TaskbarAutomationProbeStatus
     Completed,
     /// <summary>The probe exceeded its deadline; its eventual result must be discarded.</summary>
     TimedOut,
-    /// <summary>Another probe was already running.</summary>
-    Busy,
     /// <summary>The probe failed before producing a result.</summary>
     Failed
 }
@@ -353,9 +351,9 @@ internal readonly record struct TaskbarAutomationProbeResult<T>(
 /// <summary>Serializes UI Automation probes and discards results that arrive after timeout.</summary>
 internal sealed class TaskbarAutomationProbeCoordinator
 {
-    private int _probeInFlight;
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
-    /// <summary>Runs one probe unless another probe is still running.</summary>
+    /// <summary>Runs one probe after any running probe finishes, or reports timeout if the deadline expires first.</summary>
     /// <typeparam name="T">Value produced by the probe.</typeparam>
     /// <param name="probe">Probe operation.</param>
     /// <param name="timeoutSignal">Task that marks the probe deadline.</param>
@@ -366,42 +364,61 @@ internal sealed class TaskbarAutomationProbeCoordinator
     {
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentNullException.ThrowIfNull(timeoutSignal);
-        if (Interlocked.CompareExchange(ref _probeInFlight, 1, 0) != 0)
-            return new(TaskbarAutomationProbeStatus.Busy, default!);
+        Task gate = _gate.WaitAsync();
+        if (!gate.IsCompleted &&
+            await Task.WhenAny(gate, timeoutSignal).ConfigureAwait(false) != gate)
+        {
+            _ = gate.ContinueWith(completed =>
+            {
+                _ = completed.Exception;
+                _gate.Release();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return new(TaskbarAutomationProbeStatus.TimedOut, default!);
+        }
 
-        Task<T> probeTask;
+        bool releaseGate = true;
         try
         {
-            probeTask = probe() ?? throw new InvalidOperationException("Probe UI Automation tidak dapat dimulai.");
-        }
-        catch
-        {
-            Interlocked.Exchange(ref _probeInFlight, 0);
-            return new(TaskbarAutomationProbeStatus.Failed, default!);
-        }
-
-        Task completed = await Task.WhenAny(probeTask, timeoutSignal).ConfigureAwait(false);
-        if (completed == probeTask)
-        {
+            await gate.ConfigureAwait(false);
+            if (timeoutSignal.IsCompleted)
+                return new(TaskbarAutomationProbeStatus.TimedOut, default!);
+            Task<T> probeTask;
             try
             {
-                T value = await probeTask.ConfigureAwait(false);
-                Interlocked.Exchange(ref _probeInFlight, 0);
-                return new(TaskbarAutomationProbeStatus.Completed, value);
+                probeTask = probe() ?? throw new InvalidOperationException("Probe UI Automation tidak dapat dimulai.");
             }
             catch
             {
-                Interlocked.Exchange(ref _probeInFlight, 0);
                 return new(TaskbarAutomationProbeStatus.Failed, default!);
             }
-        }
 
-        _ = probeTask.ContinueWith(completedProbe =>
+            Task completed = await Task.WhenAny(probeTask, timeoutSignal).ConfigureAwait(false);
+            if (completed == probeTask)
+            {
+                try
+                {
+                    T value = await probeTask.ConfigureAwait(false);
+                    return new(TaskbarAutomationProbeStatus.Completed, value);
+                }
+                catch
+                {
+                    return new(TaskbarAutomationProbeStatus.Failed, default!);
+                }
+            }
+
+            // The timed-out probe may still be using UI Automation; keep the gate until it ends.
+            releaseGate = false;
+            _ = probeTask.ContinueWith(completedProbe =>
+            {
+                _ = completedProbe.Exception;
+                _gate.Release();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return new(TaskbarAutomationProbeStatus.TimedOut, default!);
+        }
+        finally
         {
-            _ = completedProbe.Exception;
-            Interlocked.Exchange(ref _probeInFlight, 0);
-        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return new(TaskbarAutomationProbeStatus.TimedOut, default!);
+            if (releaseGate) _gate.Release();
+        }
     }
 }
 

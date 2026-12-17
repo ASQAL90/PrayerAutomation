@@ -286,19 +286,41 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
         neverTimesOut.Task);
     await started.Task;
     int secondProbeCalls = 0;
-    TaskbarAutomationProbeResult<int> second = await coordinator.TryRunAsync(
+    Task<TaskbarAutomationProbeResult<int>> secondTask = coordinator.TryRunAsync(
         () =>
         {
             secondProbeCalls++;
             return Task.FromResult(2);
         },
         Task.Delay(TimeSpan.FromSeconds(1)));
-    Assert(second.Status == TaskbarAutomationProbeStatus.Busy && secondProbeCalls == 0,
-        "A second UI Automation probe must be rejected while the first probe is still running.");
+    Assert(!secondTask.IsCompleted && secondProbeCalls == 0,
+        "A second UI Automation probe must wait for the running probe instead of running in parallel.");
     release.TrySetResult(1);
     TaskbarAutomationProbeResult<int> firstResult = await first;
-    Assert(firstResult.Status == TaskbarAutomationProbeStatus.Completed && firstResult.Value == 1,
-        "The first UI Automation probe must publish its result after it completes.");
+    TaskbarAutomationProbeResult<int> second = await secondTask;
+    Assert(firstResult.Status == TaskbarAutomationProbeStatus.Completed && firstResult.Value == 1 &&
+           second.Status == TaskbarAutomationProbeStatus.Completed && second.Value == 2 && secondProbeCalls == 1,
+        "A queued UI Automation probe must run after the first probe completes and publish its own result.");
+}
+
+{
+    var coordinator = new TaskbarAutomationProbeCoordinator();
+    var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var neverTimesOut = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    Task<TaskbarAutomationProbeResult<int>> running = coordinator.TryRunAsync(() => release.Task, neverTimesOut.Task);
+    int queuedProbeCalls = 0;
+    TaskbarAutomationProbeResult<int> queued = await coordinator.TryRunAsync(
+        () =>
+        {
+            queuedProbeCalls++;
+            return Task.FromResult(3);
+        },
+        Task.FromResult(true));
+    Assert(queued.Status == TaskbarAutomationProbeStatus.TimedOut && queuedProbeCalls == 0,
+        "A queued probe whose deadline expires before it starts must time out without running.");
+    release.TrySetResult(1);
+    Assert((await running).Status == TaskbarAutomationProbeStatus.Completed,
+        "The running probe must still complete after a queued probe times out.");
 }
 
 {
@@ -313,15 +335,9 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
     Assert(timedOut.Status == TaskbarAutomationProbeStatus.TimedOut,
         "A UI Automation probe that misses its deadline must report a timeout.");
     lateResult.TrySetResult(99);
-    TaskbarAutomationProbeResult<int> next = default;
-    for (int attempt = 0; attempt < 100; attempt++)
-    {
-        next = await coordinator.TryRunAsync(
-            () => Task.FromResult(2),
-            Task.Delay(TimeSpan.FromSeconds(1)));
-        if (next.Status != TaskbarAutomationProbeStatus.Busy) break;
-        await Task.Delay(1);
-    }
+    TaskbarAutomationProbeResult<int> next = await coordinator.TryRunAsync(
+        () => Task.FromResult(2),
+        Task.Delay(TimeSpan.FromSeconds(1)));
     Assert(next.Status == TaskbarAutomationProbeStatus.Completed && next.Value == 2,
         "A late UI Automation result must be discarded and must not poison the next probe.");
 }
