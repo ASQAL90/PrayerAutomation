@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows;
 
 /// <summary>Win32 probes used by the visual smoke harness.</summary>
 internal static class NativeMethods
@@ -15,6 +16,8 @@ internal static class NativeMethods
         /// <summary>Gets the monitor height in physical pixels.</summary>
         internal int Height => Bottom - Top;
     }
+
+    internal delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct OsVersionInfoEx
@@ -32,7 +35,7 @@ internal static class NativeMethods
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
+    internal struct NativeRect
     {
         public int Left;
         public int Top;
@@ -44,8 +47,8 @@ internal static class NativeMethods
     private struct MonitorInfoEx
     {
         public uint Size;
-        public Rect Monitor;
-        public Rect Work;
+        public NativeRect Monitor;
+        public NativeRect Work;
         public uint Flags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string DeviceName;
@@ -73,6 +76,87 @@ internal static class NativeMethods
 
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? className, string? windowName);
+
+    [DllImport("user32.dll")]
+    internal static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    internal static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsChild(IntPtr parent, IntPtr window);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetParent(IntPtr window);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static extern int GetWindowLong32(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetWindow(IntPtr window, uint command);
+
+    /// <summary>Reads the owner window handle (GW_OWNER), or zero when unowned.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Owner window handle.</returns>
+    internal static IntPtr GetOwner(IntPtr window) => GetWindow(window, 4);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetDpiForWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr window, StringBuilder text, int maxCount);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("user32.dll")]
+    internal static extern int GetWindowRgn(IntPtr window, IntPtr region);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool DeleteObject(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    internal static extern int GetSystemMetrics(int index);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", SetLastError = true,
+        CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder exeName, ref uint size);
 
     /// <summary>Enables Per-Monitor V2 DPI awareness for the process.</summary>
     /// <returns>True when the process runs with Per-Monitor V2 awareness afterwards.</returns>
@@ -143,5 +227,109 @@ internal static class NativeMethods
             return true;
         }, IntPtr.Zero);
         return monitors;
+    }
+
+    /// <summary>Reads whether a window is on its monitor's primary display.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>True when the window is on the primary monitor.</returns>
+    internal static bool IsOnPrimaryMonitor(IntPtr window)
+    {
+        IntPtr monitor = MonitorFromWindow(window, 2); // MONITOR_DEFAULTTONEAREST
+        if (monitor == IntPtr.Zero) return false;
+        var info = new MonitorInfoEx { Size = (uint)Marshal.SizeOf<MonitorInfoEx>(), DeviceName = "" };
+        return GetMonitorInfoW(monitor, ref info) && (info.Flags & MonitorInfoFlagPrimary) != 0;
+    }
+
+    /// <summary>Reads the window bounds as a WPF rectangle.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <param name="bounds">Window bounds in physical pixels.</param>
+    /// <returns>True when bounds were read.</returns>
+    internal static bool TryGetWindowRect(IntPtr window, out Rect bounds)
+    {
+        if (GetWindowRect(window, out NativeRect rect))
+        {
+            bounds = new Rect(rect.Left, rect.Top, Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top));
+            return true;
+        }
+        bounds = Rect.Empty;
+        return false;
+    }
+
+    /// <summary>Reads the window style bits (GWL_STYLE).</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Style as an unsigned 32-bit value.</returns>
+    internal static uint GetWindowStyle(IntPtr window) => IntPtr.Size == 8
+        ? unchecked((uint)GetWindowLongPtr64(window, -16).ToInt64())
+        : unchecked((uint)GetWindowLong32(window, -16));
+
+    /// <summary>Reads the extended window style bits (GWL_EXSTYLE).</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Extended style as an unsigned 32-bit value.</returns>
+    internal static uint GetWindowExStyle(IntPtr window) => IntPtr.Size == 8
+        ? unchecked((uint)GetWindowLongPtr64(window, -20).ToInt64())
+        : unchecked((uint)GetWindowLong32(window, -20));
+
+    /// <summary>Reads a window title.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Window title, or an empty string when unavailable.</returns>
+    internal static string GetWindowTitle(IntPtr window)
+    {
+        var builder = new StringBuilder(256);
+        int length = GetWindowTextW(window, builder, builder.Capacity);
+        return length > 0 ? builder.ToString(0, length) : "";
+    }
+
+    /// <summary>Resolves the executable path of the process that owns a window.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>Executable path, or an empty string when the process cannot be queried.</returns>
+    internal static string ResolveOwnerExecutable(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out uint processId);
+        if (processId == 0) return "";
+        IntPtr process = OpenProcess(0x1000, false, processId); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (process == IntPtr.Zero) return "";
+        try
+        {
+            var builder = new StringBuilder(1024);
+            uint size = (uint)builder.Capacity;
+            return QueryFullProcessImageName(process, 0, builder, ref size) ? builder.ToString(0, (int)size) : "";
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    /// <summary>Reads the window region kind for a window.</summary>
+    /// <param name="window">Window handle.</param>
+    /// <returns>0 for error/no region, 1 for null, 2 for simple, 3 for complex region.</returns>
+    internal static int GetRegionType(IntPtr window)
+    {
+        IntPtr probe = CreateRectRgn(0, 0, 0, 0);
+        if (probe == IntPtr.Zero) return 0;
+        try
+        {
+            return GetWindowRgn(window, probe);
+        }
+        finally
+        {
+            DeleteObject(probe);
+        }
+    }
+
+    /// <summary>Gets the virtual screen bounds in physical pixels.</summary>
+    /// <returns>The virtual screen rectangle.</returns>
+    internal static Rect GetVirtualScreenBounds()
+    {
+        int left = GetSystemMetrics(76); // SM_XVIRTUALSCREEN
+        int top = GetSystemMetrics(77); // SM_YVIRTUALSCREEN
+        int width = GetSystemMetrics(78); // SM_CXVIRTUALSCREEN
+        int height = GetSystemMetrics(79); // SM_CYVIRTUALSCREEN
+        if (width <= 0 || height <= 0)
+        {
+            width = GetSystemMetrics(0);
+            height = GetSystemMetrics(1);
+        }
+        return new Rect(left, top, Math.Max(0, width), Math.Max(0, height));
     }
 }
