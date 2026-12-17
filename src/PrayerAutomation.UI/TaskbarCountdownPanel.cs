@@ -39,27 +39,19 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private const int PopupStyle = unchecked((int)0x90000000);
     private const int NoActivateToolWindow = 0x08000000 | 0x00000080 | 0x00000008;
     private readonly IntPtr _host;
-    private readonly Action _openDetail;
     private readonly Action<string>? _publishStatus;
     private readonly Action<TaskbarDiagnosticEvent>? _publishDiagnostic;
     private readonly Func<IntPtr, Task<TaskbarPanelSnapshot>> _capture;
     private readonly TaskbarCaptureCoordinator _captureCoordinator = new(TimeSpan.FromMilliseconds(250));
     private readonly Dispatcher _dispatcher;
+    private readonly TaskbarPanelContentVisual _visual;
     /// <summary>The renderer mode of the panel (always "popup").</summary>
     internal string RendererMode { get; }
     /// <summary>Handle of the owned popup window, or zero when not installed.</summary>
     private IntPtr PanelHandle => _source?.Handle ?? IntPtr.Zero;
-    private string _iconKey = "";
-    private TaskbarPanelContent _content = TaskbarPanelContent.Unavailable;
-    private readonly Border _root;
-    private readonly Image _icon;
-    private readonly TextBlock _prayer;
-    private readonly TextBlock _countdown;
-    private readonly Grid _grid;
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private IntPtr _trackedHost, _eventHook, _foregroundHook;
     private long _captureVersion;
-    private bool _vertical, _compact, _layoutConfigured;
     private bool _hostGeometryKnown;
     private long _lastLayoutVerifiedTicks;
     private Rect _hostScreenBounds;
@@ -84,34 +76,12 @@ internal sealed class TaskbarHostRenderer : IDisposable
         Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
     {
         _host = host;
-        _openDetail = openDetail;
         _publishStatus = publishStatus;
         _publishDiagnostic = publishDiagnostic;
         _capture = capture;
         _dispatcher = dispatcher;
-        _content = content;
         RendererMode = "popup";
-        _icon = new Image { Width = 24, Height = 24, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        _prayer = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center };
-        _countdown = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 16, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
-        var grid = _grid = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRowSpan(_icon, 2);
-        Grid.SetColumn(_prayer, 1);
-        Grid.SetColumn(_countdown, 1);
-        Grid.SetRow(_countdown, 1);
-        grid.Children.Add(_icon);
-        grid.Children.Add(_prayer);
-        grid.Children.Add(_countdown);
-        _root = new Border { Child = grid, Padding = new Thickness(5, 2, 5, 2), BorderThickness = new Thickness(1),
-            SnapsToDevicePixels = true, ToolTip = "Klik untuk membuka jadwal Detail " + AppBranding.DisplayName };
-        _root.MouseLeftButtonUp += (_, e) => { if (!_disposed) _openDetail(); e.Handled = true; };
-        AutomationProperties.SetAutomationId(_root, "EmbeddedTaskbarMinimalist");
-        AutomationProperties.SetAutomationId(_prayer, "EmbeddedTaskbarNextPrayer");
-        AutomationProperties.SetAutomationId(_countdown, "EmbeddedTaskbarCountdown");
+        _visual = new TaskbarPanelContentVisual(openDetail);
         _layoutChanged = (_, eventId, window, objectId, childId, _, _) =>
         {
             // WinUI creates descendant HWNDs; their own layout events must not invalidate the taskbar.
@@ -137,7 +107,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
             if (PanelHandle != IntPtr.Zero) HideForPendingLayout();
             RequestCapture();
         };
-        ApplyContent(_content);
+        _visual.ApplyContent(content);
         _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
     }
 
@@ -146,33 +116,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     internal void ApplyContent(TaskbarPanelContent content)
     {
         if (_disposed) return;
-        _content = content;
-        ThemePalette palette = ThemeManager.Current;
-        _root.Background = ThemeManager.ToBrush(palette.WidgetBackground);
-        _root.BorderBrush = ThemeManager.ToBrush(palette.Border);
-        _root.CornerRadius = new CornerRadius(Math.Max(0, palette.CornerRadius));
-        _prayer.Foreground = ThemeManager.ToBrush(palette.WidgetText);
-        _countdown.Foreground = ThemeManager.ToBrush(palette.WidgetText);
-        if (!content.IsAvailable)
-        {
-            _prayer.Text = "Jadwal belum tersedia";
-            _countdown.Text = "--:--:--";
-            _countdown.Foreground = ThemeManager.ToBrush(palette.ErrorText);
-            _icon.Source = null;
-            _iconKey = "";
-            AutomationProperties.SetName(_icon, "Jadwal sholat belum tersedia");
-            AutomationProperties.SetName(_root, $"{_prayer.Text}, {_countdown.Text}; buka jadwal Detail");
-            return;
-        }
-        _prayer.Text = $"{content.PrayerLabel} · {content.LocalTime.ToString("HH:mm", CultureInfo.InvariantCulture)}";
-        string remaining = PrayerUiLogic.FormatCountdown(content.Remaining);
-        int separator = remaining.LastIndexOf(':');
-        _countdown.Text = _vertical && separator > 0
-            ? remaining[..separator] + "\n" + remaining[(separator + 1)..] + "s" : remaining;
-        _iconKey = content.IconKey;
-        _icon.Source = PrayerWidgetIcons.Create(content.IconKey, _prayer.Foreground);
-        AutomationProperties.SetName(_icon, content.AccessibleDescription);
-        AutomationProperties.SetName(_root, $"{_prayer.Text}, {_countdown.Text}; buka jadwal Detail");
+        _visual.ApplyContent(content);
     }
 
     /// <summary>Processes capture completion for this host.</summary>
@@ -320,7 +264,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
                 };
                 _source = new HwndSource(parameters);
                 _source.AddHook(WindowMessage);
-                _source.RootVisual = _root;
+                _source.RootVisual = _visual.Root;
                 // Exclude only our independent HWND from fading during another window's Peek.
                 if (!HasPopupOwnership(snapshot.Parent)) throw new Win32Exception(Marshal.GetLastWin32Error());
                 int excludedFromPeek = 1; // Win32 BOOL, not a one-byte managed bool.
@@ -373,48 +317,15 @@ internal sealed class TaskbarHostRenderer : IDisposable
             TaskbarPanelLayout.Native.ShowWindow(own, 8); // SW_SHOWNA: no activation.
         Matrix transform = _source.CompositionTarget.TransformFromDevice;
         var size = new Size(slot.Width * transform.M11, slot.Height * transform.M22);
-        _root.Width = size.Width;
-        _root.Height = size.Height;
-        ConfigureLayout(snapshot.Vertical, snapshot.Compact);
-        _root.Measure(size);
-        _root.Arrange(new Rect(size));
+        _visual.ConfigureLayout(snapshot.Vertical, snapshot.Compact);
+        _visual.Arrange(size);
         _hostScreenBounds = snapshot.ScreenBounds;
         _hostDpi = snapshot.Dpi;
         _lastLayoutVerifiedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         _hostGeometryKnown = TaskbarPanelLayout.Native.GetClientRect(snapshot.Parent, out var hostClient);
         _hostClientSize = new Size(Math.Max(0, hostClient.Right - hostClient.Left),
             Math.Max(0, hostClient.Bottom - hostClient.Top));
-        _root.UpdateLayout();
         Status(snapshot.Message);
-    }
-
-    /// <summary>Reconfigures the grid for vertical/horizontal and compact/full layouts.</summary>
-    /// <param name="vertical">Vertical taskbar orientation.</param>
-    /// <param name="compact">Compact rendering mode.</param>
-    private void ConfigureLayout(bool vertical, bool compact)
-    {
-        bool changed = _vertical != vertical || _compact != compact;
-        if (_layoutConfigured && !changed) return;
-        _layoutConfigured = true;
-        _vertical = vertical;
-        _compact = compact;
-        _grid.ColumnDefinitions.Clear();
-        _grid.RowDefinitions.Clear();
-        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = vertical ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        if (!vertical) _grid.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int row = 0; row < (vertical ? 3 : 2); row++)
-            _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetColumn(_icon, 0); Grid.SetRow(_icon, 0); Grid.SetRowSpan(_icon, vertical ? 1 : 2);
-        Grid.SetColumn(_prayer, vertical ? 0 : 1); Grid.SetRow(_prayer, vertical ? 1 : 0);
-        Grid.SetColumn(_countdown, vertical ? 0 : 1); Grid.SetRow(_countdown, vertical ? 2 : 1);
-        _prayer.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        _prayer.FontSize = vertical ? 9 : 11;
-        _prayer.TextAlignment = _countdown.TextAlignment = TextAlignment.Center;
-        _icon.Width = _icon.Height = compact ? 18 : 24;
-        _icon.Margin = vertical ? new Thickness(0, 0, 0, 3) : new Thickness(0, 0, 7, 0);
-        _countdown.FontSize = vertical ? compact ? 8 : 10 : compact ? 13 : 16;
-        _root.Padding = vertical ? new Thickness(3, 2, 3, 2) : new Thickness(5, 2, 5, 2);
-        if (changed) ApplyContent(_content);
     }
 
     /// <summary>Verifies the owned popup still has valid ownership and styles against the host.</summary>
@@ -618,6 +529,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _visual.Detach();
         RemoveChild();
         if (_eventHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_eventHook);
         if (_foregroundHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_foregroundHook);
