@@ -284,13 +284,39 @@ internal static class InteractionChecks
         int countBefore = panel.OpenDetailCount;
         int centerX = (int)Math.Round(target.Bounds.Left + target.Bounds.Width / 2);
         int centerY = (int)Math.Round(target.Bounds.Top + target.Bounds.Height / 2);
-        NativeMethods.MouseClickResult clickResult;
+        NativeMethods.MouseClickResult clickResult = default;
         bool visible = false;
         bool focusOk = false;
+        bool pointHit = false;
         try
         {
-            clickResult = await NativeMethods.SendLeftClickAtAsync(centerX, centerY);
-            await Task.Delay(400);
+            // Let a covered or just-restored panel settle before clicking: the
+            // owned popup is hit-tested at this exact point by WPF input.
+            Stopwatch settle = Stopwatch.StartNew();
+            while (settle.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                if (NativeMethods.IsWindowAtPoint(target.Handle, centerX, centerY))
+                {
+                    pointHit = true;
+                    break;
+                }
+                await Task.Delay(60);
+            }
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (NativeMethods.IsWindowAtPoint(target.Handle, centerX, centerY)) pointHit = true;
+                clickResult = await NativeMethods.SendLeftClickAtAsync(centerX, centerY);
+                if (!clickResult.Accepted) break;
+                Stopwatch clicked = Stopwatch.StartNew();
+                while (clicked.Elapsed < TimeSpan.FromMilliseconds(attempt == 0 ? 800 : 600) &&
+                    panel.OpenDetailCount == countBefore)
+                {
+                    await Task.Delay(50);
+                }
+                if (panel.OpenDetailCount > countBefore) break;
+                if (!NativeMethods.IsWindowAtPoint(target.Handle, centerX, centerY)) pointHit = false;
+            }
+            await Task.Delay(200);
             visible = CheckVisibleInside(panel, [targetHost]).Visible;
             focusOk = NativeMethods.GetForegroundWindowHandle() == foregroundBefore;
         }
@@ -329,7 +355,8 @@ internal static class InteractionChecks
         if (!focusOk) problems.Add("fokus jendela depan berpindah");
         if (!countOk)
         {
-            problems.Add($"jendela di ({centerX},{centerY}): {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
+            problems.Add($"titik klik {(pointHit ? "menghantam panel" : "tidak menghantam panel")}; " +
+                $"jendela di ({centerX},{centerY}): {NativeMethods.DescribeWindowAt(centerX, centerY)}; " +
                 $"handle panel 0x{target.Handle.ToInt64():X}");
         }
         entries.Add(new CheckEntry(scenario, "Klik panel membuka Detail", CheckStatus.Fail,
@@ -584,7 +611,11 @@ internal static class InteractionChecks
         {
             if (!await SendEscapeAsync()) return false;
             if (!opened) return true;
-            if (await WaitForShellWindowsClosedAsync(flyoutWindows, TimeSpan.FromMilliseconds(1200))) return true;
+            if (await WaitForShellWindowsClosedAsync(flyoutWindows, TimeSpan.FromMilliseconds(1200)))
+            {
+                await Task.Delay(200);
+                return true;
+            }
         }
         return false;
     }
@@ -652,6 +683,14 @@ internal static class InteractionChecks
             Rect hostBounds = NativeMethods.TryGetWindowRect(host.Handle, out Rect current) ? current : host.Bounds;
             if (!IsInside(match.Bounds, hostBounds))
                 return (false, $"bounds panel {FormatRect(match.Bounds)} di luar host {FormatRect(hostBounds)}");
+            // IsWindowVisible stays true when the taskbar or desktop is raised over
+            // our popup (Show Desktop, shell flyouts). Probe the center pixel so the
+            // report reflects what the user actually sees.
+            int centerX = (int)Math.Round(match.Bounds.Left + match.Bounds.Width / 2);
+            int centerY = (int)Math.Round(match.Bounds.Top + match.Bounds.Height / 2);
+            if (!NativeMethods.IsWindowAtPoint(match.Handle, centerX, centerY))
+                return (false, $"panel tertutup di titik tengah ({centerX},{centerY}) oleh " +
+                    NativeMethods.DescribeWindowAt(centerX, centerY));
         }
         return (true, "");
     }

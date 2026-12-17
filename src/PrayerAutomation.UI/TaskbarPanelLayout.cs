@@ -388,7 +388,12 @@ internal static class TaskbarPanelLayout
         for (int count = 0; window != IntPtr.Zero && count < 1024; count++)
         {
             if (!seen.Add(window) || !Native.IsWindow(window)) return CoverState.Unknown;
-            if (window == host) return CoverState.Clear;
+            // The list runs from the top of the Z order downwards. Reaching our own
+            // popup before the host means nothing above it overlaps; reaching the
+            // host first means our popup sits underneath the taskbar (Show Desktop
+            // and shell flyouts can raise the taskbar above it).
+            if (window == ownWindow) return CoverState.Clear;
+            if (window == host) return ownWindow == IntPtr.Zero ? CoverState.Clear : CoverState.Covered;
             if (window != ownWindow && (ownWindow == IntPtr.Zero || !Native.IsChild(ownWindow, window)) &&
                 Native.IsWindowVisible(window))
             {
@@ -497,6 +502,7 @@ internal static class TaskbarPanelLayout
         [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(IntPtr hook);
         /// <summary>Shows/hides a window.</summary>
         [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr window, int command);
+        [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr window);
         /// <summary>Finds a top-level or child window by class, optionally continuing after a previous match.</summary>
         [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
         internal static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string className, string? windowTitle);

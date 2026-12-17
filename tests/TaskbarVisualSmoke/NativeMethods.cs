@@ -509,13 +509,31 @@ internal static class NativeMethods
         return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
     }
 
+    /// <summary>Returns the window under a physical screen point.</summary>
+    /// <param name="x">X coordinate in physical screen pixels.</param>
+    /// <param name="y">Y coordinate in physical screen pixels.</param>
+    /// <returns>Window handle, or zero when none is found.</returns>
+    internal static IntPtr GetWindowAtPoint(int x, int y) =>
+        WindowFromPoint(new NativePoint { X = x, Y = y });
+
+    /// <summary>Checks whether a point actually hits the supplied window or one of its children.</summary>
+    /// <param name="window">Expected window handle.</param>
+    /// <param name="x">X coordinate in physical screen pixels.</param>
+    /// <param name="y">Y coordinate in physical screen pixels.</param>
+    /// <returns>True when the point hits the window instead of a covering window.</returns>
+    internal static bool IsWindowAtPoint(IntPtr window, int x, int y)
+    {
+        IntPtr hit = GetWindowAtPoint(x, y);
+        return hit != IntPtr.Zero && (hit == window || IsChild(window, hit));
+    }
+
     /// <summary>Describes the window currently under a screen point for failure details.</summary>
     /// <param name="x">X coordinate in physical screen pixels.</param>
     /// <param name="y">Y coordinate in physical screen pixels.</param>
     /// <returns>Class name, process id, and title of the window at the point.</returns>
     internal static string DescribeWindowAt(int x, int y)
     {
-        IntPtr window = WindowFromPoint(new NativePoint { X = x, Y = y });
+        IntPtr window = GetWindowAtPoint(x, y);
         if (window == IntPtr.Zero) return "tidak ada jendela";
         GetWindowThreadProcessId(window, out uint processId);
         string className = GetWindowClassName(window);

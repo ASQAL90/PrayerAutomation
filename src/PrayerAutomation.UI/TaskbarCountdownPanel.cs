@@ -126,6 +126,10 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     public void Tick()
     {
         if (_disposed) return;
+        // Show Desktop and shell flyouts can raise the taskbar or desktop above
+        // the owned popup without changing its geometry. Re-assert visibility
+        // every tick instead of waiting for a layout event that may never come.
+        if (_source is not null && HasUnchangedHostGeometry()) RestorePopupVisibility();
         if (_captureTask is null)
         {
             RequestCapture();
@@ -344,7 +348,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
                 throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         if (visibilityAction is TaskbarVisibilityRestoreAction.Show or TaskbarVisibilityRestoreAction.ShowAndReposition)
-            TaskbarPanelLayout.Native.ShowWindow(own, 8); // SW_SHOWNA: no activation.
+            ShowPopupWithoutActivation(own);
         Matrix transform = _source.CompositionTarget.TransformFromDevice;
         var size = new Size(slot.Width * transform.M11, slot.Height * transform.M22);
         _visual.ConfigureLayout(snapshot.Vertical, snapshot.Compact);
@@ -502,7 +506,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
                 Covered: covered));
         if (action == TaskbarVisibilityRestoreAction.None) return visible;
         if (action is TaskbarVisibilityRestoreAction.Show or TaskbarVisibilityRestoreAction.ShowAndReposition)
-            TaskbarPanelLayout.Native.ShowWindow(PanelHandle, 8); // SW_SHOWNA: no activation.
+            ShowPopupWithoutActivation(PanelHandle);
         if (action is TaskbarVisibilityRestoreAction.Reposition or TaskbarVisibilityRestoreAction.ShowAndReposition)
         {
             if (!TaskbarPanelLayout.Native.SetWindowPos(PanelHandle, new IntPtr(-1), 0, 0, 0, 0,
@@ -510,6 +514,11 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         }
         return TaskbarPanelLayout.Native.IsWindowVisible(PanelHandle);
     }
+
+    /// <summary>Shows or restores the owned popup without activating it.</summary>
+    /// <param name="window">Owned popup handle.</param>
+    private static void ShowPopupWithoutActivation(IntPtr window) =>
+        TaskbarPanelLayout.Native.ShowWindow(window, TaskbarPanelLayout.Native.IsIconic(window) ? 4 : 8); // SW_SHOWNOACTIVATE or SW_SHOWNA.
 
     /// <summary>Returns the owned popup bounds in screen coordinates.</summary>
     /// <returns>The panel screen rectangle.</returns>
