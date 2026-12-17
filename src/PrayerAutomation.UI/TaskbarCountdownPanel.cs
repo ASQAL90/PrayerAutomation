@@ -45,10 +45,9 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     private readonly TaskbarCaptureCoordinator _captureCoordinator = new(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1));
     private readonly Dispatcher _dispatcher;
     private readonly TaskbarPanelContentVisual _visual;
+    private readonly string? _activeStatus;
     /// <summary>Gets the renderer kind.</summary>
     public TaskbarRendererKind Kind => TaskbarRendererKind.Overlay;
-    /// <summary>Gets the renderer mode token.</summary>
-    internal string RendererMode => "overlay";
     /// <summary>Gets the handle of the owned popup window, or zero when not installed.</summary>
     public IntPtr PanelHandle => _source?.Handle ?? IntPtr.Zero;
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
@@ -73,15 +72,18 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     /// <param name="capture">Host-specific taskbar capture callback.</param>
     /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
     /// <param name="content">Initial shared countdown content.</param>
+    /// <param name="activeStatus">Optional status kept while a placement is active, such as a fallback notice.</param>
     internal TaskbarOverlayHostRenderer(IntPtr host, Action openDetail, Action<string>? publishStatus,
         Action<TaskbarDiagnosticEvent>? publishDiagnostic,
-        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
+        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content,
+        string? activeStatus = null)
     {
         _host = host;
         _publishStatus = publishStatus;
         _publishDiagnostic = publishDiagnostic;
         _capture = capture;
         _dispatcher = dispatcher;
+        _activeStatus = activeStatus;
         _visual = new TaskbarPanelContentVisual(openDetail);
         _layoutChanged = (_, eventId, window, objectId, childId, _, _) =>
         {
@@ -192,9 +194,21 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         {
             if (!HasUnchangedHostGeometry()) HideForPendingLayout();
             Status("Posisi taskbar belum diperbarui. Panel menunggu pembacaan baru.");
+            // Re-arm the coordinator so a timed-out capture is retried on the next tick.
+            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             return;
         }
-        TryApplySnapshot(completed.GetAwaiter().GetResult());
+        try
+        {
+            if (!TryApplySnapshot(completed.GetAwaiter().GetResult()))
+                _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or COMException or ArgumentException)
+        {
+            if (!HasUnchangedHostGeometry()) HideForPendingLayout(TaskbarHideReason.CaptureFailed);
+            Status("Panel taskbar belum dapat ditampilkan. Taskbar Windows dan konfigurasi tidak diubah.");
+            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
+        }
     }
 
     /// <summary>Applies a snapshot and converts window creation/move failures into a fail-closed status.</summary>
@@ -341,7 +355,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         _hostGeometryKnown = TaskbarPanelLayout.Native.GetClientRect(snapshot.Parent, out var hostClient);
         _hostClientSize = new Size(Math.Max(0, hostClient.Right - hostClient.Left),
             Math.Max(0, hostClient.Bottom - hostClient.Top));
-        Status(snapshot.Message);
+        Status(_activeStatus ?? snapshot.Message);
     }
 
     /// <summary>Verifies the owned popup still has valid ownership and styles against the host.</summary>

@@ -144,7 +144,9 @@ internal sealed class TaskbarHostModeState
         if (_mode == TaskbarHostMode.Overlay)
             return new(TaskbarRendererKind.Overlay, TaskbarHostAttachAction.UseOverlay);
         if (_mode == TaskbarHostMode.Embedded)
-            return new(TaskbarRendererKind.Embedded, TaskbarHostAttachAction.EmbeddedUnsupported);
+            return failure == TaskbarAttachFailure.Transient
+                ? new(TaskbarRendererKind.Embedded, TaskbarHostAttachAction.RetryEmbedded)
+                : new(TaskbarRendererKind.Embedded, TaskbarHostAttachAction.EmbeddedUnsupported);
         if (failure == TaskbarAttachFailure.Rejected)
         {
             _embeddedRejected = true;

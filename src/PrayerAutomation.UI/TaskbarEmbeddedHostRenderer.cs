@@ -200,16 +200,20 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         {
             if (!HasUnchangedHostGeometry()) HideForPendingLayout();
             Status("Posisi taskbar belum diperbarui. Panel menunggu pembacaan baru.");
+            // Re-arm the coordinator so a timed-out capture is retried on the next tick.
+            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             return;
         }
         try
         {
-            TryApplySnapshot(completed.GetAwaiter().GetResult());
+            if (!TryApplySnapshot(completed.GetAwaiter().GetResult()))
+                _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or COMException or ArgumentException)
         {
             if (!HasUnchangedHostGeometry()) HideForPendingLayout(TaskbarHideReason.CaptureFailed);
             Status("Panel taskbar belum dapat ditampilkan. Taskbar Windows dan konfigurasi tidak diubah.");
+            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
         }
     }
 

@@ -481,6 +481,11 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
            embeddedFailure.Renderer == TaskbarRendererKind.Embedded &&
            embeddedFailure.Action == TaskbarHostAttachAction.EmbeddedUnsupported,
         "Embedded mode must never fall back to overlay when embedded attachment is rejected.");
+    TaskbarHostAttachDecision embeddedTransient = embedded.RecordEmbeddedFailure(TaskbarAttachFailure.Transient);
+    Assert(embeddedTransient.Renderer == TaskbarRendererKind.Embedded &&
+           embeddedTransient.Action == TaskbarHostAttachAction.RetryEmbedded &&
+           embedded.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "Embedded mode must retry a transient host failure instead of declaring embedded unavailable.");
 
     var auto = new TaskbarHostModeState(TaskbarHostMode.Auto);
     Assert(auto.DesiredRenderer == TaskbarRendererKind.Embedded,

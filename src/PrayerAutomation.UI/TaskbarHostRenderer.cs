@@ -17,8 +17,13 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private bool _unsupported;
     private bool _disposed;
 
-    /// <summary>Gets the canonical host mode token for diagnostics.</summary>
-    internal string RendererMode => _renderer?.Kind == TaskbarRendererKind.Overlay ? "overlay" : "embedded";
+    /// <summary>Gets the active renderer kind token, or "none" when no renderer is attached.</summary>
+    internal string RendererMode => _renderer?.Kind switch
+    {
+        TaskbarRendererKind.Overlay => "overlay",
+        TaskbarRendererKind.Embedded => "embedded",
+        _ => "none"
+    };
 
     /// <summary>Initializes one host renderer facades with per-host fallback state.</summary>
     /// <param name="host">Taskbar host owned by this renderer.</param>
@@ -124,7 +129,8 @@ internal sealed class TaskbarHostRenderer : IDisposable
         DisposeRenderer();
         if (_disposed) return;
         var overlay = new TaskbarOverlayHostRenderer(_host, _openDetail, _publishStatus,
-            _publishDiagnostic, _capture, _dispatcher, _content);
+            _publishDiagnostic, _capture, _dispatcher, _content,
+            activeStatus: TaskbarWidgetSupport.EmbeddedFallbackStatus);
         _renderer = overlay;
         if (!overlay.TryApplySnapshot(snapshot) ||
             overlay.PanelHandle == IntPtr.Zero && snapshot.Slot is not null)
