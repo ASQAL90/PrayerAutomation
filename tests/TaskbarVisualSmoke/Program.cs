@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -33,6 +34,7 @@ internal static class Program
                 report.Write();
                 exitCode = report.ExitCode;
                 Console.WriteLine($"Laporan: {report.HtmlPath}");
+                TryOpenReport(report, options);
             }
             catch (Exception ex)
             {
@@ -41,6 +43,7 @@ internal static class Program
                 report.Write();
                 exitCode = report.ExitCode;
                 Console.Error.WriteLine($"Kesalahan tak terduga: {ex.GetType().Name}: {ex.Message}");
+                TryOpenReport(report, options);
             }
             finally
             {
@@ -62,7 +65,7 @@ internal static class Program
         if (!dpiReady) return;
 
         IReadOnlyList<TaskbarHostInfo> discovered = HostDiscovery.FindHosts();
-        List<TaskbarHostInfo> usable = discovered.Where(IsExplorerHost).ToList();
+        List<TaskbarHostInfo> usable = discovered.Where(HostDiscovery.IsExplorerHost).ToList();
         report.AddEnvironment($"Host taskbar: {usable.Count} usable dari {discovered.Count} kandidat");
         if (usable.Count == 0)
         {
@@ -81,12 +84,30 @@ internal static class Program
             "Jangan menyentuh keyboard atau mouse. Tekan Enter untuk mulai (5 detik).");
         await Task.Delay(3000);
 
+        bool restartRequested = options.IncludeExplorerRestart;
+        bool restartConfirmed = false;
+        if (restartRequested)
+        {
+            Console.Write("Restart Explorer akan menutup taskbar sementara. Ketik \"ya\" untuk melanjutkan: ");
+            string? answer = Console.ReadLine();
+            restartConfirmed = string.Equals(answer?.Trim(), "ya", StringComparison.OrdinalIgnoreCase);
+            if (!restartConfirmed)
+            {
+                report.Add(new CheckEntry("Umum", "Restart Explorer", CheckStatus.Skipped,
+                    "Tidak dikonfirmasi pengguna."));
+            }
+        }
+        bool restartHandled = false;
+
         foreach (string mode in modes)
         {
             foreach (string monitor in monitors)
             {
                 string scenario = $"{mode}-{monitor}";
-                IReadOnlyList<TaskbarHostInfo> selected = HostDiscovery.SelectForMonitor(usable, monitor);
+                IReadOnlyList<TaskbarHostInfo> currentHosts = HostDiscovery.FindHosts()
+                    .Where(HostDiscovery.IsExplorerHost)
+                    .ToList();
+                IReadOnlyList<TaskbarHostInfo> selected = HostDiscovery.SelectForMonitor(currentHosts, monitor);
                 if (selected.Count == 0)
                 {
                     report.Add(new CheckEntry(scenario, "Skenario", CheckStatus.Skipped,
@@ -98,15 +119,22 @@ internal static class Program
                 {
                     harness = new PanelHarness(mode, monitor, () => { });
                     IReadOnlyList<CheckEntry> entries = await AttachChecks.RunAsync(
-                        scenario, mode, monitor, harness, usable, selected, report);
+                        scenario, mode, monitor, harness, currentHosts, selected, report);
                     foreach (CheckEntry entry in entries) report.Add(entry);
-                    bool hasPanel = harness.FindPanelWindows(usable).Any(window =>
+                    bool hasPanel = harness.FindPanelWindows(currentHosts).Any(window =>
                         selected.Any(host => host.Handle == window.Host));
                     if (hasPanel)
                     {
                         IReadOnlyList<CheckEntry> interactionEntries = await InteractionChecks.RunAsync(
                             scenario, harness, selected, options.OutputDirectory);
                         foreach (CheckEntry entry in interactionEntries) report.Add(entry);
+                        if (restartRequested && restartConfirmed && !restartHandled)
+                        {
+                            IReadOnlyList<CheckEntry> restartEntries = await ExplorerRestartCheck.RunAsync(
+                                scenario, harness, currentHosts, options.OutputDirectory, true);
+                            foreach (CheckEntry entry in restartEntries) report.Add(entry);
+                            restartHandled = true;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -120,14 +148,25 @@ internal static class Program
                 }
             }
         }
+
+        if (restartRequested && restartConfirmed && !restartHandled)
+        {
+            report.Add(new CheckEntry("Umum", "Restart Explorer", CheckStatus.Skipped,
+                "Tidak ada panel terpasang untuk diuji."));
+        }
     }
 
-    private static bool IsExplorerHost(TaskbarHostInfo host)
+    private static void TryOpenReport(SmokeReport report, SmokeOptions options)
     {
-        string value = host.OwnerExecutable.Trim().Trim('"');
-        int separator = Math.Max(value.LastIndexOf('\\'), value.LastIndexOf('/'));
-        string fileName = separator >= 0 ? value[(separator + 1)..] : value;
-        return string.Equals(fileName, "explorer.exe", StringComparison.OrdinalIgnoreCase);
+        if (options.NoOpen) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(report.HtmlPath) { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            // Browser launch failure must not change the harness exit code.
+        }
     }
 
     private static void CollectEnvironment(SmokeReport report, bool dpiReady)

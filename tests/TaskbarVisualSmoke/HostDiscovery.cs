@@ -50,4 +50,15 @@ internal static class HostDiscovery
     /// <returns>Hosts in scope for the scenario.</returns>
     internal static IReadOnlyList<TaskbarHostInfo> SelectForMonitor(IReadOnlyList<TaskbarHostInfo> hosts, string monitorMode) =>
         monitorMode == "all" ? hosts.ToList() : hosts.Where(host => host.IsPrimary).ToList();
+
+    /// <summary>Gets whether a taskbar host is owned by explorer.exe.</summary>
+    /// <param name="host">Taskbar host to check.</param>
+    /// <returns>True when the owner executable file name is explorer.exe.</returns>
+    internal static bool IsExplorerHost(TaskbarHostInfo host)
+    {
+        string value = host.OwnerExecutable.Trim().Trim('"');
+        int separator = Math.Max(value.LastIndexOf('\\'), value.LastIndexOf('/'));
+        string fileName = separator >= 0 ? value[(separator + 1)..] : value;
+        return string.Equals(fileName, "explorer.exe", StringComparison.OrdinalIgnoreCase);
+    }
 }
