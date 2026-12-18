@@ -213,6 +213,16 @@ internal static class NativeMethods
     internal static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
 
     [DllImport("user32.dll")]
+    internal static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool GetLayeredWindowAttributes(IntPtr window, out uint colorKey, out byte alpha, out uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowEnabled(IntPtr window);
+
+    [DllImport("user32.dll")]
     internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
     [DllImport("user32.dll")]
@@ -468,10 +478,19 @@ internal static class NativeMethods
     /// <param name="vk">Virtual-key code.</param>
     /// <param name="keyDown">True for key down, false for key up.</param>
     /// <returns>True when the input event was accepted.</returns>
-    internal static bool SendKey(ushort vk, bool keyDown)
+    internal static bool SendKey(ushort vk, bool keyDown) => SendKey(vk, keyDown, out _);
+
+    /// <summary>Sends one keyboard key press or release and reports the Win32 error on failure.</summary>
+    /// <param name="vk">Virtual-key code.</param>
+    /// <param name="keyDown">True for key down, false for key up.</param>
+    /// <param name="error">Win32 error code when the event was rejected, otherwise zero.</param>
+    /// <returns>True when the input event was accepted.</returns>
+    internal static bool SendKey(ushort vk, bool keyDown, out int error)
     {
         Input[] inputs = [CreateKeyInput(vk, keyDown)];
-        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+        bool accepted = SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+        error = accepted ? 0 : Marshal.GetLastWin32Error();
+        return accepted;
     }
 
     /// <summary>Sends a shortcut by pressing keys in order and releasing them in reverse.</summary>
@@ -616,7 +635,57 @@ internal static class NativeMethods
         IntPtr preview = FindLivePreviewWindow();
         return preview == IntPtr.Zero
             ? "Peek tidak aktif"
-            : $"Peek aktif: {DescribeWindow(preview)}";
+            : $"Peek aktif: {DescribePeekWindow(preview)}";
+    }
+
+    private static string DescribePeekWindow(IntPtr window)
+    {
+        var parts = new List<string> { DescribeWindow(window) };
+        string executable = ResolveOwnerExecutable(window);
+        if (!string.IsNullOrEmpty(executable))
+        {
+            int separator = Math.Max(executable.LastIndexOf('\\'), executable.LastIndexOf('/'));
+            parts.Add($"exe='{(separator >= 0 ? executable[(separator + 1)..] : executable)}'");
+        }
+        string bounds = GetWindowRect(window, out NativeRect rect)
+            ? $"({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom}) " +
+              $"{Math.Max(0, rect.Right - rect.Left)}x{Math.Max(0, rect.Bottom - rect.Top)}"
+            : "tidak terbaca";
+        parts.Add($"rect={bounds}");
+        parts.Add($"style=0x{GetWindowStyle(window):X8}");
+        parts.Add($"terlihat={IsWindowVisible(window)} aktif={IsWindowEnabled(window)} " +
+            $"tampil={DescribeDisplayState(window)} depan={GetForegroundWindow() == window}");
+        parts.Add($"owner=0x{GetOwner(window).ToInt64():X} parent=0x{GetParent(window).ToInt64():X} " +
+            $"root=0x{GetAncestor(window, 2).ToInt64():X}");
+        uint exStyle = GetWindowExStyle(window);
+        if ((exStyle & 0x00080000) != 0)
+        {
+            parts.Add(GetLayeredWindowAttributes(window, out uint colorKey, out byte alpha, out uint flags)
+                ? $"layered(alpha={alpha}, flags=0x{flags:X}, key=0x{colorKey:X6})"
+                : $"layered=tidak terbaca(kode {Marshal.GetLastWin32Error()})");
+        }
+        parts.Add($"region={GetRegionType(window)}");
+        IntPtr above = GetWindow(window, 3); // GW_HWNDPREV
+        IntPtr below = GetWindow(window, 2); // GW_HWNDNEXT
+        parts.Add($"z-atas='{GetWindowClassName(above)}' z-bawah='{GetWindowClassName(below)}'");
+        return string.Join(" ", parts);
+    }
+
+    private static readonly (string Name, ushort VirtualKey)[] ObservedKeys =
+    [
+        ("LWIN", 0x5B), ("RWIN", 0x5C), ("comma", 0xBC), ("Esc", 0x1B),
+        ("LShift", 0xA0), ("RShift", 0xA1), ("LCtrl", 0xA2), ("RCtrl", 0xA3),
+        ("LAlt", 0xA4), ("RAlt", 0xA5)
+    ];
+
+    /// <summary>Lists synthetic and real keys currently reported as down by GetAsyncKeyState.</summary>
+    /// <returns>Comma-separated key names, or "tidak ada" when none are down.</returns>
+    internal static string DescribeKeyStates()
+    {
+        string pressed = string.Join(",", ObservedKeys
+            .Where(key => IsKeyDown(key.VirtualKey))
+            .Select(key => key.Name));
+        return pressed.Length == 0 ? "tidak ada" : pressed;
     }
 
     /// <summary>Describes the window currently under a screen point for failure details.</summary>
@@ -643,14 +712,18 @@ internal static class NativeMethods
             (cloaked ? " ter-cloak" : "");
     }
 
-    /// <summary>Summarizes foreground and cursor-clipping state for input failure details.</summary>
-    /// <returns>Foreground window description and cursor clip rectangle.</returns>
+    /// <summary>Summarizes foreground, cursor, clip, and pressed-key state for input failure details.</summary>
+    /// <returns>Foreground window description, cursor position, clip rectangle, and pressed keys.</returns>
     internal static string DescribeInputEnvironment()
     {
         string clip = GetClipCursor(out NativeRect rect)
             ? $"({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom})"
             : "tidak diketahui";
-        return $"fokus depan: {DescribeWindow(GetForegroundWindow())}; clip kursor: {clip}";
+        string cursor = GetCursorPosition(out int cursorX, out int cursorY)
+            ? $"({cursorX},{cursorY})"
+            : "tidak diketahui";
+        return $"fokus depan: {DescribeWindow(GetForegroundWindow())}; clip kursor: {clip}; " +
+            $"kursor: {cursor}; tombol ditekan: {DescribeKeyStates()}";
     }
 
     /// <summary>Reads the Win32 error code of the last failed input call.</summary>

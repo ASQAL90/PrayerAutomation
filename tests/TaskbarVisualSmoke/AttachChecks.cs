@@ -46,6 +46,16 @@ internal static class AttachChecks
                 entries.Add(EvaluateWindow(scenario, host, window));
 
             entries.Add(CaptureHostScreenshot(scenario, host, monitorMode, report.OutputDirectory));
+
+            bool hostPanelDisplayed = hostWindows.Any(window => NativeMethods.IsWindowDisplayed(window.Handle));
+            bool compactStatus = statuses.Any(status => status.Contains("ringkas", StringComparison.OrdinalIgnoreCase));
+            if (!hostPanelDisplayed || compactStatus || HasBusyStatus(statuses))
+            {
+                string occupancyDetail = await OccupancyDiagnostics.DescribeAsync(
+                    [host], TimeSpan.FromSeconds(3));
+                entries.Add(new CheckEntry(scenario, $"Diagnostik occupancy {host.ClassName}", CheckStatus.NeedsReview,
+                    occupancyDetail));
+            }
         }
 
         if (statuses.Any(status => status.Contains(ProductStatusText.MissingHost, StringComparison.Ordinal)))

@@ -160,30 +160,55 @@ internal static class InteractionChecks
 
             if (CanContinue())
             {
-                bool winDown = NativeMethods.SendKey(VkLWin, keyDown: true);
+                bool winDown = NativeMethods.SendKey(VkLWin, keyDown: true, out int winDownError);
                 await Task.Delay(60);
-                bool commaDown = NativeMethods.SendKey(VkOemComma, keyDown: true);
+                bool commaDown = NativeMethods.SendKey(VkOemComma, keyDown: true, out int commaDownError);
                 if (Track(winDown && commaDown))
                 {
                     bool peekActive = await WaitForPeekStartAsync(TimeSpan.FromMilliseconds(1000));
+                    string heldState = NativeMethods.DescribePeekState();
                     StepResult during = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout, peekActive);
                     AddScreenshot(entries, scenario, "peek", screenBounds, outputDirectory,
                         "Peek (Win+,) ditahan; panel taskbar tetap rapi");
-                    bool commaReleased = NativeMethods.SendKey(VkOemComma, keyDown: false);
+                    bool commaReleased = NativeMethods.SendKey(VkOemComma, keyDown: false, out int commaUpError);
                     await Task.Delay(120);
-                    bool winReleased = NativeMethods.SendKey(VkLWin, keyDown: false);
+                    bool winReleased = NativeMethods.SendKey(VkLWin, keyDown: false, out int winUpError);
                     bool modifiersReleased = await ReleaseModifiersAsync();
                     Track(commaReleased && winReleased && modifiersReleased);
+                    string afterReleaseState = NativeMethods.DescribePeekState();
+                    string afterReleaseKeys = NativeMethods.DescribeKeyStates();
+                    if (peekActive && NativeMethods.FindLivePreviewWindow() != IntPtr.Zero)
+                    {
+                        AddScreenshot(entries, scenario, "peek-dilepas", screenBounds, outputDirectory,
+                            "Win+, dilepas; jendela LivePreview masih aktif");
+                    }
                     bool peekEnded = await WaitForPeekEndAsync(TimeSpan.FromSeconds(2));
+                    string afterWaitState = NativeMethods.DescribePeekState();
                     if (!peekEnded) peekEnded = await TryRecoverPeekAsync();
+                    string afterRecoveryState = NativeMethods.DescribePeekState();
+                    if (!peekEnded)
+                    {
+                        AddScreenshot(entries, scenario, "peek-masih-aktif", screenBounds, outputDirectory,
+                            "Peek masih aktif setelah pemulihan; desktop diambil untuk bukti");
+                    }
                     await Task.Delay(400);
                     StepResult after = await WaitForPanelAsync(panel, expectedHosts, RecoveryTimeout);
+                    string trace = $"Urutan input: winDown={FormatInput(winDown, winDownError)}, " +
+                        $"commaDown={FormatInput(commaDown, commaDownError)}, " +
+                        $"commaUp={FormatInput(commaReleased, commaUpError)}, " +
+                        $"winUp={FormatInput(winReleased, winUpError)}, " +
+                        $"rilisModifier={(modifiersReleased ? "berhasil" : "gagal")}; " +
+                        $"tombol ditekan setelah lepas: {afterReleaseKeys}; " +
+                        $"saat ditahan: {heldState}; " +
+                        $"segera setelah lepas: {afterReleaseState}; " +
+                        $"setelah tunggu 2 dtk: {afterWaitState}; " +
+                        $"setelah pemulihan: {afterRecoveryState}.";
                     if (!peekEnded)
                     {
                         Abort($"Peek masih aktif setelah Win+, dilepas ({NativeMethods.DescribePeekState()})");
                         entries.Add(new CheckEntry(scenario, "Peek (Win+,)", CheckStatus.Fail,
                             $"Peek tidak berakhir setelah Win+, dilepas: {NativeMethods.DescribePeekState()}; " +
-                            DescribeFailure(during, after, "Peek", "dilepas")));
+                            $"{DescribeFailure(during, after, "Peek", "dilepas")}; {trace}"));
                     }
                     else if (!peekActive)
                     {
@@ -198,7 +223,7 @@ internal static class InteractionChecks
                         entries.Add(new CheckEntry(scenario, "Peek (Win+,)", ok ? CheckStatus.Pass : CheckStatus.Fail,
                             ok
                                 ? $"Peek terdeteksi aktif; panel terlihat selama Peek dan tetap terlihat setelah dilepas."
-                                : DescribeFailure(during, after, "Peek", "dilepas")));
+                                : $"{DescribeFailure(during, after, "Peek", "dilepas")}; {trace}"));
                     }
                 }
             }
@@ -992,6 +1017,9 @@ internal static class InteractionChecks
     private static string DescribeFailure(StepResult during, StepResult after, string duringLabel, string afterLabel) =>
         $"Saat {duringLabel}: {(during.Visible ? "terlihat" : during.Reason)}; " +
         $"setelah {afterLabel}: {(after.Visible ? $"terlihat kembali dalam {FormatSeconds(after.ElapsedMs)} dtk" : after.Reason)}";
+
+    private static string FormatInput(bool accepted, int error) =>
+        accepted ? "diterima" : $"ditolak(kode {error})";
 
     private static string FormatSeconds(double milliseconds) =>
         (milliseconds / 1000.0).ToString("0.0", CultureInfo.InvariantCulture);
