@@ -204,6 +204,7 @@ Var InspectProblem
 Var InspectImage
 Var InspectSession
 Var InspectSameSession
+Var InspectExited
 Var StartFreshCheck
 Var StartFreshSelected
 Var DesktopShortcutCheck
@@ -947,17 +948,38 @@ Function ${P}IsProductImagePath
   ${EndIf}
 FunctionEnd
 
+Function ${P}InspectProcessExited
+  ; Input: $R1 is an open process handle. Sets $InspectExited = 1 when the
+  ; process has already stopped, so a PID that exits mid-check is reported as
+  ; gone instead of as an inspection failure.
+  StrCpy $InspectExited 0
+  System::Call 'kernel32::GetExitCodeProcess(p R1, *i .R2) i .R3'
+  ${If} $R3 == 0
+    StrCpy $InspectExited 1
+  ${ElseIf} $R2 != 259
+    StrCpy $InspectExited 1
+  ${EndIf}
+FunctionEnd
+
 Function ${P}InspectProcess
   ; Input: $InspectPid. Output: $InspectProblem, $InspectImage, $InspectSession,
   ; $InspectSameSession. Opens with QUERY LIMITED only; never terminates here.
   ; Uses $R registers so callers can keep their own $0-$9 loop state.
+  ; Auto-update launches the installer and immediately shuts down the app, so
+  ; the old PID may vanish between the Toolhelp snapshot and these checks.
+  ; ERROR_INVALID_PARAMETER (87) and a non-active exit code mean "gone", not a
+  ; fatal inspection error.
   StrCpy $InspectProblem ""
   StrCpy $InspectImage ""
   StrCpy $InspectSession 0
   StrCpy $InspectSameSession 0
 
-  System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i $InspectPid) p .R1'
+  System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i $InspectPid) p .R1 ?e'
+  Pop $R2
   ${If} $R1 == 0
+    ${If} $R2 == 87
+      Return
+    ${EndIf}
     StrCpy $InspectProblem "Identitas proses tidak dapat diperiksa (PID $InspectPid)."
     Return
   ${EndIf}
@@ -973,6 +995,10 @@ Function ${P}InspectProcess
 
   System::Call 'kernel32::ProcessIdToSessionId(i $InspectPid, *i .R2) i .R3'
   ${If} $R3 == 0
+    Call ${P}InspectProcessExited
+    ${If} $InspectExited != 0
+      Goto close
+    ${EndIf}
     StrCpy $InspectProblem "Sesi proses tidak dapat dibaca (PID $InspectPid)."
     Goto close
   ${EndIf}
@@ -991,6 +1017,10 @@ Function ${P}InspectProcess
   StrCpy $R7 1024
   System::Call 'kernel32::QueryFullProcessImageNameW(p R1, i 0, t .R8, *i R7) i .R9'
   ${If} $R9 == 0
+    Call ${P}InspectProcessExited
+    ${If} $InspectExited != 0
+      Goto close
+    ${EndIf}
     StrCpy $InspectProblem "Lokasi program tidak dapat dibaca (PID $InspectPid)."
     Goto close
   ${EndIf}

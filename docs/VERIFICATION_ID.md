@@ -1,5 +1,14 @@
 ﻿# Verifikasi Portable C# WPF + Rust
 
+### Perbaikan darurat pembaruan otomatis & screenshot 3.0.0 - 27 Desember 2026
+
+- **Masalah:** pembaruan otomatis 2.9.8 ke 3.0.0 gagal dengan `Identitas proses tidak dapat diperiksa (PID ...)`. Pada `/S /UPDATEMODE`, installer 3.0.0 memeriksa proses lama yang sedang keluar; `OpenProcess` gagal dengan `ERROR_INVALID_PARAMETER` (87) karena PID sudah hilang, lalu dianggap kegagalan fatal. Instalasi manual tidak terkena karena proses lama tidak sedang keluar.
+- **Perbaikan `installer/nsis/AyoJamaah.nsi`:** `InspectProcess` membaca kode error `OpenProcess` (`?e`); kode 87 (PID sudah tidak ada) dianggap proses sudah keluar. `InspectProcessExited` memeriksa ulang `GetExitCodeProcess` bila `ProcessIdToSessionId` atau `QueryFullProcessImageNameW` gagal, sehingga PID yang berhenti di tengah pemeriksaan tidak menjadi error. Proses yang masih berjalan tetap diperiksa dan ditunggu seperti sebelumnya.
+- **Bukti probe NSIS (merah/hijau, fungsi asli diekstrak dari `AyoJamaah.nsi`):** versi lama pada PID yang sudah mati menghasilkan `Identitas proses tidak dapat diperiksa (PID ...)`; versi patch menghasilkan `problem=[]`, `same=0`, `image=[]`. Proses hidup tetap `problem=[]`, `same=1`, `image=[C:\Windows\SysWOW64\cmd.exe]`.
+- **Build:** `build_installer_nsis.py --variant x64` dengan patch berhasil (`PASS`, 239 berkas payload, 55.168.794 byte) memakai NSIS 3.11. `tests/UpdateLogicSmoke/Program.cs` ditambah pemeriksaan statis untuk penanganan PID 87 dan `InspectProcessExited`.
+- **Screenshot:** `raw/koreksi-kalender.png` diambil ulang dari build portable 3.0.0 (Pengaturan, kartu "Estimasi waktu sholat hari ini", tombol `+` pada Geser tanggal Hijriyah ditekan sekali sehingga `Hijriyah: 18 Rajab 1448 H` dan nilai `1` terlihat). WebP 1600×1000 dan 800×500 diperbarui; situs ID/EN dan README ID/EN dibangun ulang (42 figure, 84 referensi gambar, 0 hilang).
+- **Rilis ulang darurat:** aset `v3.0.0` di GitHub dibangun ulang oleh workflow `Release` pada tag `v3.0.0` yang dipindahkan ke commit perbaikan, lalu diverifikasi ulang.
+
 ### Versi 3.0.0 - 25 Desember 2026 (bahasa Indonesia/English, title bar kustom, paket bahasa, installer multibahasa, warna teks widget otomatis, payload embedded)
 
 - **Lingkungan:** Windows 11 Pro build 26200.10253 x64, .NET SDK 11.0.101 menjalankan target net10.0-windows; aplikasi x64 Release.
