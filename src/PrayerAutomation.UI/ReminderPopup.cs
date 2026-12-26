@@ -56,7 +56,7 @@ internal sealed class ReminderPopup : Window
         _onNavigate = onNavigate;
         _onShown = onShown;
         Title = stopKey is null ? "Pengingat waktu sholat" : "Pengingat tambahan";
-        Width = 360;
+        Width = 380;
         SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -65,26 +65,22 @@ internal sealed class ReminderPopup : Window
         Topmost = true;
         ShowActivated = false;
         Background = Brushes.Transparent;
-        ThemePalette palette = ThemeManager.Current;
 
         var closeButton = new Button
         {
-            Content = "✕",
-            Width = 26,
-            MinWidth = 26,
-            Height = 26,
-            MinHeight = 26,
-            Padding = new Thickness(0),
-            Margin = new Thickness(10, 0, 0, 0),
+            Content = LocalizationService.T("Tutup"),
+            MinWidth = 62,
+            MinHeight = 28,
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(8, 0, 10, 0),
             HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Foreground = ThemeManager.ToBrush(palette.MutedText),
-            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             ToolTip = stopKey is null ? "Tutup pengingat" : "Hentikan pengingat ini untuk hari ini",
             IsTabStop = false
         };
+        closeButton.SetResourceReference(FrameworkElement.StyleProperty, "WindowCloseButton");
         closeButton.Click += (_, _) =>
         {
             if (stopKey is not null) _onStop?.Invoke(stopKey);
@@ -94,72 +90,114 @@ internal sealed class ReminderPopup : Window
         AutomationProperties.SetName(closeButton,
             stopKey is null ? "Tutup pengingat waktu sholat" : "Hentikan pengingat");
 
-        var header = new Grid();
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var headerGrid = new Grid();
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var title = new TextBlock
         {
             Text = heading,
-            FontSize = 18,
-            FontWeight = FontWeights.SemiBold,
+            FontSize = 16,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = ThemeManager.ToBrush(palette.Accent)
+            Margin = new Thickness(14, 8, 4, 8)
         };
+        title.SetResourceReference(FrameworkElement.StyleProperty, "WindowHeaderTitle");
         Grid.SetColumn(closeButton, 1);
-        header.Children.Add(title);
-        header.Children.Add(closeButton);
+        headerGrid.Children.Add(title);
+        headerGrid.Children.Add(closeButton);
 
-        var panel = new StackPanel { Margin = new Thickness(18, 14, 14, 16) };
-        panel.Children.Add(header);
-        panel.Children.Add(new TextBlock
+        var header = new Border
+        {
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = headerGrid
+        };
+        header.SetResourceReference(Border.BackgroundProperty, "WindowHeaderBackgroundBrush");
+        header.SetResourceReference(Border.BorderBrushProperty, "WindowHeaderBorderBrush");
+        header.SetResourceReference(Border.CornerRadiusProperty, "PopupHeaderCornerRadius");
+
+        var panel = new StackPanel { Margin = new Thickness(16, 12, 16, 14) };
+        var body = new TextBlock
         {
             Text = message,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 8, 0, 0),
-            Foreground = ThemeManager.ToBrush(palette.PrimaryText)
-        });
+            TextWrapping = TextWrapping.Wrap
+        };
+        body.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
+        panel.Children.Add(body);
+        var actionButtons = new List<Button>();
         if (onNavigate is not null && !string.IsNullOrWhiteSpace(navigateLabel))
         {
             var navigateButton = new Button
             {
                 Content = navigateLabel,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 12, 0, 0),
-                Background = ThemeManager.ToBrush(palette.SurfaceAlt),
-                BorderBrush = ThemeManager.ToBrush(palette.Border),
-                Foreground = ThemeManager.ToBrush(palette.PrimaryText)
+                MinHeight = 32,
+                Padding = new Thickness(10, 6, 10, 6),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center
             };
+            navigateButton.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
             navigateButton.Click += (_, _) => { _onNavigate?.Invoke(); Close(); };
             AutomationProperties.SetAutomationId(navigateButton, "ReminderPopupNavigate");
             AutomationProperties.SetName(navigateButton, navigateLabel);
-            panel.Children.Add(navigateButton);
+            actionButtons.Add(navigateButton);
         }
         if (stopKey is not null)
         {
             var againButton = new Button
             {
                 Content = "Ingatkan lagi",
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 12, 0, 0),
-                Background = ThemeManager.ToBrush(palette.SurfaceAlt),
-                BorderBrush = ThemeManager.ToBrush(palette.Border),
-                Foreground = ThemeManager.ToBrush(palette.PrimaryText)
+                MinHeight = 32,
+                Padding = new Thickness(10, 6, 10, 6),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center
             };
+            if (Application.Current?.TryFindResource(typeof(Button)) is Style defaultButtonStyle)
+                againButton.Style = defaultButtonStyle;
             againButton.Click += (_, _) => { _onAgain?.Invoke(stopKey); Close(); };
             AutomationProperties.SetAutomationId(againButton, "ReminderPopupAgain");
             AutomationProperties.SetName(againButton, "Ingatkan lagi");
-            panel.Children.Add(againButton);
+            actionButtons.Add(againButton);
         }
-        Content = new Border
+        if (actionButtons.Count > 0)
         {
-            Background = ThemeManager.ToBrush(palette.Surface),
-            BorderBrush = ThemeManager.ToBrush(palette.Border),
+            var actionRow = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            if (actionButtons.Count == 1)
+            {
+                actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Button only = actionButtons[0];
+                only.HorizontalAlignment = HorizontalAlignment.Right;
+                only.MinWidth = 148;
+                actionRow.Children.Add(only);
+            }
+            else
+            {
+                for (int index = 0; index < actionButtons.Count; index++)
+                {
+                    actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    Button button = actionButtons[index];
+                    button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    button.Margin = index == 0 ? new Thickness(0, 0, 4, 0) : new Thickness(4, 0, 0, 0);
+                    Grid.SetColumn(button, index);
+                    actionRow.Children.Add(button);
+                }
+            }
+            panel.Children.Add(actionRow);
+        }
+
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.Children.Add(header);
+        Grid.SetRow(panel, 1);
+        layout.Children.Add(panel);
+        var card = new Border
+        {
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(palette.CornerRadius),
-            Padding = new Thickness(4),
-            Child = panel
+            Child = layout
         };
+        card.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "AppBorderBrush");
+        card.SetResourceReference(Border.CornerRadiusProperty, "PopupCornerRadius");
+        Content = card;
         AutomationProperties.SetName(this, heading);
         Closed += (_, _) =>
         {

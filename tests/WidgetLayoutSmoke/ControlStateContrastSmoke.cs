@@ -20,6 +20,8 @@ internal static class ControlStateContrastSmoke
         .GetField("IsPressedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
     private static readonly DependencyPropertyKey HighlightedKey = (DependencyPropertyKey)typeof(ComboBoxItem)
         .GetField("IsHighlightedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    private static readonly DependencyPropertyKey MenuHighlightedKey = (DependencyPropertyKey)typeof(MenuItem)
+        .GetField("IsHighlightedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
     /// <summary>Applies every theme in turn, measures control state contrast, and reports results via console and the errors list.</summary>
     /// <param name="application">Application whose themes are applied.</param>
@@ -48,8 +50,12 @@ internal static class ControlStateContrastSmoke
             var tabs = new TabControl { Items = { tab, otherTab }, Height = 60 };
             var toolTip = new ToolTip { Content = "ToolTip" };
             var group = new GroupBox { Header = "GroupBox", Content = new TextBlock { Text = "Notice" } };
+            var plainMenu = new MenuItem { Header = "Plain menu item" };
+            var richMenuHeader = new StackPanel { Orientation = Orientation.Horizontal };
+            richMenuHeader.Children.Add(new TextBlock { Text = "Rich menu item" });
+            var richMenu = new MenuItem { Header = richMenuHeader };
             button.ToolTip = toolTip;
-            var panel = new StackPanel { Children = { button, textBox, comboBox, checkBox, listBox, tabs, group } };
+            var panel = new StackPanel { Children = { button, textBox, comboBox, checkBox, listBox, tabs, group, plainMenu, richMenu } };
             var window = new Window { Content = panel, Width = 420, Height = 520, Opacity = 0, ShowInTaskbar = false, ShowActivated = false };
             window.SetResourceReference(Control.BackgroundProperty, "SurfaceBrush");
             window.SetResourceReference(Control.ForegroundProperty, "PrimaryTextBrush");
@@ -100,6 +106,8 @@ internal static class ControlStateContrastSmoke
                         item.IsEnabled = state != "disabled";
                         Pump();
                         Check(item.Foreground, Surface(item, window.Background), $"ComboBoxItem/{state}/{id}/{index}");
+                        if (state is "highlighted" or "selected")
+                            CheckRenderedText(item, window.Background, $"ComboBoxItemText/{state}/{id}/{index}");
                     }
                     item.SetValue(HighlightedKey, false);
                     item.IsEnabled = true;
@@ -130,6 +138,8 @@ internal static class ControlStateContrastSmoke
                         item.IsEnabled = state != "disabled";
                         Pump();
                         Check(item.Foreground, Surface(item, window.Background), $"TabItem/{state}/{id}");
+                        if (state is "hover" or "selected")
+                            CheckRenderedText(item, window.Background, $"TabItemText/{state}/{id}");
                     }
                 }
                 foreach (ListBoxItem item in listBox.Items.Cast<object>().Select(value => listBox.ItemContainerGenerator.ContainerFromItem(value)).OfType<ListBoxItem>())
@@ -141,10 +151,22 @@ internal static class ControlStateContrastSmoke
                         item.IsEnabled = state != "disabled";
                         Pump();
                         Check(item.Foreground, Surface(item, window.Background), $"ListBoxItem/{state}/{id}");
+                        if (state is "hover" or "selected")
+                            CheckRenderedText(item, window.Background, $"ListBoxItemText/{state}/{id}");
                     }
                 }
                 Check(group.Foreground, Surface(group, window.Background), $"GroupBox/{id}");
                 Check(toolTip.Foreground, Surface(toolTip, window.Background), $"ToolTip/{id}");
+                foreach (MenuItem menu in new[] { plainMenu, richMenu })
+                {
+                    foreach (string state in new[] { "normal", "highlighted" })
+                    {
+                        menu.SetValue(MenuHighlightedKey, state == "highlighted");
+                        Pump();
+                        CheckRenderedText(menu, window.Background, $"MenuItemText/{state}/{id}/{menu.Header}");
+                    }
+                    menu.SetValue(MenuHighlightedKey, false);
+                }
             }
             finally
             {
@@ -171,6 +193,24 @@ internal static class ControlStateContrastSmoke
             minimum = Math.Min(minimum, ratio);
             if (ratio < 4.5) errors.Add($"Kontras {label}: {ratio:0.000}:1 fg={fg.Color} bg={bg.Color}.");
         }
+
+        void CheckRenderedText(Control control, Brush? fallback, string label)
+        {
+            control.ApplyTemplate();
+            Brush? surface = Descendants(control).OfType<Border>()
+                .FirstOrDefault(border => border.Name != "TopAccent" && Opaque(border.Background))?.Background ?? fallback;
+            foreach (FrameworkElement element in Descendants(control))
+            {
+                Brush? rendered = element switch
+                {
+                    TextBlock text when !string.IsNullOrWhiteSpace(text.Text) => text.Foreground,
+                    AccessText access when !string.IsNullOrWhiteSpace(access.Text) => access.Foreground,
+                    _ => null
+                };
+                if (rendered is not null)
+                    Check(rendered, surface, $"{label}/{element.GetType().Name}");
+            }
+        }
     }
 
     /// <summary>Returns the brush of the first opaque descendant border, falling back to the control or window background.</summary>
@@ -180,7 +220,8 @@ internal static class ControlStateContrastSmoke
     private static Brush? Surface(Control control, Brush fallback)
     {
         control.ApplyTemplate();
-        return Descendants(control).OfType<Border>().FirstOrDefault(border => Opaque(border.Background))?.Background
+        return Descendants(control).OfType<Border>()
+               .FirstOrDefault(border => border.Name != "TopAccent" && Opaque(border.Background))?.Background
             ?? (Opaque(control.Background) ? control.Background : fallback);
     }
 

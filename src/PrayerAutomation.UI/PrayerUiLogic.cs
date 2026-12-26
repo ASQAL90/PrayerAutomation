@@ -1,4 +1,6 @@
 // Pure presentation and layout logic for the prayer UI, calendar markers, and countdowns.
+using System.Globalization;
+
 namespace PrayerAutomation.UI;
 
 /// <summary>Kinds of icons used to represent prayer times in the UI.</summary>
@@ -240,5 +242,22 @@ internal static class PrayerUiLogic
         double thickness = isToday ? 3 : isSelected || observances.Count > 0 ? 2 : 1;
         return new CalendarMarker(isToday, isSelected, isWeekend, isHoliday, hasSunnahFast, hasProhibition,
             hasReligiousEvent, background, border, thickness, markerColor);
+    }
+
+    /// <summary>Builds the Overview "today" summary line with weekday, date, weekend marker, and today's observances.</summary>
+    /// <param name="date">Today's date in the active location.</param>
+    /// <param name="observances">Observances applying to today from the calendar engine.</param>
+    /// <param name="culture">Culture used for the localized day and month names.</param>
+    /// <returns>Localized summary text for the Overview info callout.</returns>
+    internal static string TodayOverviewSummary(DateTime date, IReadOnlyList<CalendarObservance> observances, CultureInfo culture)
+    {
+        string dayText = date.ToString("dddd, d MMMM yyyy", culture);
+        if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            dayText += " (" + LocalizationService.T("Akhir pekan") + ")";
+        string observanceText = observances.Count == 0
+            ? LocalizationService.T("Tidak ada hari besar atau peringatan khusus hari ini.")
+            : LocalizationService.Format("Hari besar & penanda hari ini: {0}",
+                string.Join("; ", observances.Select(item => LocalizationService.T(item.Name))));
+        return LocalizationService.Format("Hari ini: {0} — {1}", dayText, observanceText);
     }
 }

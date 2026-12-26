@@ -1,10 +1,11 @@
 Accessibility.dll
-AyoJamaah-logo-white.png
 AyoJamaah.deps.json
 AyoJamaah.dll
 AyoJamaah.exe
 AyoJamaah.ico
 AyoJamaah.runtimeconfig.json
+CsWinRT-LICENSE.txt
+CsWinRT-NOTICE.txt
 D3DCompiler_47_cor3.dll
 DirectWriteForwarder.dll
 GeoTimeZone.dll
@@ -12,7 +13,6 @@ Microsoft.Win32.Primitives.dll
 Microsoft.Win32.Registry.AccessControl.dll
 Microsoft.Win32.Registry.dll
 Microsoft.Win32.SystemEvents.dll
-Microsoft.Windows.SDK.NET.dll
 PenImc_cor3.dll
 PresentationCore.dll
 PresentationFramework-SystemCore.dll
@@ -217,7 +217,6 @@ UIAutomationClient.dll
 UIAutomationClientSideProviders.dll
 UIAutomationProvider.dll
 UIAutomationTypes.dll
-WinRT.Runtime.dll
 WindowsBase.dll
 clretwrc.dll
 clrgc.dll
@@ -236,6 +235,5 @@ mscorrc.dll
 msquic.dll
 netstandard.dll
 prayer_core.dll
-sedang_sholat.png
 vcruntime140_cor3.dll
 wpfgfx_cor3.dll

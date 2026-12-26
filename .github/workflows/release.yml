@@ -51,18 +51,18 @@ jobs:
 
       # Use the MSVC Rust targets so no MinGW cross-linker is needed.
       - name: Publish portable x64
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -o out/portable-x64
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x64 -r win-x64 -p:SelfContained=true -p:RustTarget=x86_64-pc-windows-msvc -p:CsWinRTEmbedded=true --artifacts-path out/build-x64 -o out/portable-x64
 
       - name: Publish portable x86
-        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -o out/portable-x86
+        run: dotnet publish src/PrayerAutomation.UI/PrayerAutomation.UI.csproj -c Release -p:Arch=x86 -r win-x86 -p:SelfContained=true -p:RustTarget=i686-pc-windows-msvc -p:CsWinRTEmbedded=true --artifacts-path out/build-x86 -o out/portable-x86
 
       - name: Prune portable x64
         shell: pwsh
-        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --report out/prune-x64.json
+        run: python installer/prune_publish.py --source out/portable-x64 --arch x64 --embedded --report out/prune-x64.json
 
       - name: Prune portable x86
         shell: pwsh
-        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --report out/prune-x86.json
+        run: python installer/prune_publish.py --source out/portable-x86 --arch x86 --embedded --report out/prune-x86.json
 
       - name: Receipt portable x64
         shell: pwsh

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Button = System.Windows.Controls.Button;
 using Point = System.Windows.Point;
@@ -19,10 +20,21 @@ internal sealed class ScheduleWidgetWindow : Window
     private const int GwlExStyle = -20;
     private const long WsExTransparent = 0x00000020;
     private const double AutoHideMarginDips = 6;
-    private static readonly CultureInfo IndonesianCulture = CultureInfo.GetCultureInfo("id-ID");
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const int SwHide = 0;
+    private const int SwShowNoActivate = 4;
+    private static readonly Color DefaultBackdrop = Color.FromRgb(0xF3, 0xF3, 0xF3);
+    private static CultureInfo IndonesianCulture => LocalizationService.CurrentCulture;
 
     private readonly AppSettings _settings;
     private readonly bool _taskbarDashboard;
+    private DesktopWidgetMonitor? _targetMonitor;
+    private int _targetLeft;
+    private int _targetTop;
+    private int _targetWidth;
+    private int _targetHeight;
+    private bool _hasTargetBounds;
     private bool _allowClose;
     private bool _dashboardPlaced;
     private bool _restoringWindowState;
@@ -32,12 +44,30 @@ internal sealed class ScheduleWidgetWindow : Window
     private bool? _previewAlwaysOnTop;
     private bool? _previewClickThrough;
     private bool? _previewAutoHideOnHover;
+    private int? _previewOpacityPercent;
+    private string? _previewTextMode;
+    private string? _previewTextColor;
+    private string? _previewBackgroundMode;
+    private string? _previewBackgroundColor;
+    private string? _previewBackgroundEffect;
+    private Color _sampledBackdrop = DefaultBackdrop;
+    private bool _hasSampledBackdrop;
+    private WidgetTextColors _activeTextColors = new(Colors.White, Colors.White, Colors.White);
+    private Brush _activePrimaryBrush = Brushes.White;
+    private Brush _activeSecondaryBrush = Brushes.White;
+    private Brush _activeAccentBrush = Brushes.White;
+    private bool _autoContrastRefreshPending;
     private bool _autoHidden;
+    private bool _glassActive;
+    private readonly bool _dwmRoundedGlass;
+    private bool _nativeHidden;
     private readonly Dictionary<DateTime, IReadOnlyList<PrayerEntry>> _scheduleCache = new();
+    private string? _nextPrayerIconKey;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _marqueeTimer;
     private readonly DispatcherTimer _marqueeStartTimer;
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly DispatcherTimer _contrastTimer;
     private Border _frame = null!;
     private System.Windows.Controls.Panel _body = null!;
     private System.Windows.Controls.Panel _schedule = null!;
@@ -63,7 +93,15 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <summary>Initializes the desktop schedule widget.</summary>
     /// <param name="settings">Application settings.</param>
     public ScheduleWidgetWindow(AppSettings settings)
-        : this(settings, taskbarDashboard: false)
+        : this(settings, taskbarDashboard: false, targetMonitor: null)
+    {
+    }
+
+    /// <summary>Initializes the widget on a specific secondary monitor.</summary>
+    /// <param name="settings">Application settings.</param>
+    /// <param name="targetMonitor">Monitor that hosts this independent widget window.</param>
+    internal ScheduleWidgetWindow(AppSettings settings, DesktopWidgetMonitor targetMonitor)
+        : this(settings, taskbarDashboard: false, targetMonitor)
     {
     }
 
@@ -71,13 +109,26 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <param name="settings">Application settings.</param>
     /// <param name="taskbarDashboard">True to act as the taskbar dashboard (hidden instead of closed).</param>
     internal ScheduleWidgetWindow(AppSettings settings, bool taskbarDashboard)
+        : this(settings, taskbarDashboard, targetMonitor: null)
+    {
+    }
+
+    /// <summary>Initializes the widget with an optional secondary monitor target.</summary>
+    /// <param name="settings">Application settings.</param>
+    /// <param name="taskbarDashboard">True to act as the taskbar dashboard (hidden instead of closed).</param>
+    /// <param name="targetMonitor">Secondary monitor target, or null for the primary desktop path.</param>
+    private ScheduleWidgetWindow(AppSettings settings, bool taskbarDashboard, DesktopWidgetMonitor? targetMonitor)
     {
         _settings = settings;
         _settings.Normalize();
         _taskbarDashboard = taskbarDashboard;
+        _targetMonitor = targetMonitor;
+        _dwmRoundedGlass = WidgetGlassBackdrop.IsAvailable() &&
+            WidgetGlassLogic.SupportsDwmRoundedGlass(Environment.OSVersion.Version.Major,
+                Environment.OSVersion.Version.Minor, Environment.OSVersion.Version.Build);
         Title = AppBranding.DisplayName + " — Jadwal";
         WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
+        AllowsTransparency = !_dwmRoundedGlass;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = !taskbarDashboard;
@@ -86,13 +137,36 @@ internal sealed class ScheduleWidgetWindow : Window
             ShowActivated = false;
             WindowState = WindowState.Normal;
         }
+        if (targetMonitor is not null)
+            ShowActivated = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        SourceInitialized += (_, _) => ApplyAutoHideVisualState();
+        SourceInitialized += (_, _) =>
+        {
+            ConfigureDwmRoundedGlassSurface();
+            ApplyOpacityAndBackdrop();
+            ApplyAutoHideVisualState();
+            ApplyTargetMonitorBounds();
+        };
         StateChanged += (_, _) => RestoreFixedPlacementAfterStateChange();
         IsVisibleChanged += (_, _) =>
         {
-            // A manual hide/show must not leave the widget transparent or click-through.
-            if (!IsVisible) SetAutoHidden(false);
+            if (!IsVisible)
+            {
+                // A manual hide/show must not leave the widget transparent or click-through.
+                SetAutoHidden(false);
+                ApplyOpacityAndBackdrop();
+                StopVisibleTimers();
+                return;
+            }
+            _clockTimer.Start();
+            ApplyOpacityAndBackdrop();
+            RefreshClockAndCountdown();
+            RefreshAutoHide();
+            StartAutoContrastTimer();
+            QueueAutoContrastRefresh();
+            if (!IsMarqueeMode) return;
+            if (_marqueeAnimationReady) ConfigureMarquee();
+            else _marqueeStartTimer.Start();
         };
         Closing += (_, e) =>
         {
@@ -116,20 +190,40 @@ internal sealed class ScheduleWidgetWindow : Window
         };
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _autoHideTimer.Tick += (_, _) => UpdateAutoHide();
-        Closed += (_, _) =>
-        {
-            _clockTimer.Stop();
-            _marqueeTimer.Stop();
-            _marqueeStartTimer.Stop();
-            _autoHideTimer.Stop();
-        };
+        _contrastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _contrastTimer.Tick += (_, _) => RefreshAutoContrast();
+        Closed += (_, _) => StopVisibleTimers();
 
         RefreshSchedule();
-        _clockTimer.Start();
     }
+
+    /// <summary>Stops every timer that only serves a visible widget window.</summary>
+    private void StopVisibleTimers()
+    {
+        _clockTimer.Stop();
+        _marqueeTimer.Stop();
+        _marqueeStartTimer.Stop();
+        _autoHideTimer.Stop();
+        _contrastTimer.Stop();
+    }
+
+    /// <summary>Raised when the user asks to hide the desktop widget from its close button.</summary>
+    internal event Action? HideRequested;
+
+    /// <summary>Gets the device name of the secondary monitor targeted by this window, or null for the primary window.</summary>
+    internal string? TargetMonitorDeviceName => _targetMonitor?.DeviceName;
 
     /// <summary>Effective display mode, honoring an active preview and the taskbar dashboard flag.</summary>
     private string Mode => _taskbarDashboard ? "detail" : WidgetSettingsLogic.NormalizeMode(_appearancePreview?.Mode ?? _settings.WidgetMode);
+
+    /// <summary>Moves this widget window to a changed work area on its assigned monitor.</summary>
+    /// <param name="monitor">Latest monitor bounds and scale.</param>
+    internal void UpdateTargetMonitor(DesktopWidgetMonitor monitor)
+    {
+        if (_taskbarDashboard) return;
+        _targetMonitor = monitor;
+        ApplyPlacement(RequestedWidth(Mode), RequestedHeight(Mode));
+    }
 
     /// <summary>Allows closing (even for the taskbar dashboard) and closes the window.</summary>
     internal void ClosePermanently()
@@ -154,6 +248,159 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <summary>True when the thin Essential/Minimalist widget hides while the cursor is near it.</summary>
     private bool AutoHideOnHover => !_taskbarDashboard && !IsDetailMode &&
         (_previewAutoHideOnHover ?? _settings.WidgetAutoHideOnHover);
+    /// <summary>Effective desktop widget background opacity percentage.</summary>
+    private int WidgetOpacityPercent => _taskbarDashboard
+        ? WidgetSettingsLogic.NormalizeOpacityPercent(_previewOpacityPercent ?? _settings.TaskbarWidgetOpacityPercent)
+        : WidgetSettingsLogic.NormalizeOpacityPercent(_previewOpacityPercent ?? _settings.WidgetOpacityPercent);
+    private string EffectiveTextMode => _previewTextMode ??
+        (_taskbarDashboard ? _settings.TaskbarWidgetTextMode : _settings.WidgetTextMode);
+    private string EffectiveTextCustomColor => _previewTextColor ??
+        (_taskbarDashboard ? _settings.TaskbarWidgetTextColor : _settings.WidgetTextColor);
+    private string EffectiveBackgroundMode => _previewBackgroundMode ??
+        (_taskbarDashboard ? _settings.TaskbarWidgetBackgroundMode : _settings.WidgetBackgroundMode);
+    private string EffectiveBackgroundCustomColor => _previewBackgroundColor ??
+        (_taskbarDashboard ? _settings.TaskbarWidgetBackgroundColor : _settings.WidgetBackgroundColor);
+    private string EffectiveBackgroundEffect => _previewBackgroundEffect ??
+        (_taskbarDashboard ? _settings.TaskbarWidgetBackgroundEffect : _settings.WidgetBackgroundEffect);
+    private Color ResolveActiveBackgroundColor() => WidgetTextColorLogic.ResolveBackgroundColor(
+        EffectiveBackgroundMode, EffectiveBackgroundCustomColor, ThemeManager.Current.WidgetBackground);
+    private bool UseThemeTextColors =>
+        WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) == WidgetTextColorLogic.ModeTheme;
+
+    /// <summary>Stores background color preview fields without rebuilding the widget yet.</summary>
+    internal void SetBackgroundColorPreviewState(string mode, string? customColor)
+    {
+        _previewBackgroundMode = WidgetTextColorLogic.NormalizeBackgroundMode(mode);
+        _previewBackgroundColor = WidgetTextColorLogic.NormalizeHexColor(customColor);
+    }
+
+    /// <summary>Applies a transient or taskbar dashboard background color without changing saved settings.</summary>
+    internal void ApplyBackgroundColorAppearance(string mode, string? customColor)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeBackgroundMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(customColor);
+        if (_previewBackgroundMode == normalizedMode && _previewBackgroundColor == normalizedColor && _frame is not null) return;
+        _previewBackgroundMode = normalizedMode;
+        _previewBackgroundColor = normalizedColor;
+        if (_frame is null) return;
+        RefreshSchedule();
+        StartAutoContrastTimer();
+        QueueAutoContrastRefresh();
+    }
+
+    /// <summary>Stores the background effect preview without rebuilding the widget yet.</summary>
+    internal void SetBackgroundEffectPreviewState(string effect)
+    {
+        _previewBackgroundEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+    }
+
+    /// <summary>Applies a transient or taskbar dashboard background effect without saving settings.</summary>
+    internal void ApplyBackgroundEffectAppearance(string effect)
+    {
+        string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+        if (_previewBackgroundEffect == normalized && _frame is not null) return;
+        _previewBackgroundEffect = normalized;
+        if (_frame is null) return;
+        ApplyOpacityAndBackdrop();
+        RefreshAutoContrast(force: true);
+    }
+
+    /// <summary>Stores text color preview fields without rebuilding the widget yet.</summary>
+    internal void SetTextColorPreviewState(string mode, string? customColor)
+    {
+        _previewTextMode = WidgetTextColorLogic.NormalizeMode(mode);
+        _previewTextColor = WidgetTextColorLogic.NormalizeHexColor(customColor);
+    }
+
+    /// <summary>Applies a transient or taskbar dashboard text color without changing saved settings.</summary>
+    internal void ApplyTextColorAppearance(string mode, string? customColor)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(customColor);
+        if (_previewTextMode == normalizedMode && _previewTextColor == normalizedColor && _frame is not null) return;
+        _previewTextMode = normalizedMode;
+        _previewTextColor = normalizedColor;
+        if (_frame is null) return;
+        RefreshScheduleForTextChange();
+    }
+
+    private void RefreshScheduleForTextChange()
+    {
+        RefreshSchedule();
+        StartAutoContrastTimer();
+        QueueAutoContrastRefresh();
+    }
+
+    private void StartAutoContrastTimer()
+    {
+        if (IsVisible && WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) == WidgetTextColorLogic.ModeAuto)
+            _contrastTimer.Start();
+        else
+            _contrastTimer.Stop();
+    }
+
+    private void QueueAutoContrastRefresh()
+    {
+        if (_autoContrastRefreshPending || !IsVisible ||
+            WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) != WidgetTextColorLogic.ModeAuto) return;
+        _autoContrastRefreshPending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            _autoContrastRefreshPending = false;
+            RefreshAutoContrast(force: true);
+        }));
+    }
+
+    private WidgetTextColors ResolveActiveTextColors()
+    {
+        ThemePalette palette = ThemeManager.Current;
+        Color tint = ResolveActiveBackgroundColor();
+        Color backdrop = _hasSampledBackdrop
+            ? _sampledBackdrop
+            : WidgetTextColorLogic.FallbackBackdropColor(_taskbarDashboard,
+                WidgetBackgroundSampler.IsSystemDarkTheme(_taskbarDashboard));
+        Color effective = WidgetTextColorLogic.EffectiveBackground(tint, backdrop, WidgetOpacityPercent,
+            _dwmRoundedGlass && _glassActive);
+        return WidgetTextColorLogic.Resolve(EffectiveTextMode, EffectiveTextCustomColor, effective, palette);
+    }
+
+    private static Brush FrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void ApplyResolvedTextColors()
+    {
+        _activeTextColors = ResolveActiveTextColors();
+        _activePrimaryBrush = FrozenBrush(_activeTextColors.Primary);
+        _activeSecondaryBrush = FrozenBrush(_activeTextColors.Secondary);
+        _activeAccentBrush = FrozenBrush(_activeTextColors.Accent);
+    }
+
+    private void RefreshAutoContrast(bool force = false, bool reuseBackdrop = false)
+    {
+        if (!IsVisible || _autoHidden ||
+            WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) != WidgetTextColorLogic.ModeAuto)
+        {
+            _contrastTimer.Stop();
+            return;
+        }
+        if (!reuseBackdrop || !_hasSampledBackdrop)
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero) return;
+            Color sampled = WidgetBackgroundSampler.SampleOrFallback(handle, excludeWindow: true, taskbar: _taskbarDashboard);
+            bool backdropChanged = !_hasSampledBackdrop || sampled != _sampledBackdrop;
+            _sampledBackdrop = sampled;
+            _hasSampledBackdrop = true;
+            if (!force && !backdropChanged) return;
+        }
+        WidgetTextColors resolved = ResolveActiveTextColors();
+        if (!force && resolved == _activeTextColors) return;
+        if (_frame is not null) RefreshSchedule();
+    }
 
     /// <summary>Applies a transient appearance preview without saving settings.</summary>
     /// <param name="mode">Mode to preview.</param>
@@ -162,27 +409,73 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <param name="alwaysOnTop">Whether the previewed widget should stay above other windows.</param>
     /// <param name="clickThrough">Whether clicks pass through the previewed widget.</param>
     /// <param name="autoHideOnHover">Whether the previewed widget hides while the cursor is near it.</param>
+    /// <param name="opacityPercent">Widget background opacity percentage (30..100).</param>
     internal void ApplyAppearancePreview(string mode, string motion, string position, bool alwaysOnTop,
-        bool clickThrough, bool autoHideOnHover)
+        bool clickThrough, bool autoHideOnHover, int opacityPercent, bool forceRefresh = false)
     {
-        _appearancePreview = (WidgetSettingsLogic.NormalizeMode(mode),
+        (string Mode, string Motion, string Position) appearance = (
+            WidgetSettingsLogic.NormalizeMode(mode),
             WidgetSettingsLogic.NormalizeMotion(motion, legacyMinimalMode: false),
             WidgetSettingsLogic.NormalizePosition(position));
+        int normalizedOpacity = WidgetSettingsLogic.NormalizeOpacityPercent(opacityPercent);
+        bool onlyOpacityChanged = !forceRefresh &&
+            _appearancePreview == appearance &&
+            _previewAlwaysOnTop == alwaysOnTop &&
+            _previewClickThrough == clickThrough &&
+            _previewAutoHideOnHover == autoHideOnHover &&
+            _previewOpacityPercent != normalizedOpacity;
+        _appearancePreview = appearance;
         _previewAlwaysOnTop = alwaysOnTop;
         _previewClickThrough = clickThrough;
         _previewAutoHideOnHover = autoHideOnHover;
+        _previewOpacityPercent = normalizedOpacity;
+        if (onlyOpacityChanged)
+        {
+            ApplyOpacityAndBackdrop();
+            RefreshAutoContrast(force: true, reuseBackdrop: true);
+            return;
+        }
         RefreshSchedule();
+        StartAutoContrastTimer();
+        QueueAutoContrastRefresh();
     }
 
     /// <summary>Clears any active appearance preview and refreshes the schedule.</summary>
     internal void ClearAppearancePreview()
     {
-        if (_appearancePreview is null) return;
+        if (_appearancePreview is null && _previewAlwaysOnTop is null && _previewClickThrough is null &&
+            _previewAutoHideOnHover is null && _previewOpacityPercent is null &&
+            _previewTextMode is null && _previewTextColor is null &&
+            _previewBackgroundMode is null && _previewBackgroundColor is null &&
+            _previewBackgroundEffect is null) return;
         _appearancePreview = null;
         _previewAlwaysOnTop = null;
         _previewClickThrough = null;
         _previewAutoHideOnHover = null;
+        _previewOpacityPercent = null;
+        _previewTextMode = null;
+        _previewTextColor = null;
+        _previewBackgroundMode = null;
+        _previewBackgroundColor = null;
+        _previewBackgroundEffect = null;
         RefreshSchedule();
+        StartAutoContrastTimer();
+        QueueAutoContrastRefresh();
+    }
+
+    /// <summary>Applies a taskbar opacity preview to the taskbar dashboard without rebuilding it.</summary>
+    /// <param name="opacityPercent">Widget background opacity percentage (30..100).</param>
+    internal void ApplyTaskbarOpacityPreview(int opacityPercent)
+    {
+        if (!_taskbarDashboard) return;
+        int normalized = WidgetSettingsLogic.NormalizeOpacityPercent(opacityPercent);
+        if (_previewOpacityPercent == normalized) return;
+        _previewOpacityPercent = normalized;
+        if (_frame is not null)
+        {
+            ApplyOpacityAndBackdrop();
+            RefreshAutoContrast(force: true, reuseBackdrop: true);
+        }
     }
 
     /// <summary>Rebuilds the layout and re-renders the schedule from settings.</summary>
@@ -192,6 +485,7 @@ internal sealed class ScheduleWidgetWindow : Window
         _lastScheduleDate = now.Date;
         _scheduleCache.Clear();
         if (_taskbarDashboard) _taskbarIconKey = null;
+        _nextPrayerIconKey = null;
         _scheduleError = null;
         _marqueeTimer.Stop();
         _marqueeStartTimer.Stop();
@@ -229,6 +523,7 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <summary>Builds the visual tree for the current mode, including marquee, clock, and schedule areas.</summary>
     private void BuildLayout()
     {
+        ApplyResolvedTextColors();
         ThemePalette palette = ThemeManager.Current;
         string mode = Mode;
         double requestedWidth = RequestedWidth(mode);
@@ -258,13 +553,15 @@ internal sealed class ScheduleWidgetWindow : Window
 
         _frame = new Border
         {
-            Background = ThemeManager.ToBrush(palette.WidgetBackground),
+            Background = ApplyFrameOpacity(FrozenBrush(ResolveActiveBackgroundColor())),
             BorderBrush = ThemeManager.ToBrush(palette.Border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(Math.Max(0, palette.CornerRadius)),
+            CornerRadius = new CornerRadius(WidgetGlassLogic.EffectiveCornerRadiusDip(
+                palette.CornerRadius, _dwmRoundedGlass)),
             Padding = IsEssentialMode || IsMinimalistMode ? new Thickness(9, 2, 9, 2) : new Thickness(8, 8, 8, 2),
             SnapsToDevicePixels = true
         };
+        ApplyDwmCornerPreference(new WindowInteropHelper(this).Handle);
 
         var host = new Grid();
         host.ColumnDefinitions.Add(new ColumnDefinition());
@@ -290,12 +587,18 @@ internal sealed class ScheduleWidgetWindow : Window
             FontSize = 18,
             FontWeight = FontWeights.SemiBold,
             Background = System.Windows.Media.Brushes.Transparent,
-            Foreground = ThemeManager.ToBrush(palette.WidgetMuted),
+            Foreground = _activeSecondaryBrush,
             BorderThickness = new Thickness(0),
             VerticalAlignment = IsDetailMode ? VerticalAlignment.Top : VerticalAlignment.Center
         };
         AutomationProperties.SetName(hideButton, "Sembunyikan widget jadwal");
-        hideButton.Click += (_, _) => Hide();
+        hideButton.Click += (_, _) =>
+        {
+            if (HideRequested is not null)
+                HideRequested();
+            else
+                Hide();
+        };
         Grid.SetColumn(hideButton, 1);
         host.Children.Add(hideButton);
 
@@ -316,7 +619,7 @@ internal sealed class ScheduleWidgetWindow : Window
             TextTrimming = TextTrimming.None,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
-            Foreground = ThemeManager.ToBrush(palette.WidgetText)
+            Foreground = _activePrimaryBrush
         };
         _marqueeTranslation = new TranslateTransform();
         _marqueeLine.RenderTransform = _marqueeTranslation;
@@ -336,13 +639,13 @@ internal sealed class ScheduleWidgetWindow : Window
         {
             FontSize = 25,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeManager.ToBrush(palette.WidgetText),
+            Foreground = _activePrimaryBrush,
             VerticalAlignment = VerticalAlignment.Center
         };
         _date = new TextBlock
         {
             FontSize = 11,
-            Foreground = ThemeManager.ToBrush(palette.WidgetMuted),
+            Foreground = _activeSecondaryBrush,
             TextAlignment = TextAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap
@@ -350,13 +653,13 @@ internal sealed class ScheduleWidgetWindow : Window
         _location = new TextBlock
         {
             FontSize = 11,
-            Foreground = ThemeManager.ToBrush(palette.WidgetMuted),
+            Foreground = _activeSecondaryBrush,
             Margin = new Thickness(0, 3, 0, 0)
         };
         _context = new TextBlock
         {
             FontSize = 10,
-            Foreground = ThemeManager.ToBrush(palette.WidgetMuted),
+            Foreground = _activeSecondaryBrush,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 1, 0, 5)
         };
@@ -364,7 +667,7 @@ internal sealed class ScheduleWidgetWindow : Window
         {
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeManager.ToBrush(palette.WidgetText),
+            Foreground = _activePrimaryBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.NoWrap
         };
@@ -372,7 +675,7 @@ internal sealed class ScheduleWidgetWindow : Window
         {
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeManager.ToBrush(palette.WidgetAccent),
+            Foreground = _activeAccentBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = IsDetailMode ? TextWrapping.Wrap : TextWrapping.NoWrap,
             Margin = new Thickness(IsDetailMode ? 0 : 14, IsDetailMode ? 4 : 0, 0, 0)
@@ -422,7 +725,7 @@ internal sealed class ScheduleWidgetWindow : Window
                 Text = "JADWAL HARI INI",
                 FontSize = 10,
                 FontWeight = FontWeights.Bold,
-                Foreground = ThemeManager.ToBrush(palette.WidgetMuted),
+                Foreground = _activeSecondaryBrush,
                 Margin = new Thickness(0, 9, 0, 4)
             });
             _body.Children.Add(_schedule);
@@ -441,6 +744,7 @@ internal sealed class ScheduleWidgetWindow : Window
             }
         };
         ApplyPlacement(requestedWidth, requestedHeight);
+        ApplyOpacityAndBackdrop();
         RefreshAutoHide();
         ApplyClickThrough();
     }
@@ -450,7 +754,7 @@ internal sealed class ScheduleWidgetWindow : Window
     {
         if (AutoHideOnHover)
         {
-            if (!_autoHideTimer.IsEnabled) _autoHideTimer.Start();
+            if (IsVisible && !_autoHideTimer.IsEnabled) _autoHideTimer.Start();
             return;
         }
         _autoHideTimer.Stop();
@@ -489,10 +793,100 @@ internal sealed class ScheduleWidgetWindow : Window
         ApplyAutoHideVisualState();
     }
 
-    /// <summary>Applies opacity, hit testing, and click-through for the current auto-hide state.</summary>
+    /// <summary>Applies the configured background opacity without changing window-wide auto-hide opacity.</summary>
+    /// <param name="brush">Base widget background brush.</param>
+    /// <returns>The brush with the effective opacity applied.</returns>
+    private Brush ApplyFrameOpacity(Brush brush)
+    {
+        int percent = WidgetOpacityPercent;
+        double opacity = WidgetSettingsLogic.OpacityFromPercent(percent);
+        if (opacity >= 1d) return brush;
+        if (opacity <= 0d) return System.Windows.Media.Brushes.Transparent;
+        if (brush is SolidColorBrush solid)
+        {
+            var faded = new SolidColorBrush(solid.Color) { Opacity = opacity };
+            faded.Freeze();
+            return faded;
+        }
+        Brush clone = brush.Clone();
+        clone.Opacity = opacity;
+        if (clone.CanFreeze) clone.Freeze();
+        return clone;
+    }
+
+    /// <summary>Prepares a non-layered window so Windows 11 DWM can clip the Acrylic backdrop to
+    /// rounded corners. A per-pixel-alpha layered WPF window ignores both window regions and DWM
+    /// rounding, which left a square Acrylic box behind the rounded frame.</summary>
+    private void ConfigureDwmRoundedGlassSurface()
+    {
+        if (!_dwmRoundedGlass) return;
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        if (HwndSource.FromHwnd(handle) is { CompositionTarget: { } target })
+            target.BackgroundColor = Colors.Transparent;
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 0,
+            CornerRadius = new CornerRadius(0),
+            GlassFrameThickness = new Thickness(-1),
+            ResizeBorderThickness = new Thickness(0),
+            UseAeroCaptionButtons = false
+        });
+        ApplyDwmCornerPreference(handle);
+    }
+
+    /// <summary>Applies the DWM corner preference that matches the current theme radius.</summary>
+    private void ApplyDwmCornerPreference(IntPtr handle)
+    {
+        if (!_dwmRoundedGlass || handle == IntPtr.Zero) return;
+        WidgetGlassBackdrop.TrySetDwmCornerPreference(handle,
+            WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius));
+    }
+
+    /// <summary>Applies Acrylic glass or the plain translucent fallback and refreshes window opacity.
+    /// On Windows 11 the Acrylic backdrop is clipped by DWM rounded corners and the native window is
+    /// hidden on auto-hide; on older systems the layered WPF rounded fallback is used.</summary>
+    private void ApplyOpacityAndBackdrop()
+    {
+        int percent = WidgetOpacityPercent;
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (_dwmRoundedGlass && IsVisible && _autoHidden)
+        {
+            if (!_nativeHidden && handle != IntPtr.Zero)
+            {
+                ShowWindow(handle, SwHide);
+                _nativeHidden = true;
+            }
+            ApplyWindowOpacity();
+            return;
+        }
+        if (_dwmRoundedGlass && _nativeHidden && IsVisible)
+        {
+            if (handle != IntPtr.Zero) ShowWindow(handle, SwShowNoActivate);
+            _nativeHidden = false;
+        }
+        bool wantsAcrylic = WidgetTextColorLogic.WantsAcrylic(EffectiveBackgroundEffect);
+        bool glass = _dwmRoundedGlass && IsVisible && !_autoHidden && handle != IntPtr.Zero &&
+            wantsAcrylic && WidgetGlassBackdrop.TryApply(handle, ResolveActiveBackgroundColor(), percent);
+        if (!glass && _glassActive && handle != IntPtr.Zero)
+            WidgetGlassBackdrop.Clear(handle);
+        _glassActive = glass;
+        _frame.Background = glass
+            ? System.Windows.Media.Brushes.Transparent
+            : ApplyFrameOpacity(FrozenBrush(ResolveActiveBackgroundColor()));
+        ApplyWindowOpacity();
+    }
+
+    /// <summary>Keeps the window and its text fully opaque while only the background responds to the opacity slider; auto-hide stays fully transparent in the layered fallback.</summary>
+    private void ApplyWindowOpacity()
+    {
+        Opacity = _autoHidden && !_dwmRoundedGlass ? 0 : 1;
+    }
+
+    /// <summary>Applies opacity, backdrop visibility, hit testing, and click-through for the current auto-hide state.</summary>
     private void ApplyAutoHideVisualState()
     {
-        Opacity = _autoHidden ? 0 : 1;
+        ApplyOpacityAndBackdrop();
         IsHitTestVisible = !_autoHidden;
         ApplyClickThrough();
     }
@@ -560,6 +954,14 @@ internal sealed class ScheduleWidgetWindow : Window
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
 
+    /// <summary>Shows or hides the native window without activating it.</summary>
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    /// <summary>Moves and sizes a window in physical screen pixels without changing activation or z-order.</summary>
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
     /// <summary>Positions the window on the work area according to mode, dashboard flag, and configured position.</summary>
     /// <param name="requestedWidth">Requested width before placement adjustment.</param>
     /// <param name="requestedHeight">Requested height before placement adjustment.</param>
@@ -578,6 +980,33 @@ internal sealed class ScheduleWidgetWindow : Window
             }
             return;
         }
+        if (_targetMonitor is { } monitor)
+        {
+            double scale = monitor.ScaleFactor > 0 && double.IsFinite(monitor.ScaleFactor) ? monitor.ScaleFactor : 1d;
+            double workWidth = monitor.WorkWidth / scale;
+            double workHeight = monitor.WorkHeight / scale;
+            WidgetPlacement mirrorPlacement = WidgetSettingsLogic.PlaceWidget(
+                Mode,
+                Position,
+                0,
+                0,
+                workWidth,
+                workHeight,
+                requestedWidth,
+                requestedHeight,
+                margin: 4);
+            Width = mirrorPlacement.Width;
+            Height = mirrorPlacement.Height;
+            _targetLeft = monitor.WorkLeft + (int)Math.Round(mirrorPlacement.Left * scale);
+            _targetTop = monitor.WorkTop + (int)Math.Round(mirrorPlacement.Top * scale);
+            _targetWidth = Math.Max(1, (int)Math.Round(mirrorPlacement.Width * scale));
+            _targetHeight = Math.Max(1, (int)Math.Round(mirrorPlacement.Height * scale));
+            _hasTargetBounds = true;
+            Left = monitor.WorkLeft + mirrorPlacement.Left;
+            Top = monitor.WorkTop + mirrorPlacement.Top;
+            ApplyTargetMonitorBounds();
+            return;
+        }
         WidgetPlacement placement = WidgetSettingsLogic.PlaceWidget(
             Mode,
             Position,
@@ -592,6 +1021,16 @@ internal sealed class ScheduleWidgetWindow : Window
         Height = placement.Height;
         Left = placement.Left;
         Top = placement.Top;
+    }
+
+    /// <summary>Places a secondary-monitor widget window with its monitor's physical work-area coordinates.</summary>
+    private void ApplyTargetMonitorBounds()
+    {
+        if (!_hasTargetBounds || _targetMonitor is null) return;
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        SetWindowPos(handle, IntPtr.Zero, _targetLeft, _targetTop, _targetWidth, _targetHeight,
+            SwpNoZOrder | SwpNoActivate);
     }
 
     /// <summary>Returns the requested window width for a widget mode.</summary>
@@ -658,7 +1097,7 @@ internal sealed class ScheduleWidgetWindow : Window
             UpdateMarqueeContent(GetLocationNow());
             _schedule.Children.Add(_marqueeHost);
             ConfigureMarquee(force: true);
-            _marqueeStartTimer.Start();
+            if (IsVisible) _marqueeStartTimer.Start();
             return;
         }
 
@@ -682,7 +1121,7 @@ internal sealed class ScheduleWidgetWindow : Window
                 Text = $"{entry.Label}  {time}",
                 FontSize = Width < 540 ? 10 : 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeManager.ToBrush(ThemeManager.Current.WidgetText),
+                Foreground = _activePrimaryBrush,
                 TextWrapping = TextWrapping.NoWrap,
                 TextAlignment = TextAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -740,12 +1179,12 @@ internal sealed class ScheduleWidgetWindow : Window
             {
                 Text = entry.Label,
                 FontSize = 12,
-                Foreground = ThemeManager.ToBrush(ThemeManager.Current.WidgetText),
+                Foreground = _activePrimaryBrush,
                 VerticalAlignment = VerticalAlignment.Center
             };
             var icon = new System.Windows.Controls.Image
             {
-                Source = PrayerWidgetIcons.Create(entry.Key, ThemeManager.ToBrush(ThemeManager.Current.WidgetText)),
+                Source = PrayerWidgetIcons.Create(entry.Key, _activePrimaryBrush),
                 Width = 18, Height = 18, Margin = new Thickness(6, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetAutomationId(icon, $"DetailPrayerIcon_{entry.Key}");
@@ -759,7 +1198,7 @@ internal sealed class ScheduleWidgetWindow : Window
                 Text = entry.Time.ToString(@"hh\:mm", CultureInfo.InvariantCulture),
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeManager.ToBrush(ThemeManager.Current.WidgetAccent),
+                Foreground = _activeAccentBrush,
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(time, 3);
@@ -832,7 +1271,7 @@ internal sealed class ScheduleWidgetWindow : Window
         _marqueeLine.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         _marqueeOffset %= _marqueeCycleWidth;
         _marqueeTranslation.X = -_marqueeOffset;
-        if (_marqueeAnimationReady)
+        if (_marqueeAnimationReady && IsVisible)
             _marqueeTimer.Start();
         return true;
     }
@@ -904,20 +1343,29 @@ internal sealed class ScheduleWidgetWindow : Window
 
             string time = countdown.LocalTime.ToString("HH:mm", CultureInfo.InvariantCulture);
             string remaining = PrayerUiLogic.FormatCountdown(countdown.Remaining);
-            string key = GetScheduleForDate(countdown.LocalTime.Date)
-                .Where(entry => entry.Label == countdown.PrayerLabel).Select(entry => entry.Key).FirstOrDefault() ?? "Fajr";
+            string expectedKey = "Fajr";
+            foreach (PrayerEntry entry in GetScheduleForDate(countdown.LocalTime.Date))
+            {
+                if (entry.Label != countdown.PrayerLabel) continue;
+                expectedKey = entry.Key;
+                break;
+            }
+            string key = expectedKey;
             if (_taskbarDashboard)
             {
                 if (_taskbarIconKey != key)
                 {
                     PrayerPresentation presentation = PrayerUiLogic.PresentationFor(key, countdown.PrayerLabel);
-                    Icon = PrayerWidgetIcons.Create(key, ThemeManager.ToBrush(presentation.Foreground), taskbar: true);
+                    Icon = PrayerWidgetIcons.Create(key,
+                        UseThemeTextColors ? ThemeManager.ToBrush(presentation.Foreground) : _activePrimaryBrush,
+                        taskbar: true);
                     _taskbarIconKey = key;
                 }
             }
-            else if (IsMinimalistMode)
+            else if (IsMinimalistMode && _nextPrayerIconKey != key)
             {
-                _nextPrayerIcon.Source = PrayerWidgetIcons.Create(key, ThemeManager.ToBrush(ThemeManager.Current.WidgetText));
+                _nextPrayerIconKey = key;
+                _nextPrayerIcon.Source = PrayerWidgetIcons.Create(key, _activePrimaryBrush);
                 AutomationProperties.SetName(_nextPrayerIcon, PrayerUiLogic.PresentationFor(key, countdown.PrayerLabel).AccessibleDescription);
             }
             if (IsMinimalistMode)
@@ -929,6 +1377,7 @@ internal sealed class ScheduleWidgetWindow : Window
             {
                 _countdown.Text = $"Berikutnya: {countdown.PrayerLabel} pukul {time} · {remaining}";
             }
+            _countdown.Foreground = _activeAccentBrush;
         }
         catch (Exception ex) when (IsScheduleFailure(ex))
         {

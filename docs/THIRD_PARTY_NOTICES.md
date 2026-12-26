@@ -17,8 +17,8 @@ Riwayat backend taskbar WinUI dihapus dari source pada 2.2.1 beserta NOTICE/lise
 | Konten dzikir dan doa Rumaysho.Com | snapshot 25 November 2026 UTC | Teks Arab, transliterasi Latin, dan arti pada `Data/dzikir-doa.json` | Kredit **Rumaysho.Com — Muhammad Abduh Tuasikal**; setiap entri menautkan halaman asal; ketentuan konten mengikuti pemilik sumber |
 | Foto masjid lock screen | delapan foto, snapshot 11 Desember 2026 | Gambar cadangan bridge di `src/PrayerAutomation.UI/Assets/Mosques/`, ditanam di `AyoJamaah.dll` | 4 CC0/public domain, 2 CC BY 2.0, 2 CC BY 4.0; kredit per foto di [IMAGE_CREDITS_ID.md](IMAGE_CREDITS_ID.md) |
 | Runtime .NET 10 (self-contained, WPF) | 10.0.9 | `AyoJamaah.exe`, `PresentationFramework*.dll`, `System.Windows.*.dll` | MIT; terms runtime Microsoft berlaku saat redistribusi |
-| Proyeksi Microsoft.Windows.SDK.NET.Ref | 10.0.26100.57 | `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll` | Windows SDK terms |
-| Microsoft.Windows.CsWinRT (build uji 2.9.7) | 2.3.1 | Runtime dan proyeksi WinRT tertanam di `AyoJamaah.dll`; WinMD berasal dari SDK 10.0.26100.57 | MIT; `CsWinRT-LICENSE.txt` dan `CsWinRT-NOTICE.txt` disertakan di payload uji |
+| Proyeksi Microsoft.Windows.SDK.NET.Ref | 10.0.26100.57 | Hanya metadata WinMD saat build; `Microsoft.Windows.SDK.NET.dll` dan `WinRT.Runtime.dll` tidak disertakan sebagai DLL terpisah sejak build embedded 3.0.0 | Windows SDK terms |
+| Microsoft.Windows.CsWinRT | 2.3.1 | Runtime dan proyeksi WinRT tertanam di `AyoJamaah.dll`; WinMD berasal dari SDK 10.0.26100.57 | MIT; `CsWinRT-LICENSE.txt` dan `CsWinRT-NOTICE.txt` disertakan di payload |
 | `prayer_core.dll` | 0.1.0 | Internal; perhitungan jadwal/kalender | Source asli aplikasi |
 
 ### GeoTimeZone: kode MIT, data ODbL

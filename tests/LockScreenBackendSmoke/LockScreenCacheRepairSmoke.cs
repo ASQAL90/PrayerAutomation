@@ -75,6 +75,61 @@ internal static class LockScreenCacheRepairSmoke
         Console.WriteLine("PASS: external derived-cache changes are preserved during recovery.");
     }
 
+    internal static async Task VerifyPictureRestoreAcceptsProvenUserRepairCopyAsync(string root)
+    {
+        string directory = Path.Combine(root, "cache-proven-repair-restore");
+        Directory.CreateDirectory(directory);
+        string original = Path.Combine(directory, "original-photo.jpg");
+        File.WriteAllBytes(original, [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]);
+        string repair = Path.Combine(directory, LockScreenStatePaths.RepairImagePrefix + "user.jpg");
+        File.Copy(original, repair);
+        string repairHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(repair)));
+        new LockScreenRepairProvenanceStore(directory).Save(
+            new LockScreenRepairImageProvenance(repair, repairHash, LockScreenRepairSource.User));
+        string prayer = Path.Combine(directory, LockScreenStatePaths.TemporaryImagePrefix + "prayer.png");
+        File.WriteAllText(prayer, "synthetic-prayer-image");
+        var native = new IsolatedLockScreenPlatform { ModeFlags = (0, 0), CurrentImagePath = repair };
+        var store = new FileLockScreenRestoreStore(directory);
+        var backend = new WindowsLockScreenImageBackend(directory: directory, native: native, readSessionLocked: () => false);
+        var transaction = new LockScreenImageTransaction(backend, store);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Require(await transaction.BeginOrExtendAsync(prayer, now, CancellationToken.None, TimeSpan.FromMinutes(1)) ==
+                LockScreenTransactionResult.Applied && store.Load() is { PreviousImagePath: not null } applied &&
+                string.Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(applied.PreviousImagePath))),
+                    repairHash, StringComparison.OrdinalIgnoreCase),
+            "Fixture must journal the user photo as the previous Picture source.");
+        LockScreenTransactionResult restored = await transaction.RecoverAsync(true, now.AddMinutes(1), CancellationToken.None);
+        Require(restored == LockScreenTransactionResult.Restored && store.Load() is null &&
+                native.CurrentImagePath is { } current && File.Exists(current) &&
+                string.Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(current))),
+                    repairHash, StringComparison.OrdinalIgnoreCase),
+            "Restore must accept a proven user repair copy as the previous Picture image instead of blocking it as application artwork.");
+        Console.WriteLine("PASS: Picture restore accepts a repair copy proven to belong to the user.");
+    }
+
+    internal static void VerifyRemovedSlotDoesNotAbortRestore(string root)
+    {
+        string directory = Path.Combine(root, "cache-missing-slot");
+        (string cacheRoot, _, LockScreenRestoreSnapshot snapshot, var store,
+            WindowsLockScreenCacheRepair repair, _) = CreateFixture(directory);
+        string removedSlot = Path.Combine(cacheRoot, "LockScreen_G");
+        Directory.CreateDirectory(removedSlot);
+        File.WriteAllText(Path.Combine(removedSlot, "LockScreen.jpg"), "removed-slot-original");
+        string main = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen.jpg");
+        string variant = Path.Combine(cacheRoot, "LockScreen_A", "LockScreen___640_480_notdimmed.jpg");
+        repair.Apply(snapshot, store.Save, CancellationToken.None);
+        // Model Windows recycling a derived cache slot between apply and restore.
+        Directory.Delete(removedSlot, recursive: true);
+        LockScreenRestoreSnapshot pending = store.Load()!;
+        Require(pending.CacheBackups.Count == 3, "Fixture must journal the removed slot plus owned targets.");
+        repair.Restore(pending, CancellationToken.None);
+        Require(!Directory.Exists(removedSlot) && File.ReadAllText(main) == "original-main" &&
+                File.ReadAllText(variant) == "original-variant",
+            "A cache slot removed by Windows must be skipped while remaining owned targets restore.");
+        repair.Cleanup(pending);
+        Console.WriteLine("PASS: restore skips a cache slot Windows removed and still restores the other owned targets.");
+    }
+
     internal static async Task VerifySecondFileFailureRollsBackAsync(string root)
     {
         string directory = Path.Combine(root, "cache-second-file-failure");

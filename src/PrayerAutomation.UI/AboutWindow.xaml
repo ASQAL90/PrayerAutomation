@@ -1,11 +1,12 @@
-<Window x:Class="PrayerAutomation.UI.AboutWindow" x:ClassModifier="internal"
+﻿<Window x:Class="PrayerAutomation.UI.AboutWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PrayerAutomation.UI"
         Title="Tentang Ayo Jama'ah!" Width="640" Height="540"
-        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
-        WindowStartupLocation="CenterScreen" Background="{DynamicResource SurfaceBrush}"
-        Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="Segoe UI"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" ShowInTaskbar="False"
+        local:ThemeWindowChrome.Enabled="True"
+        WindowStartupLocation="CenterScreen" Background="Transparent"
+        Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="{DynamicResource ControlFontFamily}"
         PreviewKeyDown="OnPreviewKeyDown" UseLayoutRounding="True">
     <Window.Resources>
         <Style x:Key="CreditText" TargetType="TextBlock">
@@ -28,33 +29,38 @@
         </Style>
     </Window.Resources>
     <Border AutomationProperties.AutomationId="AboutFrame" BorderThickness="1"
+            CornerRadius="{DynamicResource WindowCornerRadius}"
             BorderBrush="{DynamicResource AppBorderBrush}" Background="{DynamicResource SurfaceBrush}">
-        <Grid Margin="20">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Margin="0,0,0,16">
+            <Grid Grid.Row="0" Background="{DynamicResource WindowHeaderBackgroundBrush}"
+                  MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0"
-                            MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
-                    <local:AppLogo Width="36" Height="36" Margin="0,0,10,0" />
-                    <TextBlock Text="Tentang Ayo Jama'ah!" FontSize="20" FontWeight="SemiBold"
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="20,10,12,10">
+                    <local:AppLogo Width="32" Height="32" Margin="0,0,10,0" />
+                    <TextBlock Text="Tentang Ayo Jama'ah!" Style="{StaticResource WindowHeaderTitle}" FontSize="20"
                                TextWrapping="Wrap" VerticalAlignment="Center" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,8,16,8">
                     <Button Content="Riwayat perubahan" Click="OnShowReleaseNotesClick" Margin="0,0,8,0" Padding="10,4"
                             AutomationProperties.AutomationId="AboutReleaseNotesButton"
                             AutomationProperties.Name="Buka riwayat perubahan semua versi" />
-                    <Button Content="Tutup" Click="OnCloseClick" Padding="10,4"
+                    <Button Content="Tutup" Style="{StaticResource WindowCloseButton}" Click="OnCloseClick" Padding="10,4"
                             AutomationProperties.AutomationId="AboutClose" AutomationProperties.Name="Tutup tentang aplikasi" />
                 </StackPanel>
             </Grid>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+            <Grid Grid.Row="1" Margin="20,14,20,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           AutomationProperties.AutomationId="AboutCreditsScroll">
                 <StackPanel Margin="0,0,8,0">
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutVersion"
@@ -64,6 +70,23 @@
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditEmail"><Run Text="Email: " /><Hyperlink NavigateUri="mailto:madinalani@gmail.com" RequestNavigate="OnLinkRequestNavigate"><Run Text="madinalani@gmail.com" /></Hyperlink></TextBlock>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditLinkedIn"><Run Text="LinkedIn: " /><Hyperlink NavigateUri="https://linkedin.com/in/madinalani" RequestNavigate="OnLinkRequestNavigate"><Run Text="https://linkedin.com/in/madinalani" /></Hyperlink></TextBlock>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditGitHub"><Run Text="GitHub: " /><Hyperlink NavigateUri="https://github.com/ASQAL90" RequestNavigate="OnLinkRequestNavigate"><Run Text="github.com/ASQAL90" /></Hyperlink></TextBlock>
+                    <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AppBorderBrush}"
+                            BorderThickness="1" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="12" Margin="0,4,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CreditText}" FontWeight="SemiBold" Margin="0,0,0,4"
+                                       Text="Terjemahan" />
+                            <TextBlock Style="{StaticResource CreditText}" Margin="0,0,0,4"
+                                       Text="Mau membantu menerjemahkan Ayo Jama'ah! ke bahasa Anda?" />
+                            <TextBlock Style="{StaticResource CreditText}" Margin="0,0,0,8"
+                                       Text="Ikuti panduan terjemahan, lalu kirim hasilnya ke email pengembang untuk diverifikasi dan diterbitkan." />
+                            <WrapPanel>
+                                <Button Name="ContributeTranslationButton" AutomationProperties.AutomationId="ContributeTranslationButton"
+                                        Content="Kontribusi terjemahan" Click="OnContributeTranslationClick" Padding="12,4" Margin="0,0,8,0" />
+                                <Button Content="Kirim ke email" Click="OnTranslationEmailClick" Padding="12,4"
+                                        AutomationProperties.AutomationId="ContributeTranslationEmailButton" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutImageCredits" Margin="0,12,0,10">
                         <Run Text="Foto masjid dari Wikimedia Commons" FontWeight="SemiBold" /><LineBreak />
                         <Run Text="Masjid al-Haram, Mekkah — Wurzelgnohm — CC0" /><LineBreak />
@@ -84,9 +107,10 @@
                                Text="Mbak Sol membantu memperbaiki kesalahan dan celah keamanan, menulis pengujian, serta menyempurnakan fitur." />
                 </StackPanel>
             </ScrollViewer>
-            <TextBlock x:Name="LinkStatus" Grid.Row="2" Visibility="Collapsed" Margin="0,10,0,0"
+            <TextBlock x:Name="LinkStatus" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0"
                        Style="{StaticResource CreditText}" Foreground="{DynamicResource ErrorTextBrush}"
                        AutomationProperties.AutomationId="AboutLinkStatus" />
+            </Grid>
         </Grid>
     </Border>
 </Window>

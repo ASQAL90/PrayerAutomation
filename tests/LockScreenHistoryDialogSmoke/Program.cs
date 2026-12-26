@@ -37,6 +37,7 @@ internal static class Program
         {
             application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Assembly ui = typeof(ProductUi::PrayerAutomation.UI.App).Assembly;
+            LoadProductStyles(application);
             Type themeType = ui.GetType("PrayerAutomation.UI.ThemeManager", true)!;
             themeType.GetMethod("Apply", BindingFlags.Public | BindingFlags.Static)!
                 .Invoke(null, [application, "light"]);
@@ -65,6 +66,20 @@ internal static class Program
         }
         foreach (string failure in Failures) Console.WriteLine("FAIL: " + failure);
         return 1;
+    }
+
+    /// <summary>Loads the production App.xaml resource dictionary without constructing the x:Class App startup logic.</summary>
+    /// <param name="application">Application host to receive the resources.</param>
+    private static void LoadProductStyles(Application application)
+    {
+        XDocument document = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "App.xaml"));
+        XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XElement resources = document.Root!.Element(p + "Application.Resources")!;
+        var dictionary = new XElement(p + "ResourceDictionary",
+            document.Root!.Attributes().Where(attribute => attribute.IsNamespaceDeclaration),
+            resources.Elements().Select(element => new XElement(element)));
+        dictionary.SetAttributeValue(XNamespace.Xmlns + "local", "clr-namespace:PrayerAutomation.UI;assembly=AyoJamaah");
+        application.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(dictionary.ToString());
     }
 
     private static void RunFixedLayoutCase(Assembly ui, string scratch)

@@ -12,13 +12,31 @@ namespace PrayerAutomation.UI;
 /// <summary>Read-only window showing every released version, newest first.</summary>
 internal partial class ReleaseNotesWindow : Window
 {
-    private const string ResourceName = "PrayerAutomation.UI.CHANGELOG.md";
-    private const string FallbackText = "Riwayat perubahan tidak tersedia pada paket ini.";
+    private const string IndonesianResourceName = "PrayerAutomation.UI.CHANGELOG.md";
+    private const string EnglishResourceName = "PrayerAutomation.UI.CHANGELOG_EN.md";
+    private const string FallbackSource = "Riwayat perubahan tidak tersedia pada paket ini.";
 
     /// <summary>Loads the embedded changelog and renders it.</summary>
     internal ReleaseNotesWindow()
     {
         InitializeComponent();
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        Closed += (_, _) => LocalizationService.LanguageChanged -= OnLanguageChanged;
+        ReloadChangelog();
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.InvokeAsync(ReloadChangelog);
+            return;
+        }
+        ReloadChangelog();
+    }
+
+    private void ReloadChangelog()
+    {
         NotesList.ItemsSource = BuildLines(ReadChangelog());
     }
 
@@ -28,14 +46,17 @@ internal partial class ReleaseNotesWindow : Window
     {
         try
         {
-            using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName);
-            if (stream is null) return FallbackText;
+            string resource = string.Equals(LocalizationService.CurrentLanguage, "id", StringComparison.OrdinalIgnoreCase)
+                ? IndonesianResourceName
+                : EnglishResourceName;
+            using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource);
+            if (stream is null) return LocalizationService.T(FallbackSource);
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
         }
         catch (Exception)
         {
-            return FallbackText;
+            return LocalizationService.T(FallbackSource);
         }
     }
 

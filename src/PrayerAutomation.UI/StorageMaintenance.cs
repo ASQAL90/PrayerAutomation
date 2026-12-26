@@ -204,77 +204,81 @@ internal static partial class StorageMaintenance
     /// <summary>Builds a sanitized plain-text report suitable for sharing with support.</summary>
     internal static string BuildDiagnostics(AppSettings settings)
     {
+        static string Tr(string value) => LocalizationService.T(value);
+        static string OnOff(bool value) => Tr(value ? "aktif" : "nonaktif");
+        static string YesNo(bool value) => Tr(value ? "ya" : "tidak");
+
         var builder = new StringBuilder();
-        builder.AppendLine("Ayo Jama'ah! — laporan diagnostik");
-        builder.AppendLine("Dibuat: " + DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
-        builder.AppendLine("Versi: " + AppBranding.Version);
-        builder.AppendLine("Sistem: " + Environment.OSVersion.VersionString + " (" + RuntimeInformation.OSArchitecture + ")");
+        builder.AppendLine(Tr("Ayo Jama'ah! — laporan diagnostik"));
+        builder.AppendLine(Tr("Dibuat: ") + DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
+        builder.AppendLine(Tr("Versi: ") + AppBranding.Version);
+        builder.AppendLine(Tr("Sistem: ") + Environment.OSVersion.VersionString + " (" + RuntimeInformation.OSArchitecture + ")");
         builder.AppendLine("Runtime: " + RuntimeInformation.FrameworkDescription);
         builder.AppendLine();
-        builder.AppendLine("Pengaturan (ringkas):");
-        builder.AppendLine("- Metode: " + settings.CalculationStandard);
-        builder.AppendLine("- Zona waktu: " + settings.TimeZoneId);
-        builder.AppendLine("- Sumber kalender: " + (settings.UsesKhgtCalendar ? "KHGT" : "sipil"));
-        builder.AppendLine("- Lokasi tersimpan: " + (string.IsNullOrWhiteSpace(settings.LocationName) ? "tidak bernama" : "ya"));
-        builder.AppendLine("- Pengingat: " + (settings.RemindersEnabled ? "aktif" : "nonaktif"));
-        builder.AppendLine("- Menit pengingat sholat: " + settings.ReminderMinutes.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine("- Pengingat tambahan: libur nasional/Id=" + (settings.PublicHolidayReminderEnabled ? "aktif" : "nonaktif") +
-            ", hari Islam=" + (settings.IslamicHolidayReminderEnabled ? "aktif" : "nonaktif") +
-            ", puasa sunnah=" + (settings.SunnahFastingReminderEnabled ? "aktif" : "nonaktif") +
-            ", larangan puasa=" + (settings.NoFastReminderEnabled ? "aktif" : "nonaktif"));
-        builder.AppendLine("- Pengingat dzikir: pagi=" + (settings.MorningDzikirReminderEnabled ? "aktif" : "nonaktif") +
-            ", petang=" + (settings.EveningDzikirReminderEnabled ? "aktif" : "nonaktif"));
-        builder.AppendLine("- Kunci otomatis: " + (settings.AutoLockEnabled ? "aktif" : "nonaktif"));
-        builder.AppendLine("- Gambar lock screen: " + (settings.LockScreenEnabled && settings.LockScreenOptIn ? "aktif" : "nonaktif"));
-        builder.AppendLine("- Pemulihan lock screen tertunda: " + (HasPendingLockScreenRecovery ? "ya" : "tidak"));
+        builder.AppendLine(Tr("Pengaturan (ringkas):"));
+        builder.AppendLine(Tr("- Metode: ") + Tr(settings.CalculationStandard));
+        builder.AppendLine(Tr("- Zona waktu: ") + settings.TimeZoneId);
+        builder.AppendLine(Tr("- Sumber kalender: ") + (settings.UsesKhgtCalendar ? "KHGT" : Tr("sipil")));
+        builder.AppendLine(Tr("- Lokasi tersimpan: ") + (string.IsNullOrWhiteSpace(settings.LocationName) ? Tr("tidak bernama") : Tr("ya")));
+        builder.AppendLine(Tr("- Pengingat: ") + OnOff(settings.RemindersEnabled));
+        builder.AppendLine(Tr("- Menit pengingat sholat: ") + settings.ReminderMinutes.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine(Tr("- Pengingat tambahan: libur nasional/Id=") + OnOff(settings.PublicHolidayReminderEnabled) +
+            Tr(", hari Islam=") + OnOff(settings.IslamicHolidayReminderEnabled) +
+            Tr(", puasa sunnah=") + OnOff(settings.SunnahFastingReminderEnabled) +
+            Tr(", larangan puasa=") + OnOff(settings.NoFastReminderEnabled));
+        builder.AppendLine(Tr("- Pengingat dzikir: pagi=") + OnOff(settings.MorningDzikirReminderEnabled) +
+            Tr(", petang=") + OnOff(settings.EveningDzikirReminderEnabled));
+        builder.AppendLine(Tr("- Kunci otomatis: ") + OnOff(settings.AutoLockEnabled));
+        builder.AppendLine(Tr("- Gambar lock screen: ") + OnOff(settings.LockScreenEnabled && settings.LockScreenOptIn));
+        builder.AppendLine(Tr("- Pemulihan lock screen tertunda: ") + YesNo(HasPendingLockScreenRecovery));
         try
         {
             LockScreenSafetyInfo safety = LockScreenSafetyProbe.Inspect();
-            builder.AppendLine("- Kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticState(
-                safety.ManagedByPolicy, safety.PolicyStatusReadable));
-            builder.AppendLine("- Sumber kebijakan lock screen: " + LockScreenPolicyDescriptions.DiagnosticSource(
-                safety.PolicySource, safety.PolicyStatusReadable));
-            builder.AppendLine("- Mode lock screen: " + safety.BackgroundMode);
-            builder.AppendLine("- Dukungan API profil: " + (safety.ProfileApiSupported ? "ya" : "tidak"));
+            builder.AppendLine(Tr("- Kebijakan lock screen: ") + Tr(LockScreenPolicyDescriptions.DiagnosticState(
+                safety.ManagedByPolicy, safety.PolicyStatusReadable)));
+            builder.AppendLine(Tr("- Sumber kebijakan lock screen: ") + Tr(LockScreenPolicyDescriptions.DiagnosticSource(
+                safety.PolicySource, safety.PolicyStatusReadable)));
+            builder.AppendLine(Tr("- Mode lock screen: ") + safety.BackgroundMode);
+            builder.AppendLine(Tr("- Dukungan API profil: ") + YesNo(safety.ProfileApiSupported));
             try
             {
                 var repair = new LockScreenModeRepair(trace: null);
                 LockScreenRepairStatus status = repair.Inspect(CancellationToken.None);
-                builder.AppendLine("- Slot cache pengguna: " + status.UserCacheSlots);
-                builder.AppendLine("- Slot cache mesin: " + status.MachineCacheSlots + " (pohon kedua hanya dipakai bila sudah ada)");
-                builder.AppendLine("- State Spotlight: " + (status.SpotlightSettingsPresent ? "settings.dat ada" : "settings.dat tidak ada") +
+                builder.AppendLine(Tr("- Slot cache pengguna: ") + status.UserCacheSlots);
+                builder.AppendLine(Tr("- Slot cache mesin: ") + status.MachineCacheSlots + Tr(" (pohon kedua hanya dipakai bila sudah ada)"));
+                builder.AppendLine(Tr("- State Spotlight: ") + (status.SpotlightSettingsPresent ? Tr("settings.dat ada") : Tr("settings.dat tidak ada")) +
                     ", Assets " + status.SpotlightAssetCount + ", StagedAssets " + status.SpotlightStagedCount);
-                builder.AppendLine("- LockApp: " + status.LockApp.Detail);
-                builder.AppendLine("- Gambar aktif terbaca: " + (status.CurrentImagePath is null ? "tidak" : "ya"));
-                builder.AppendLine("- Path gambar aktif: " +
-                    (status.CurrentImagePath is null ? "tidak terbaca" : Sanitize(status.CurrentImagePath)));
-                builder.AppendLine("- Hash gambar aktif: " + (status.CurrentImageSha256 ?? "tidak terbaca"));
-                builder.AppendLine("- Hash stream gambar: " + (status.CurrentImageStreamSha256 ?? "tidak dibaca"));
-                builder.AppendLine("- Slot O: " + status.SpotlightSlotImageCount + " berkas");
-                builder.AppendLine("- Bukti Spotlight: " +
-                    (status.SpotlightEvidence ?? "tidak diperiksa"));
+                builder.AppendLine(Tr("- LockApp: ") + Tr(status.LockApp.Detail));
+                builder.AppendLine(Tr("- Gambar aktif terbaca: ") + YesNo(status.CurrentImagePath is not null));
+                builder.AppendLine(Tr("- Path gambar aktif: ") +
+                    (status.CurrentImagePath is null ? Tr("tidak terbaca") : Sanitize(status.CurrentImagePath)));
+                builder.AppendLine(Tr("- Hash gambar aktif: ") + (status.CurrentImageSha256 ?? Tr("tidak terbaca")));
+                builder.AppendLine(Tr("- Hash stream gambar: ") + (status.CurrentImageStreamSha256 ?? Tr("tidak dibaca")));
+                builder.AppendLine(Tr("- Slot O: ") + status.SpotlightSlotImageCount + " " + Tr("berkas"));
+                builder.AppendLine(Tr("- Bukti Spotlight: ") +
+                    Tr(status.SpotlightEvidence ?? "tidak diperiksa"));
             }
             catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or
                 System.Security.SecurityException or IOException or COMException)
             {
-                builder.AppendLine("- Alat perbaikan mode: status tidak dapat dibaca");
+                builder.AppendLine(Tr("- Alat perbaikan mode: status tidak dapat dibaca"));
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
-            builder.AppendLine("- Kebijakan lock screen: tidak dapat dibaca");
+            builder.AppendLine(Tr("- Kebijakan lock screen: tidak dapat dibaca"));
         }
         builder.AppendLine();
-        builder.AppendLine("Penyimpanan:");
-        builder.AppendLine("- Log: " + FormatBytes(GetLogBytes()));
-        builder.AppendLine("- Unduhan pembaruan: " + FormatBytes(GetFolderBytes(UpdateFolder)));
-        builder.AppendLine("- Gambar lock screen: " + FormatBytes(GetFolderBytes(LockScreenFolder)));
+        builder.AppendLine(Tr("Penyimpanan:"));
+        builder.AppendLine(Tr("- Log: ") + FormatBytes(GetLogBytes()));
+        builder.AppendLine(Tr("- Unduhan pembaruan: ") + FormatBytes(GetFolderBytes(UpdateFolder)));
+        builder.AppendLine(Tr("- Gambar lock screen: ") + FormatBytes(GetFolderBytes(LockScreenFolder)));
         builder.AppendLine();
-        builder.AppendLine("Cuplikan transaksi layar kunci (disanitasi):");
+        builder.AppendLine(Tr("Cuplikan transaksi layar kunci (disanitasi):"));
         string logTail = ReadLogTail(int.MaxValue);
         builder.AppendLine(Sanitize(LockScreenDiagnosticFilter.Filter(logTail, 80)));
         builder.AppendLine();
-        builder.AppendLine("Cuplikan log terakhir (disanitasi):");
+        builder.AppendLine(Tr("Cuplikan log terakhir (disanitasi):"));
         builder.AppendLine(Sanitize(logTail));
         return builder.ToString();
     }
@@ -285,7 +289,7 @@ internal static partial class StorageMaintenance
         try
         {
             var file = new FileInfo(LogPath);
-            if (!file.Exists) return "(belum ada log)";
+            if (!file.Exists) return LocalizationService.T("(belum ada log)");
             const int maxBytes = 64 * 1024;
             using FileStream stream = file.OpenRead();
             long start = Math.Max(0, stream.Length - maxBytes);
@@ -302,7 +306,7 @@ internal static partial class StorageMaintenance
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return "(log tidak bisa dibaca)";
+            return LocalizationService.T("(log tidak bisa dibaca)");
         }
     }
 
@@ -314,8 +318,8 @@ internal static partial class StorageMaintenance
             text = text.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
         string userName = Environment.UserName;
         if (!string.IsNullOrWhiteSpace(userName) && userName.Length >= 3)
-            text = text.Replace(userName, "<pengguna>", StringComparison.OrdinalIgnoreCase);
-        return CoordinatePattern().Replace(text, "<koordinat>");
+            text = text.Replace(userName, LocalizationService.T("<pengguna>"), StringComparison.OrdinalIgnoreCase);
+        return CoordinatePattern().Replace(text, LocalizationService.T("<koordinat>"));
     }
 
     [GeneratedRegex(@"-?\d{1,3}\.\d{4,}")]

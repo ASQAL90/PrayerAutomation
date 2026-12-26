@@ -81,7 +81,8 @@ internal static class Program
                        args.SequenceEqual(new[] { "--numeric-input-only" }) ||
                        args.SequenceEqual(new[] { "--copy-safety-only" }) ||
                        args.SequenceEqual(new[] { "--copy-gps-only" }) ||
-                       args.SequenceEqual(new[] { "--geocoding-only" }),
+                       args.SequenceEqual(new[] { "--geocoding-only" }) ||
+                       args.SequenceEqual(new[] { "--contrast-only" }),
                     "Only a known isolated WPF suite may be selected.");
                 if (args.SequenceEqual(new[] { "--geocoding-only" }))
                     CopyHumanizeSmoke.RunGeocoding(application);
@@ -109,6 +110,17 @@ internal static class Program
                     NumericInputSmoke.Run();
                 else if (args.SequenceEqual(new[] { "--widget-settings-only" }))
                     WidgetSettingsInteractionSmoke.Run(application);
+                else if (args.SequenceEqual(new[] { "--contrast-only" }))
+                {
+                    Type appType = typeof(ProductUi::PrayerAutomation.UI.App);
+                    appType.GetMethod("InitializeComponent", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                        .Invoke(application, null);
+                    var contrastErrors = new List<string>();
+                    ControlStateContrastSmoke.Run(application, contrastErrors);
+                    if (contrastErrors.Count > 0)
+                        throw new InvalidOperationException("ControlStateContrastSmoke failures: " + string.Join(" | ", contrastErrors));
+                    Console.WriteLine("PASS ControlStateContrastSmoke isolated run.");
+                }
                 else
                 {
                     VerifyAutoLockScheduling();
@@ -370,15 +382,20 @@ internal static class Program
         using var widget = new WidgetFixture("essential", "static");
         (FrameworkElement body, _) = widget.Layout();
 
-        string[] prayerNames = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"];
+        string[] prayerNames = ["Subuh", "Dzuhur", "Jum'at", "Ashar", "Maghrib", "Isya"];
         TextBlock[] items = Descendants(body).OfType<TextBlock>()
             .Where(item => prayerNames.Any(name => item.Text.StartsWith(name + "  ", StringComparison.Ordinal)))
             .OrderBy(item => RelativeBounds(item, body).X)
             .ToArray();
-        Assert(items.Length == prayerNames.Length, $"Expected five static essential prayer labels, found {items.Length}.");
-        Color expectedForeground = (Color)ColorConverter.ConvertFromString(ThemeManager.Current.WidgetText);
+        Assert(items.Length == 5, $"Expected five static essential prayer labels, found {items.Length}.");
+        // The default text mode is auto contrast: at 100% opacity the effective background is the theme
+        // widget background, so the resolved high-contrast token is the auto light/dark color rather than
+        // the raw theme token. Prayer accent colors must never be used for these labels.
+        Color effectiveBackground = WidgetTextColorLogic.ResolveBackgroundColor(
+            "theme", null, ThemeManager.Current.WidgetBackground);
+        Color expectedForeground = WidgetTextColorLogic.AutoTextColor(effectiveBackground);
         Assert(items.All(item => item.Foreground is SolidColorBrush brush && brush.Color == expectedForeground),
-            "All five static prayer labels must use the high-contrast widget text token, not low-contrast prayer accent colors.");
+            "All five static prayer labels must use the resolved high-contrast widget text color, not low-contrast prayer accent colors.");
 
         double firstCenter = CenterX(items[0], body);
         double lastCenter = CenterX(items[^1], body);
@@ -403,8 +420,9 @@ internal static class Program
             System.Windows.Automation.AutomationProperties.GetAutomationId(text) == "EssentialMarqueeText");
         Assert(line is not null, "Essential marquee must expose one identifiable text line.");
         TextBlock marqueeLine = line ?? throw new InvalidOperationException("Essential marquee text is missing.");
-        string[] prayerNames = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"];
+        string[] prayerNames = ["Subuh", "Ashar", "Maghrib", "Isya"];
         Assert(prayerNames.All(name => marqueeLine.Text.Contains(name, StringComparison.Ordinal)) &&
+               (marqueeLine.Text.Contains("Dzuhur", StringComparison.Ordinal) || marqueeLine.Text.Contains("Jum'at", StringComparison.Ordinal)) &&
                marqueeLine.TextTrimming == TextTrimming.None,
             "The marquee must retain the complete five-prayer schedule without character-count truncation.");
 
