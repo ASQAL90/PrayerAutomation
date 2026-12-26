@@ -1,0 +1,44 @@
+<Window x:Class="PrayerAutomation.UI.ImagePreviewWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PrayerAutomation.UI"
+        Title="Pratinjau gambar layar kunci" Width="960" Height="600"
+        MinWidth="480" MinHeight="300"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        local:ThemeWindowChrome.Enabled="True"
+        Background="Transparent" Foreground="{DynamicResource PrimaryTextBrush}"
+        FontFamily="{DynamicResource ControlFontFamily}" UseLayoutRounding="True"
+        PreviewKeyDown="OnPreviewKeyDown">
+    <Border BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
+            CornerRadius="{DynamicResource WindowCornerRadius}"
+            Background="{DynamicResource SurfaceBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Background="{DynamicResource WindowHeaderBackgroundBrush}"
+                  MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,10,12,10">
+                    <local:AppLogo Width="28" Height="28" Margin="0,0,9,0" />
+                    <TextBlock x:Name="HeadingText" Style="{StaticResource WindowHeaderTitle}" FontSize="19"
+                               Text="Pratinjau gambar layar kunci" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button Grid.Column="1" x:Name="CloseButton" Content="Tutup" Style="{StaticResource WindowCloseButton}"
+                        Click="Close_Click" Padding="10,4" Margin="0,8,14,8" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="ImagePreviewClose"
+                        AutomationProperties.Name="Tutup jendela" />
+            </Grid>
+            <Border Grid.Row="1" Margin="12" Background="{DynamicResource AppBackgroundBrush}"
+                    BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource ControlCornerRadius}" Padding="4">
+                <Image x:Name="PreviewImage" Stretch="Uniform" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

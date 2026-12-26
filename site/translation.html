@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kontribusi Terjemahan — Ayo Jama'ah!</title>
+<meta name="description" content="Panduan berkontribusi terjemahan bahasa untuk Ayo Jama'ah! Kirim hasil terjemahan ke email pengembang untuk diverifikasi dan diterbitkan sebagai paket bahasa.">
+<meta name="theme-color" content="#0f5c47">
+<style>
+  :root { color-scheme: light dark; --bg:#0e1116; --card:#171c24; --fg:#f1f5f9; --muted:#b6c0ce; --border:#394453; --accent:#7be0b0; --link:#7cc4ff; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f3f5f7; --card:#fff; --fg:#1c2430; --muted:#586779; --border:#cbd3dc; --accent:#0f5c47; --link:#1d4ed8; } }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--fg); line-height:1.6; }
+  main { max-width:820px; margin:0 auto; padding:32px 20px 48px; }
+  h1 { font-size:1.7rem; line-height:1.25; margin:0 0 8px; }
+  h2 { font-size:1.2rem; margin:28px 0 8px; color:var(--accent); }
+  p.lead { color:var(--muted); margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin:16px 0; }
+  code, pre { font-family:ui-monospace,Consolas,monospace; font-size:.92em; }
+  pre { overflow:auto; background:rgba(127,127,127,.12); padding:12px; border-radius:8px; }
+  a { color:var(--link); }
+  ol, ul { padding-left:22px; }
+  .btn { display:inline-block; padding:10px 16px; border-radius:8px; background:var(--accent); color:var(--bg); font-weight:600; text-decoration:none; margin:6px 6px 6px 0; }
+  @media (prefers-color-scheme: light) { .btn { color:#fff; } }
+  footer { margin-top:36px; color:var(--muted); font-size:.9rem; }
+  hr { border:0; border-top:1px solid var(--border); margin:28px 0; }
+  .topbar { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:18px; font-size:.9rem; }
+  .lang-switch { display:inline-flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:999px; background:var(--card); font-weight:700; font-size:.78rem; letter-spacing:.03em; }
+  .lang-switch a { display:inline-block; padding:3px 10px; border-radius:999px; text-decoration:none; color:var(--muted); }
+  .lang-switch a:hover { color:var(--fg); }
+</style>
+</head>
+<body>
+<main>
+  <div class="topbar">
+    <span><a href="index.html">← Ayo Jama'ah!</a> · <a href="en/index.html">English site</a></span>
+    <nav class="lang-switch" aria-label="Pilih bahasa / Choose language">
+      <a href="#indonesia" hreflang="id" lang="id">ID</a>
+      <a href="#english" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+  <h1 id="indonesia">Kontribusi Terjemahan Ayo Jama'ah!</h1>
+  <p class="lead">Bantu Ayo Jama'ah! hadir dalam bahasa Anda. Terjemahan diverifikasi dulu, lalu diterbitkan ke GitHub dan bisa diunduh sebagai paket bahasa dari aplikasi.</p>
+
+  <div class="card">
+    <a class="btn" href="https://github.com/ASQAL90/PrayerAutomation/tree/master/docs/translations/template">Unduh template</a>
+    <a class="btn" href="mailto:madinalani@gmail.com?subject=Kontribusi%20terjemahan%20Ayo%20Jama%27ah!">Kirim ke email</a>
+    <p style="margin:8px 0 0">Panduan lengkap: <a href="https://github.com/ASQAL90/PrayerAutomation/blob/master/docs/TRANSLATION_ID.md">Bahasa Indonesia</a> · <a href="https://github.com/ASQAL90/PrayerAutomation/blob/master/docs/TRANSLATION_EN.md">English</a></p>
+  </div>
+
+  <h2>Langkah singkat</h2>
+  <ol>
+    <li>Salin folder template dari repositori.</li>
+    <li>Terjemahkan <code>strings.json</code> — semua kunci wajib lengkap dan placeholder <code>{0}</code> dipertahankan.</li>
+    <li>Terjemahkan arti doa/dzikir di <code>dzikir-doa.json</code>. <strong>Teks Arab dan tulisan latin tidak diubah</strong>; hanya arti, catatan, dan judul yang diterjemahkan.</li>
+    <li>Ganti <code>flag.png</code> dengan bendera bulat datar 64×64 piksel (PNG persegi).</li>
+    <li>Isi <code>pack.json</code> dengan kode bahasa, nama asli, nama Inggris, culture, versi, dan nama penerjemah.</li>
+    <li>Ingin ikut menerjemahkan installer? Terjemahkan 33 kunci di <code>installer.json</code> dan isi nama bahasa NSIS standar di <code>nsis_language</code>. Jika hanya menerjemahkan aplikasi, hapus <code>installer.json</code>. Pengembang memvalidasi dan mendaftarkannya, lalu membangun ulang installer.</li>
+    <li>Jalankan pemeriksa di komputer Windows:
+      <pre>dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack docs/translations/isi-bahasa-anda</pre>
+    </li>
+    <li>Kirim folder atau zip hasil terjemahan ke <a href="mailto:madinalani@gmail.com?subject=Kontribusi%20terjemahan%20Ayo%20Jama%27ah!">madinalani@gmail.com</a>.</li>
+  </ol>
+
+  <h2>Setelah dikirim</h2>
+  <p>Pengembang memeriksa kualitas terjemahan dan menjalankan pemeriksa. Jika lolos, paket diunggah ke GitHub. Di aplikasi, buka menu bendera di title bar → <strong>Unduh bahasa baru…</strong>, lalu pilih bahasa Anda. Paket hanya berisi data teks dan bendera PNG, bukan kode yang dijalankan.</p>
+
+  <hr>
+  <h2 lang="en" id="english">English</h2>
+  <p>Want to help translate Ayo Jama'ah! into your language? Copy the template from the repository, translate <code>strings.json</code>, the supplication meanings in <code>dzikir-doa.json</code> (never change Arabic or Latin text), replace <code>flag.png</code> with a square flat circular flag, and fill in <code>pack.json</code>. If you also want to translate the installer, complete the 33 strings in <code>installer.json</code> and set a standard NSIS language name in <code>nsis_language</code>; delete <code>installer.json</code> to translate only the app. The maintainer validates the installer strings and rebuilds the installer.</p>
+  <p>Validate with <code>dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack &lt;folder&gt;</code>, then email the folder or zip to <a href="mailto:madinalani@gmail.com?subject=Ayo%20Jama%27ah!%20translation%20contribution">madinalani@gmail.com</a>. After review, verified packs are published to GitHub and can be downloaded from the app's flag menu → <strong>Download new language…</strong>.</p>
+  <p>Full guides: <a href="https://github.com/ASQAL90/PrayerAutomation/blob/master/docs/TRANSLATION_ID.md">Bahasa Indonesia</a> · <a href="https://github.com/ASQAL90/PrayerAutomation/blob/master/docs/TRANSLATION_EN.md">English</a></p>
+
+  <footer><a href="https://asqal90.github.io/PrayerAutomation/">Ayo Jama'ah!</a> — dibuat oleh Muhammad Nashiruddin Al-Asqalani.</footer>
+</main>
+</body>
+</html>

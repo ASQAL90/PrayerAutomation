@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="SafetyChecks.cs;NativeChecks.cs;BackendChecks.cs" />
+    <Compile Include="AppLoggerShim.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageScheduler.cs" Link="Production/LockScreenImageScheduler.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="Production/LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="Production/LockScreenImageWorkflow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="Production/LockScreenRestoreStatus.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreSourcePolicy.cs" Link="Production/LockScreenRestoreSourcePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStore.cs" Link="Production/LockScreenRestoreStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ILockScreenNativePlatform.cs" Link="Production/ILockScreenNativePlatform.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenNativePlatform.cs" Link="Production/LockScreenNativePlatform.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WindowsLockScreenImageBackend.cs" Link="Production/WindowsLockScreenImageBackend.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairEvidencePolicy.cs" Link="Production/LockScreenRepairEvidencePolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairUiPolicy.cs" Link="Production/LockScreenRepairUiPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairProvenanceStore.cs" Link="Production/LockScreenRepairProvenanceStore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairCopyPolicy.cs" Link="Production/LockScreenRepairCopyPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRepairRecoveryPolicy.cs" Link="Production/LockScreenRepairRecoveryPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBundledAssets.cs" Link="Production/LockScreenBundledAssets.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheRepair.cs" Link="Production/LockScreenCacheRepair.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAtomicReplacement.cs" Link="Production/LockScreenCacheAtomicReplacement.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheAccess.cs" Link="Production/LockScreenCacheAccess.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCacheProofPolicy.cs" Link="Production/LockScreenCacheProofPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenPathSafetyPolicy.cs" Link="Production/LockScreenPathSafetyPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionClient.cs" Link="Production/LockScreenCachePermissionClient.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenCachePermissionHelper.cs" Link="Production/LockScreenCachePermissionHelper.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenHistoryCleanup.cs" Link="Production/LockScreenHistoryCleanup.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WpfLockScreenCacheImageEncoder.cs" Link="Production/WpfLockScreenCacheImageEncoder.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs" Link="Production/LockScreenExecutionRequest.cs" Condition="Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />
+    <Compile Include="BaselineLeaseShim.cs" Condition="!Exists('../../src/PrayerAutomation.UI/LockScreenExecutionRequest.cs')" />
+  </ItemGroup>
+</Project>
