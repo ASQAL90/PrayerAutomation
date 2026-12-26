@@ -21,7 +21,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
 
   dotnet-build:
-    name: Build aplikasi (Release, x64 + x86)
+    name: Build aplikasi (Release, x64)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
