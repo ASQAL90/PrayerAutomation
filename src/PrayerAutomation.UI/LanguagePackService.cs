@@ -175,9 +175,13 @@ internal static class LanguagePackService
         using var memory = new MemoryStream(zipBytes, writable: false);
         using var archive = new ZipArchive(memory, ZipArchiveMode.Read, leaveOpen: false);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string rootPath = Path.GetFullPath(targetDirectory);
         foreach (ZipArchiveEntry archiveEntry in archive.Entries)
         {
             string name = archiveEntry.FullName.Replace('\\', '/');
+            if (name.Length == 0 || name.Contains("..", StringComparison.Ordinal) || name.StartsWith('/') ||
+                Path.IsPathRooted(name) || !string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal))
+                throw new InvalidDataException("Arsip berisi nama berkas yang tidak aman: " + name);
             if (!AllowedFiles.Contains(name, StringComparer.Ordinal))
                 throw new InvalidDataException("Arsip berisi berkas yang tidak diizinkan: " + name);
             if (!seen.Add(name)) throw new InvalidDataException("Arsip berisi berkas ganda: " + name);
@@ -188,7 +192,9 @@ internal static class LanguagePackService
             };
             if (archiveEntry.Length < 0 || archiveEntry.Length > limit || archiveEntry.CompressedLength > limit * 2)
                 throw new InvalidDataException("Ukuran berkas di arsip melebihi batas: " + name);
-            string destination = Path.Combine(targetDirectory, name);
+            string destination = Path.GetFullPath(Path.Combine(rootPath, name));
+            if (!destination.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new InvalidDataException("Arsip berisi jalur di luar folder paket bahasa: " + name);
             using Stream input = archiveEntry.Open();
             using FileStream output = File.Create(destination);
             CopyLimited(input, output, limit);
