@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayo Jama&#x27;ah! — prayer times, calendar &amp; reminders for Windows</title>
+<meta name="description" content="A Windows app for prayer times, Hijri calendar, desktop and taskbar widgets, silent text reminders, two built-in languages, and configurable widget colors. All calculations run locally.">
+<meta name="author" content="ASQAL90">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1116">
+<link rel="canonical" href="https://asqal90.github.io/PrayerAutomation/en/">
+<link rel="alternate" hreflang="id" href="https://asqal90.github.io/PrayerAutomation/">
+<link rel="alternate" hreflang="en" href="https://asqal90.github.io/PrayerAutomation/en/">
+<link rel="alternate" hreflang="x-default" href="https://asqal90.github.io/PrayerAutomation/">
+<link rel="icon" type="image/png" href="../icon-256.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta property="og:title" content="Ayo Jama&#x27;ah! — prayer times, calendar &amp; reminders for Windows">
+<meta property="og:description" content="Prayer times, Hijri calendar, widgets, silent text reminders, two languages, and widget color settings. Calculations run locally.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://asqal90.github.io/PrayerAutomation/en/">
+<meta property="og:site_name" content="ASQAL90">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ayo Jama&#x27;ah! — prayer times and reminders for Windows">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ayo Jama&#x27;ah! — prayer times, calendar &amp; reminders for Windows">
+<meta name="twitter:description" content="Prayer times, Hijri calendar, widgets, silent text reminders, two languages, and widget color settings. Calculations run locally.">
+<meta name="twitter:image" content="https://asqal90.github.io/PrayerAutomation/og-image.jpg">
+<meta name="twitter:image:alt" content="Ayo Jama&#x27;ah! — prayer times and reminders for Windows">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#0e1116; --card:#171c24; --card-alt:#202733;
+    --fg:#f1f5f9; --muted:#b6c0ce;
+    --border:#394453; --border-strong:#5a6678;
+    --accent:#5ea2ff; --link:#5ea2ff; --btn:#5ea2ff; --btn-fg:#0e1116;
+    --brand:#7be0b0; --gold:#e2af4a;
+    --hover:rgba(241,245,249,.08); --focus:#5ea2ff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#f3f5f7; --card:#ffffff; --card-alt:#edf1f5;
+      --fg:#1c2430; --muted:#586779;
+      --border:#cbd3dc; --border-strong:#9aa8b8;
+      --accent:#1d4ed8; --link:#1d4ed8; --btn:#1d4ed8; --btn-fg:#ffffff;
+      --brand:#0f5c47; --gold:#e2af4a;
+      --hover:rgba(28,36,48,.06); --focus:#1d4ed8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.65; border-top: 4px solid var(--brand); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 22px 20px 64px; }
+  .topbar { display:flex; justify-content:flex-end; margin-bottom: 6px; }
+  .lang-switch { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--border); border-radius:999px; background:var(--card); font-size:.8rem; font-weight:700; letter-spacing:.03em; }
+  .lang-switch a, .lang-switch span { display:inline-block; padding:3px 10px; border-radius:999px; text-decoration:none; color:var(--muted); }
+  .lang-switch a:hover { background:var(--hover); color:var(--fg); }
+  .lang-switch .active { background:var(--btn); color:var(--btn-fg); }
+  .lang-switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  header { text-align: center; }
+  h1 { font-size: 2.5rem; margin: 0 0 8px; letter-spacing: -.02em; }
+  .tagline { color: var(--muted); font-size: 1.08rem; margin: 0 auto 28px; max-width: 720px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--fg); background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
+  .btn:hover { background: var(--card-alt); border-color: var(--border-strong); }
+  .btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+  .btn.primary:hover { opacity: .9; }
+  .meta { margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  .notice { margin: 18px auto 0; max-width: 720px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  img.hero { display: block; width: 100%; height: auto; max-width: 960px; margin: 18px auto 0; border-radius: 8px; border: 1px solid var(--border); }
+  .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 22px; }
+  @media (max-width: 700px) { .shots { grid-template-columns: 1fr; } }
+  .shots figure { margin: 0; }
+  .shots img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); display: block; }
+  .shots figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .shots figcaption strong { color: var(--fg); }
+  .shots figure.wide { grid-column: 1 / -1; }
+  .shots-meta { margin-top: 8px; color: var(--muted); font-size: .9rem; }
+  .tag { display: inline-block; vertical-align: middle; margin-top: 16px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: .82rem; font-weight: 600; }
+  section { margin-top: 48px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  h3 { font-size: 1.02rem; margin: 26px 0 6px; color: var(--fg); }
+  ul { padding-left: 1.2rem; color: var(--muted); }
+  li { margin: 4px 0; }
+  li::marker { color: var(--accent); }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
+  footer a { color: inherit; }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://asqal90.github.io/PrayerAutomation/#app",
+      "name": "Ayo Jama'ah!",
+      "url": "https://asqal90.github.io/PrayerAutomation/en/",
+      "description": "A Windows app for prayer times, Hijri calendar, desktop and taskbar widgets, silent text reminders, two built-in languages, and configurable widget colors. Schedules are calculated locally.",
+      "applicationCategory": "LifestyleApplication",
+      "operatingSystem": "Windows 10, Windows 11",
+      "softwareVersion": "3.0.0",
+      "inLanguage": ["id-ID", "en-US"],
+      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.0.exe",
+      "screenshot": "https://asqal90.github.io/PrayerAutomation/screenshot-3.0.0-halaman-depan.webp",
+      "license": "https://github.com/asqal90/PrayerAutomation/blob/master/LICENSE",
+      "sameAs": "https://github.com/ASQAL90/PrayerAutomation",
+      "featureList": [
+        "Prayer times calculated locally with a Rust core",
+        "Gregorian and Hijri calendars with holiday markers",
+        "Today summary with weekday, weekend marker, and holidays",
+        "Desktop widget and taskbar panel with colors, opacity, and background effects",
+        "Full-screen color eyedropper for widget text and background",
+        "Two built-in languages: Indonesian and English, plus language packs",
+        "Light, Dark, Windows Classic, Windows XP Luna, macOS, Linux Adwaita, Nord, and Dracula themes",
+        "Map location picker and silent text reminders"
+      ],
+      "offers": { "@type": "Offer", "price": 0, "priceCurrency": "IDR" },
+      "author": {
+        "@type": "Person",
+        "name": "ASQAL90",
+        "url": "https://asqal90.github.io/",
+        "sameAs": ["https://github.com/asqal90", "https://linkedin.com/in/madinalani"]
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "ASQAL90", "item": "https://asqal90.github.io/" },
+        { "@type": "ListItem", "position": 2, "name": "Ayo Jama'ah!", "item": "https://asqal90.github.io/PrayerAutomation/en/" }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<main class="wrap">
+  <div class="topbar">
+    <nav class="lang-switch" aria-label="Choose language">
+      <a href="../index.html" hreflang="id" lang="id">ID</a>
+      <a href="index.html" hreflang="en" lang="en" class="active" aria-current="page">EN</a>
+    </nav>
+  </div>
+  <header>
+    <h1>Ayo Jama'ah!</h1>
+    <p class="tagline">Prayer times, Hijri calendar, desktop and taskbar widgets, silent text reminders, and a map location picker for Windows. Prayer times are calculated locally by the Rust core; Indonesian and English switch instantly without a restart.</p>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.0.exe">Download latest version</a>
+      <a class="btn" href="https://github.com/asqal90/PrayerAutomation/releases/latest">All releases</a>
+    </div>
+    <p class="meta">Windows 10 (19041+) / 11 · universal x64 + x86 installer · portable ZIP also available</p>
+    <p class="notice">Current builds are <strong>not code-signed</strong>, so Windows SmartScreen may show a warning. Downloads always point to the latest release.</p>
+  </header>
+
+  <p class="tag">Ayo Jama'ah! — prayer times, calendar, dhikr, reminders, OS themes, and widget color settings for Windows. Latest version 3.0.0.</p>
+  <img src="../screenshot-3.0.0-halaman-depan-en.webp" srcset="../screenshot-3.0.0-halaman-depan-en-800.webp 800w, ../screenshot-3.0.0-halaman-depan-en.webp 1600w" sizes="(max-width: 1000px) 100vw, 960px" width="1600" height="1000" alt="Ayo Jama&#x27;ah! home page in English" fetchpriority="high" decoding="async">
+
+  <section>
+    <h2>Screenshots</h2>
+    <p class="shots-meta"><em>Ayo Jama&#x27;ah! 3.0.0 screenshots on Windows 11 with Jakarta location and Spotlight wallpaper.</em></p>
+    <div class="shots">
+      <figure><img src="../screenshot-3.0.0-halaman-depan.webp" srcset="../screenshot-3.0.0-halaman-depan-800.webp 800w, ../screenshot-3.0.0-halaman-depan.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Ayo Jama&#x27;ah! home page with today&#x27;s prayer schedule, Hijri date, and today&#x27;s observances" loading="lazy" decoding="async"><figcaption><strong>Home page.</strong> Today&#x27;s prayer schedule, Hijri date, weekend marker, and today&#x27;s major holidays or calendar markers.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-halaman-depan-en.webp" srcset="../screenshot-3.0.0-halaman-depan-en-800.webp 800w, ../screenshot-3.0.0-halaman-depan-en.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Ayo Jama&#x27;ah! home page in English" loading="lazy" decoding="async"><figcaption><strong>Home page (English).</strong> All interface text follows the active language; switching applies immediately without restart.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-ringkasan-simulasi.webp" srcset="../screenshot-3.0.0-ringkasan-simulasi-800.webp 800w, ../screenshot-3.0.0-ringkasan-simulasi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Mockup of the Overview tab with long holiday text" loading="lazy" decoding="async"><figcaption><strong>Overview mockup (long text).</strong> A layout mockup—not an app screenshot—confirming long holiday text wraps cleanly without clipping.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-menu-bahasa.webp" srcset="../screenshot-3.0.0-menu-bahasa-800.webp 800w, ../screenshot-3.0.0-menu-bahasa.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Language menu in the title bar with Indonesian and English flags" loading="lazy" decoding="async"><figcaption><strong>Language menu.</strong> The active-language flag in the title bar opens the language list, download new packs, and manage installed languages.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-kelola-bahasa.webp" srcset="../screenshot-3.0.0-kelola-bahasa-800.webp 800w, ../screenshot-3.0.0-kelola-bahasa.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Manage language packs dialog with Indonesian and English" loading="lazy" decoding="async"><figcaption><strong>Manage language packs.</strong> Indonesian and English are built in; other language packs are downloaded from the official catalog and verified with SHA-256.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-kalender-masehi.webp" srcset="../screenshot-3.0.0-kalender-masehi-800.webp 800w, ../screenshot-3.0.0-kalender-masehi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Gregorian calendar 2026 with Hijri dates and today&#x27;s marker" loading="lazy" decoding="async"><figcaption><strong>Gregorian calendar.</strong> 2026 calendar with Hijri dates, holiday markers, and details for the selected date.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-kalender-hijriah.webp" srcset="../screenshot-3.0.0-kalender-hijriah-800.webp 800w, ../screenshot-3.0.0-kalender-hijriah.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Hijri calendar 1448 H with today&#x27;s marker" loading="lazy" decoding="async"><figcaption><strong>Hijri calendar.</strong> 1448 H calendar with holiday markers, no-fasting days, and month selection.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-dzikir-pagi.webp" srcset="../screenshot-3.0.0-dzikir-pagi-800.webp 800w, ../screenshot-3.0.0-dzikir-pagi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Morning dhikr with Arabic text, Latin transliteration, and meaning" loading="lazy" decoding="async"><figcaption><strong>Morning dhikr.</strong> Arabic text and Latin transliteration stay unchanged; meanings and titles follow the active language.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-dzikir-petang.webp" srcset="../screenshot-3.0.0-dzikir-petang-800.webp 800w, ../screenshot-3.0.0-dzikir-petang.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Evening dhikr with Arabic text and translation" loading="lazy" decoding="async"><figcaption><strong>Evening dhikr.</strong> Evening dhikr list with meanings in the active language and configurable reminders.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-kumpulan-doa.webp" srcset="../screenshot-3.0.0-kumpulan-doa-800.webp 800w, ../screenshot-3.0.0-kumpulan-doa.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Daily supplications with Arabic text and meaning" loading="lazy" decoding="async"><figcaption><strong>Supplication collection.</strong> Daily supplications from authoritative sources with search, meanings, and source credits.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengaturan-lokasi.webp" srcset="../screenshot-3.0.0-pengaturan-lokasi-800.webp 800w, ../screenshot-3.0.0-pengaturan-lokasi.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Location settings, coordinates, elevation, time zone, and calculation method" loading="lazy" decoding="async"><figcaption><strong>Location settings.</strong> Location name, coordinates, elevation, time zone, and calculation method.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-peta.webp" srcset="../screenshot-3.0.0-peta-800.webp 800w, ../screenshot-3.0.0-peta.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Map picker with red pin and local search" loading="lazy" decoding="async"><figcaption><strong>Pick a location on the map.</strong> Red pin, local search, and toggleable OpenStreetMap tiles.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-koreksi-kalender.webp" srcset="../screenshot-3.0.0-koreksi-kalender-800.webp 800w, ../screenshot-3.0.0-koreksi-kalender.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Gregorian and Hijri calendar correction settings" loading="lazy" decoding="async"><figcaption><strong>Calendar corrections.</strong> Gregorian and Hijri date offset corrections shown next to the dates.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-warna.webp" srcset="../screenshot-3.0.0-tema-warna-800.webp 800w, ../screenshot-3.0.0-tema-warna.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="List of eight app color themes" loading="lazy" decoding="async"><figcaption><strong>Color themes.</strong> Eight themes: Light, Dark, Windows Classic, Windows XP Luna, macOS, Linux Adwaita, Nord, and Dracula.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-widget.webp" srcset="../screenshot-3.0.0-tema-widget-800.webp 800w, ../screenshot-3.0.0-tema-widget.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Desktop and taskbar widget theme settings" loading="lazy" decoding="async"><figcaption><strong>Theme and widgets.</strong> Widget mode, motion, position, opacity, and widget color settings buttons.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-overlay-warna-desktop-lengkap.webp" srcset="../screenshot-3.0.0-overlay-warna-desktop-lengkap-800.webp 800w, ../screenshot-3.0.0-overlay-warna-desktop-lengkap.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Desktop widget color overlay with Full preview" loading="lazy" decoding="async"><figcaption><strong>Desktop color overlay (Full).</strong> Live preview of the Full desktop widget with palette, brightness, opacity, and background effect.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-overlay-warna-desktop-ringkas.webp" srcset="../screenshot-3.0.0-overlay-warna-desktop-ringkas-800.webp 800w, ../screenshot-3.0.0-overlay-warna-desktop-ringkas.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Desktop widget color overlay with Compact preview" loading="lazy" decoding="async"><figcaption><strong>Desktop color overlay (Compact).</strong> Compact preview sharing the same text, background, opacity, and effect settings.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-overlay-warna-desktop-rinci.webp" srcset="../screenshot-3.0.0-overlay-warna-desktop-rinci-800.webp 800w, ../screenshot-3.0.0-overlay-warna-desktop-rinci.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Desktop widget color overlay with Detailed preview" loading="lazy" decoding="async"><figcaption><strong>Desktop color overlay (Detailed).</strong> Detailed preview to check text and background colors before saving.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-overlay-warna-taskbar.webp" srcset="../screenshot-3.0.0-overlay-warna-taskbar-800.webp 800w, ../screenshot-3.0.0-overlay-warna-taskbar.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Taskbar widget color overlay" loading="lazy" decoding="async"><figcaption><strong>Taskbar color overlay.</strong> The taskbar flow has its own taskbar panel preview with separate text and background targets.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-ambil-warna.webp" srcset="../screenshot-3.0.0-ambil-warna-800.webp 800w, ../screenshot-3.0.0-ambil-warna.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Full-screen color eyedropper with magnifier and hex code" loading="lazy" decoding="async"><figcaption><strong>Full-screen color eyedropper.</strong> Left-click picks a color for the target; Esc, right-click, or closing the picker cancels.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengingat.webp" srcset="../screenshot-3.0.0-pengingat-800.webp 800w, ../screenshot-3.0.0-pengingat.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Prayer-time and additional reminder settings" loading="lazy" decoding="async"><figcaption><strong>Prayer-time reminders.</strong> Silent text reminders, additional reminders, and popup preview.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengingat-popup.webp" srcset="../screenshot-3.0.0-pengingat-popup-800.webp 800w, ../screenshot-3.0.0-pengingat-popup.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Prayer reminder popup sample at the corner of the screen" loading="lazy" decoding="async"><figcaption><strong>Reminder popup.</strong> The reminder appears at the bottom-right corner, text only, and closes itself after 12 seconds.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengingat-puasa-sunnah.webp" srcset="../screenshot-3.0.0-pengingat-puasa-sunnah-800.webp 800w, ../screenshot-3.0.0-pengingat-puasa-sunnah.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Sunnah fasting additional reminder popup (Monday fast) at the bottom-right corner" loading="lazy" decoding="async"><figcaption><strong>Sunnah fasting reminder.</strong> Additional reminder for sunnah fasting (example: Monday fast). The themed header, Tutup stops it for today, and Ingatkan lagi repeats it according to settings.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengingat-hari-besar.webp" srcset="../screenshot-3.0.0-pengingat-hari-besar-800.webp 800w, ../screenshot-3.0.0-pengingat-hari-besar.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Public holiday additional reminder popup (New Year&#x27;s Day) at the bottom-right corner" loading="lazy" decoding="async"><figcaption><strong>Holiday reminder.</strong> Reminders for public holidays, Eid, Islamic observances, or no-fasting days use the same themed card; example: New Year&#x27;s Day.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-pengaturan-tambahan.webp" srcset="../screenshot-3.0.0-pengaturan-tambahan-800.webp 800w, ../screenshot-3.0.0-pengaturan-tambahan.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Additional settings including lock screen and updates" loading="lazy" decoding="async"><figcaption><strong>Additional settings.</strong> Lock-screen options, automatic updates, and other advanced settings.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-gambar-sholat.webp" srcset="../screenshot-3.0.0-gambar-sholat-800.webp 800w, ../screenshot-3.0.0-gambar-sholat.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Temporary prayer lock-screen image preview and display duration" loading="lazy" decoding="async"><figcaption><strong>Prayer lock-screen image.</strong> Temporary image preview and display duration; title and notice follow the active language.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-diagnostik.webp" srcset="../screenshot-3.0.0-diagnostik-800.webp 800w, ../screenshot-3.0.0-diagnostik.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Storage diagnostics, cache and log sizes, and diagnostics export" loading="lazy" decoding="async"><figcaption><strong>Storage diagnostics.</strong> Cache and log sizes, diagnostics export, and history cleanup.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-perbaiki-mode.webp" srcset="../screenshot-3.0.0-perbaiki-mode-800.webp 800w, ../screenshot-3.0.0-perbaiki-mode.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Fix lock-screen mode window with Picture, Slideshow, and Spotlight guidance" loading="lazy" decoding="async"><figcaption><strong>Fix lock-screen mode.</strong> Picture, Slideshow, and Spotlight guidance with per-step status.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-riwayat-layar-kunci.webp" srcset="../screenshot-3.0.0-riwayat-layar-kunci-800.webp 800w, ../screenshot-3.0.0-riwayat-layar-kunci.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Lock-screen image history dialog with ten slots A to G, O, P, and Z" loading="lazy" decoding="async"><figcaption><strong>Lock-screen image history.</strong> Ten slots A to G, O, P, and Z; policy slot P is read-only.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-perubahan-belum-disimpan.webp" srcset="../screenshot-3.0.0-perubahan-belum-disimpan-800.webp 800w, ../screenshot-3.0.0-perubahan-belum-disimpan.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Unsaved changes dialog with Save, Discard changes, and Keep editing" loading="lazy" decoding="async"><figcaption><strong>Unsaved changes.</strong> Unsaved drafts are confirmed before the window closes or minimizes.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-light.webp" srcset="../screenshot-3.0.0-tema-light-800.webp 800w, ../screenshot-3.0.0-tema-light.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Light theme on the Settings page" loading="lazy" decoding="async"><figcaption><strong>Light theme.</strong> Light theme: minimalist, bright, and familiar.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-dark.webp" srcset="../screenshot-3.0.0-tema-dark-800.webp 800w, ../screenshot-3.0.0-tema-dark.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Dark theme on the Settings page" loading="lazy" decoding="async"><figcaption><strong>Dark theme.</strong> Dark theme: minimalist with readable light accents.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-classic.webp" srcset="../screenshot-3.0.0-tema-classic-800.webp 800w, ../screenshot-3.0.0-tema-classic.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Windows Classic theme with the Windows 98 SE look: gray surfaces, gradient title bar, and four-color 3D bevels" loading="lazy" decoding="async"><figcaption><strong>Windows Classic (Windows 98 SE).</strong> Gray #C0C0C0 dialog/card background, #000080 → #1084D0 gradient title bar, four-color bevels, sunken pressed buttons, selected tab merging into the panel, gray menus, square white checkboxes, and square windows.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-xp.webp" srcset="../screenshot-3.0.0-tema-xp-800.webp 800w, ../screenshot-3.0.0-tema-xp.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Windows XP Luna theme with cream buttons, green checkbox, blue scrollbar, and rounded top corners" loading="lazy" decoding="async"><figcaption><strong>Windows XP Luna.</strong> Luna gradients, cream default button with blue border, orange hover, orange line only on the selected/hovered tab, green checkbox, blue scrollbar, and rounded top corners.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-macos.webp" srcset="../screenshot-3.0.0-tema-macos-800.webp 800w, ../screenshot-3.0.0-tema-macos.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="macOS theme with a red close button on the left, language button on the left, and centered app name" loading="lazy" decoding="async"><figcaption><strong>macOS.</strong> Plain 18 px red round close button on the left that reveals a crisp thin dark × glyph on hover, language button on the left, app name centered in the title bar, gradient push buttons, white circular slider thumbs, rounded inputs, and 10 px rounded window corners.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-adwaita.webp" srcset="../screenshot-3.0.0-tema-adwaita-800.webp 800w, ../screenshot-3.0.0-tema-adwaita.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Linux Adwaita theme with a white headerbar, flat buttons, and 15 px rounded window corners" loading="lazy" decoding="async"><figcaption><strong>Linux Adwaita.</strong> Official Adwaita palette, white headerbar, flat buttons, tab with bottom accent line, rounded inputs, and 15 px rounded window corners.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-nord.webp" srcset="../screenshot-3.0.0-tema-nord-800.webp 800w, ../screenshot-3.0.0-tema-nord.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Nord theme with flat dark controls" loading="lazy" decoding="async"><figcaption><strong>Nord.</strong> Calm Nord palette with flat dark controls and square window corners.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-tema-dracula.webp" srcset="../screenshot-3.0.0-tema-dracula-800.webp 800w, ../screenshot-3.0.0-tema-dracula.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Dracula theme with flat dark controls and purple accents" loading="lazy" decoding="async"><figcaption><strong>Dracula.</strong> Dracula palette with purple accent and square window corners.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-widget-desktop-lengkap.webp" srcset="../screenshot-3.0.0-widget-desktop-lengkap-800.webp 800w, ../screenshot-3.0.0-widget-desktop-lengkap.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Full desktop widget over a scenic Spotlight wallpaper" loading="lazy" decoding="async"><figcaption><strong>Desktop widget (Full).</strong> Transparent prayer schedule widget on the desktop with configurable background.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-widget-desktop-ringkas.webp" srcset="../screenshot-3.0.0-widget-desktop-ringkas-800.webp 800w, ../screenshot-3.0.0-widget-desktop-ringkas.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Compact desktop widget over a scenic Spotlight wallpaper" loading="lazy" decoding="async"><figcaption><strong>Desktop widget (Compact).</strong> Compact mode shows the next prayer&#x27;s key information.</figcaption></figure>
+      <figure><img src="../screenshot-3.0.0-widget-desktop-rinci.webp" srcset="../screenshot-3.0.0-widget-desktop-rinci-800.webp 800w, ../screenshot-3.0.0-widget-desktop-rinci.webp 1600w" sizes="(max-width: 700px) 100vw, 310px" width="1600" height="1000" alt="Detailed desktop widget over a scenic Spotlight wallpaper" loading="lazy" decoding="async"><figcaption><strong>Desktop widget (Detailed).</strong> Detailed mode shows the full schedule and countdown.</figcaption></figure>
+      <figure class="wide"><img src="../screenshot-3.0.0-taskbar-widget.webp" srcset="../screenshot-3.0.0-taskbar-widget-800.webp 800w, ../screenshot-3.0.0-taskbar-widget.webp 1600w" sizes="(max-width: 700px) 100vw, 960px" width="1600" height="51" alt="Next prayer summary on the Windows 11 taskbar" loading="lazy" decoding="async"><figcaption><strong>Taskbar schedule.</strong> Next prayer time summary on the Windows 11 taskbar.</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Key features</h2>
+    <ul>
+      <li><strong>Two built-in languages, switched instantly.</strong> Indonesian and English work without a restart across the main window, calendars, Dhikr &amp; Du'a, settings, dialogs, About, widgets, taskbar panel, reminders, and status text. Additional language packs can be downloaded and managed from the flag menu in the title bar.</li>
+      <li><strong>Today's overview.</strong> Besides the prayer schedule, the Overview tab shows the weekday and date, a weekend marker, and the major holidays or calendar markers that apply today; when there are none, it says so clearly.</li>
+      <li><strong>Themes that follow the operating system.</strong> Windows Classic uses a Windows 98 SE look with #C0C0C0 gray surfaces, a #000080 → #1084D0 gradient title bar, four-color 3D bevels, sunken pressed buttons, a selected tab merging into the panel, legend-style group headers, gray menus, square white checkboxes, square flag icon, Tahoma font, and square windows; Windows XP Luna uses cream buttons with blue borders, orange hover, an orange line only on the selected/hovered tab, 16 px green checkboxes, green-edged sliders, blue-gradient scrollbars with arrow buttons, and rounded top corners; macOS uses a plain 18 px red round close button on the left that reveals a crisp thin dark × glyph on hover, the language button on the left, the app name centered in the title bar, gradient push buttons, white circular slider thumbs, rounded inputs, and 10 px rounded window corners; Linux Adwaita uses the official palette, white headerbar, flat buttons, pink-tinted destructive button, bottom-accent tabs, rounded inputs, and 15 px rounded corners; Nord/Dracula and Light/Dark stay flat and minimalist with square corners. Reminder popups (including sunnah fasting and holiday reminders), the enlarged lock-screen image preview, and the tray menu also follow the global theme. Hover highlights in the language menu, tray menu, and ComboBox/ListBox/tab items follow the theme accent with readable contrast; offline data loads lazily so startup stays fast and lean.</li>
+      <li><strong>Widget color overlay.</strong> Set text color, background color, brightness, opacity, and background effect (Acrylic/blur or transparent) for desktop and taskbar widgets in one overlay with Full, Compact, and Detailed previews.</li>
+      <li><strong>Full-screen color eyedropper.</strong> Pick a color from the desktop or taskbar; the color goes to the matching text or background target and previews immediately in the overlay and widget.</li>
+      <li>Daily prayer schedule with calculation method choices, time zone, minute corrections, and elevation (m).</li>
+      <li>Gregorian and Hijri calendars, desktop widget, and taskbar panel.</li>
+      <li>Silent text reminders (no sound/adhan) and optional Windows lock on prayer times.</li>
+      <li>Manual location, offline data, network estimate, or Windows Location Services; fresh installs try automatic location detection.</li>
+      <li>Map picker: red pin, cursor-centered zoom, drag, local search, and current-location button. OpenStreetMap tiles load automatically and can be turned off with a checkbox.</li>
+      <li>Offline place search (GeoNames + Kemendagri region hierarchy). The full global data pack and online Nominatim are optional, with offline fallback.</li>
+      <li>Leaner self-contained packages: trimmed runtime payload, native tray without WinForms, and universal/x64/x86 installers.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Translation contributions</h2>
+    <p>Want to add another language? Read the <a href="../translation.html#english">translation contribution guide</a>; the language pack template lives in the repository and can be checked with <code>--check-pack</code> before submitting.</p>
+  </section>
+
+  <section>
+    <h2>Documentation</h2>
+    <p><a href="https://github.com/asqal90/PrayerAutomation/blob/master/README_EN.md">README (English)</a> · <a href="https://github.com/asqal90/PrayerAutomation/blob/master/README.md">README (Indonesia)</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">Technical docs</a> · <a href="../translation.html#english">Translation guide</a> · <a href="https://github.com/asqal90/PrayerAutomation">Source code</a></p>
+  </section>
+
+  <footer>Installers and portable builds are on the <a href="https://github.com/asqal90/PrayerAutomation/releases/latest">releases page</a>. Other projects: <a href="https://asqal90.github.io/">ASQAL90</a> · <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> · <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>.<br><a href="../translation.html#english">Translation guide / Kontribusi terjemahan</a></footer>
+</main>
+</body>
+</html>

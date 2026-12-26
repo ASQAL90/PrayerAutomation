@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "dataset_version": 3,
+  "snapshot": "2026-11-22",
+  "files": [
+    {
+      "name": "global.tsv.gz",
+      "size": 7461810,
+      "sha256": "c3f63f6913a8533507b3d59811ccaf0e1a46843126ecb5763a567e49cca729bb"
+    },
+    {
+      "name": "indonesia.tsv.gz",
+      "size": 4378892,
+      "sha256": "10240d719597b28b2eed243ef38f42bc0b5ec815c38cb08199562aa1c63d75b0"
+    },
+    {
+      "name": "indonesia.boundary.bin",
+      "size": 314104,
+      "sha256": "b161759010b116e0ec291302cef6f84f6af2ca1b379d79788aa81c05bae14ba4"
+    },
+    {
+      "name": "GeoTimeZoneData.zip",
+      "size": 26348089,
+      "sha256": "ff2d8a18ecc872656ce853c1499e3cdcdeb671c02ca4f0b5997f3778bf77d88b"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/UpdateVersion.cs" Link="UpdateVersion.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/UpdateManifest.cs" Link="UpdateManifest.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/UpdatePlanner.cs" Link="UpdatePlanner.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/UpdateJob.cs" Link="UpdateJob.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenBackgroundMode.cs" Link="LockScreenBackgroundMode.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenImageWorkflow.cs" Link="LockScreenImageWorkflow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LockScreenRestoreStatus.cs" Link="LockScreenRestoreStatus.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/UpdateRecoveryPolicy.cs" Link="UpdateRecoveryPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/UpdateReminderPolicy.cs" Link="UpdateReminderPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ReleaseNotesParser.cs" Link="ReleaseNotesParser.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ZipEntryPath.cs" Link="ZipEntryPath.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/NativeLibraryPath.cs" Link="NativeLibraryPath.cs" />
+    <None Include="../../src/PrayerAutomation.UI/UpdateService.cs" Link="UpdateService.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/NativePrayerCore.cs" Link="NativePrayerCore.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/UpdateWindow.xaml.cs" Link="UpdateWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/UpdateWindow.xaml" Link="UpdateWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/ReleaseNotesWindow.xaml" Link="ReleaseNotesWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/ReleaseNotesWindow.xaml.cs" Link="ReleaseNotesWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/AboutWindow.xaml" Link="AboutWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../.github/workflows/release.yml" Link="release.yml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../installer/nsis/AyoJamaah.nsi" Link="AyoJamaah.nsi" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../installer/build_installer_nsis.py" Link="build_installer_nsis.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.4.2.md" Link="release-notes-2.4.2.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.5.0.md" Link="release-notes-2.5.0.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.5.1.md" Link="release-notes-2.5.1.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.5.2.md" Link="release-notes-2.5.2.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.5.3.md" Link="release-notes-2.5.3.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.5.4.md" Link="release-notes-2.5.4.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/release-notes/2.6.0.md" Link="release-notes-2.6.0.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/PrayerAutomation.UI.csproj" Link="PrayerAutomation.UI.csproj" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/App.xaml.cs" Link="App.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml.cs" Link="MainWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/TrayService.cs" Link="TrayService.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/StartupRegistration.cs" Link="StartupRegistration.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/UpdateApplier.cs" Link="UpdateApplier.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
