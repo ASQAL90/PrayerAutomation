@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from payload_receipt import validated_payload  # noqa: E402
 from generate_nsis_payload import render, render_files_list, render_single, write_output  # noqa: E402
+from generate_installer_languages import generate as generate_language_includes  # noqa: E402
 
 CSPROJ = Path("src") / "PrayerAutomation.UI" / "PrayerAutomation.UI.csproj"
 
@@ -42,6 +43,20 @@ def app_version(repo: Path) -> str:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(f"{csproj}: <Version> {version!r} harus berbentuk major.minor.patch")
     return version
+
+
+def nsis_language_dir(makensis: str | None) -> Path | None:
+    """Locate NSIS Contrib/Language files for validating contributed language names."""
+    if not makensis:
+        return None
+    executable = Path(makensis).expanduser()
+    if not executable.is_file():
+        located = shutil.which(makensis)
+        if not located:
+            return None
+        executable = Path(located)
+    candidate = executable.resolve().parent / "Contrib" / "Language files"
+    return candidate if candidate.is_dir() else None
 
 
 def receipt_architecture(receipt: Path, expected: str) -> None:
@@ -67,8 +82,9 @@ def nsis_command(args: argparse.Namespace, script: Path, output: Path, version: 
         defines.append("-DSINGLE_ARCH_X64")
     elif args.variant == "x86":
         defines.append("-DSINGLE_ARCH_X86")
+    charset = ["/INPUTCHARSET", "UTF8"]
     if args.makensis:
-        return [args.makensis, "-V3", *defines, str(script.resolve())]
+        return [args.makensis, "-V3", *charset, *defines, str(script.resolve())]
 
     proot = shutil.which("proot-distro")
     if proot:
@@ -82,7 +98,7 @@ def nsis_command(args: argparse.Namespace, script: Path, output: Path, version: 
             f"{out_dir}:/mnt/out",
         ]
         command = (
-            "cd /mnt/nsis && makensis -V3 "
+            "cd /mnt/nsis && makensis -V3 /INPUTCHARSET UTF8 "
             f"-DPAYLOAD_X64=/mnt/payload-x64 "
             f"-DPAYLOAD_X86=/mnt/payload-x86 "
             f"-DOUTFILE=/mnt/out/{shlex.quote(output.name)} "
@@ -99,7 +115,7 @@ def nsis_command(args: argparse.Namespace, script: Path, output: Path, version: 
 
     makensis = shutil.which("makensis")
     if makensis:
-        return [makensis, "-V3", *defines, str(script.resolve())]
+        return [makensis, "-V3", *charset, *defines, str(script.resolve())]
     raise ValueError("makensis tidak ditemukan; pasang nsis di proot Debian atau "
                      "berikan --makensis <path>")
 
@@ -122,35 +138,51 @@ def main() -> None:
     parser.add_argument("--check-only", action="store_true", help="Validate and regenerate the include, but do not compile")
     args = parser.parse_args()
 
+    language_result = generate_language_includes(
+        repo, nsis_language_dir=nsis_language_dir(args.makensis)
+    )
     version = app_version(repo)
     variant_suffix = {"universal": "", "x64": "-x64", "x86": "-x86"}[args.variant]
     if args.output is None:
         args.output = build_root / "installer" / f"AyoJamaah.Setup-{version}{variant_suffix}.exe"
 
-    receipt_architecture(args.receipt_x64, "x64")
-    receipt_architecture(args.receipt_x86, "x86")
-    payload_x64 = validated_payload(args.receipt_x64, args.portable_x64)
-    payload_x86 = validated_payload(args.receipt_x86, args.portable_x86)
+    # A single-architecture build only needs that architecture's receipt/payload.
+    # This lets an x64-only machine build the x64 installer without a 32-bit Rust toolchain.
+    payload_x64: dict[str, str] | None = None
+    payload_x86: dict[str, str] | None = None
+    if args.variant in ("universal", "x64"):
+        receipt_architecture(args.receipt_x64, "x64")
+        payload_x64 = validated_payload(args.receipt_x64, args.portable_x64)
+    if args.variant in ("universal", "x86"):
+        receipt_architecture(args.receipt_x86, "x86")
+        payload_x86 = validated_payload(args.receipt_x86, args.portable_x86)
 
     if args.variant == "universal":
+        assert payload_x64 is not None and payload_x86 is not None
         include = nsis_dir / "AyoJamaahPayload-dual.nsh"
         write_output(include, render(payload_x64, payload_x86), force=True)
     else:
         payload = payload_x64 if args.variant == "x64" else payload_x86
+        assert payload is not None
         include = nsis_dir / f"AyoJamaahPayload-{args.variant}.nsh"
         write_output(include, render_single(payload, args.variant), force=True)
     for arch, payload in (("x64", payload_x64), ("x86", payload_x86)):
+        if payload is None:
+            continue
         write_output(nsis_dir / f"AyoJamaahPayloadFiles-{arch}.txt",
                      render_files_list(list(payload)), force=True)
 
+    x64_map = payload_x64 or {}
+    x86_map = payload_x86 or {}
     result = {
         "status": "PASS",
         "variant": args.variant,
         "version": version,
-        "files_x64": len(payload_x64),
-        "files_x86": len(payload_x86),
-        "files_unique": len(set(payload_x64) | set(payload_x86)),
-        "shared_files": sum(1 for rel in payload_x64 if payload_x86.get(rel) == payload_x64[rel]),
+        "files_x64": len(x64_map),
+        "files_x86": len(x86_map),
+        "files_unique": len(set(x64_map) | set(x86_map)),
+        "shared_files": sum(1 for rel in x64_map if x86_map.get(rel) == x64_map[rel]),
+        "languages": language_result["extra_languages"],
         "include": str(include),
         "output": str(args.output),
     }

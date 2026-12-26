@@ -27,9 +27,22 @@
     <Compile Include="../../src/PrayerAutomation.UI/NumericInputBehavior.cs" Link="NumericInputBehavior.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/AutoLockScheduler.cs" Link="AutoLockScheduler.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ScheduleWidgetWindow.cs" Link="ScheduleWidgetWindow.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetGlassLogic.cs" Link="WidgetGlassLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetGlassBackdrop.cs" Link="WidgetGlassBackdrop.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/DesktopWidgetMonitors.cs" Link="DesktopWidgetMonitors.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetMarqueeContent.cs" Link="WidgetMarqueeContent.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ThemeManager.cs" Link="ThemeManager.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ThemeWindowChrome.cs" Link="ThemeWindowChrome.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetSettingsLogic.cs" Link="WidgetSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetColorSettingsLogic.cs" Link="WidgetColorSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetTextColorLogic.cs" Link="WidgetTextColorLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetBackgroundSampler.cs" Link="WidgetBackgroundSampler.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/EyedropperLogic.cs" Link="EyedropperLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/LocalizationService.cs" Link="LocalizationService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LanguagePackService.cs" Link="LanguagePackService.cs" />
   </ItemGroup>
 </Project>

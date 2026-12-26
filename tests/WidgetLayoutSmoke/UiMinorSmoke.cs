@@ -287,7 +287,7 @@ internal static class UiMinorSmoke
                     box.SelectedText = edited;
                     Pump(application);
                     Assert(box.Text == edited && box.IsKeyboardFocused,
-                        "Replacing a real selected typed/numeric value must remain editable and focused.");
+                        $"Replacing a real selected typed/numeric value must remain editable and focused. theme={theme} box={name} text='{box.Text}' expected='{edited}' focused={box.IsKeyboardFocused}.");
                     box.Undo();
                     Pump(application);
                     Assert(box.Text == beforeEdit, "Undo must restore the selected-text edit without changing control behavior.");
@@ -413,7 +413,8 @@ internal static class UiMinorSmoke
                 foreach (string prayer in prayers)
                 {
                     TextBox prayerBox = fixture.Field<TextBox>("Correction" + prayer + "Box");
-                    Assert(prayerBox.ActualWidth == baselineWidth && prayerBox.ActualHeight == baselineHeight,
+                    // Tahoma (Classic/XP) reports a 1px shorter natural line than Segoe UI; the box stays 54x28..29.
+                    Assert(prayerBox.ActualWidth == baselineWidth && Math.Abs(prayerBox.ActualHeight - baselineHeight) <= 1,
                         $"Realized prayer correction boxes must retain their original dimensions: {prayer}/{theme}/{width}: actual={prayerBox.ActualWidth:0.###}x{prayerBox.ActualHeight:0.###} baseline={baselineWidth:0.###}x{baselineHeight:0.###}.");
                 }
                 foreach (string prefix in dates)
@@ -427,7 +428,7 @@ internal static class UiMinorSmoke
                     Button increase = fixture.Field<Button>(prefix + "IncreaseButton");
                     Rect boxBounds = Bounds(box, group), leftBounds = Bounds(decrease, group), rightBounds = Bounds(increase, group);
                     Console.WriteLine($"UI_MINOR_SIZE theme={theme} window={width}x{height} box={prefix} actual={box.ActualWidth:0.###}x{box.ActualHeight:0.###} prayer={baselineWidth:0.###}x{baselineHeight:0.###} min-height={box.MinHeight} group={group.ActualWidth:0.###} left-gap={boxBounds.Left-leftBounds.Right:0.###} right-gap={rightBounds.Left-boxBounds.Right:0.###}");
-                    if (Math.Abs(box.ActualWidth - baselineWidth) >= 0.1 || Math.Abs(box.ActualHeight - baselineHeight) >= 0.1)
+                    if (Math.Abs(box.ActualWidth - baselineWidth) >= 0.1 || Math.Abs(box.ActualHeight - baselineHeight) > 1.0)
                         failures.Add($"UI_MINOR_SIZE_FAILURE {theme}/{width}/{prefix}: date={box.ActualWidth:0.###}x{box.ActualHeight:0.###}, prayer={baselineWidth:0.###}x{baselineHeight:0.###}.");
                     if (group.ActualWidth > baselineWidth + 74 || boxBounds.Left - leftBounds.Right > 6 || rightBounds.Left - boxBounds.Right > 6)
                         failures.Add($"UI_MINOR_SIZE_FAILURE compact {theme}/{width}/{prefix}: group={group.ActualWidth:0.###}, gaps={boxBounds.Left-leftBounds.Right:0.###}/{rightBounds.Left-boxBounds.Right:0.###}.");

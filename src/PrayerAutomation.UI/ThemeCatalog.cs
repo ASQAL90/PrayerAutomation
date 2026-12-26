@@ -53,21 +53,21 @@ internal static class ThemeCatalog
             "#5ea2ff", "#101826", "#F0B35E", "#7BE0B0", "#56B4E9", "#CC79A7", "#1c2c42",
             "#090c11", "#f8fafc", "#c1cad6", "#86baff",
             new[] { "#cab8ff", "#ffc857", "#7ce3c3", "#75bdff", "#e9a6ff", "#ff9b86", "#a9bcff" }, 12),
-        new ThemePalette("classic", "Windows Classic", "#c0c0c0", "#efefef", "#d8d8d8", "#111111", "#303030", "#777777",
-            "#000080", "#ffffff", "#9C3F00", "#005C3F", "#004C8C", "#8A2A5F", "#d8d8d8",
+        new ThemePalette("classic", "Windows Classic", "#c0c0c0", "#c0c0c0", "#dfdfdf", "#000000", "#303030", "#808080",
+            "#000080", "#ffffff", "#853000", "#005438", "#004C8C", "#7C2253", "#d8d8d8",
             "#d8d8d8", "#101010", "#333333", "#000080",
-            new[] { "#4b0082", "#7a3e00", "#005a4a", "#003c8f", "#5d2a74", "#8a1d1d", "#1c286a" }, 2),
-        new ThemePalette("xp", "Windows XP Luna", "#d7e7f7", "#f5f9fe", "#e4effa", "#0e2b4d", "#355675", "#8aafd2",
-            "#1d5ba8", "#ffffff", "#9C3F00", "#005C3F", "#004C8C", "#8A2A5F", "#dbeafa",
-            "#e9f3fd", "#10365d", "#365d83", "#174f92",
+            new[] { "#4b0082", "#7a3e00", "#005a4a", "#003c8f", "#5d2a74", "#8a1d1d", "#1c286a" }, 0),
+        new ThemePalette("xp", "Windows XP Luna", "#ECE9D8", "#FFFFFF", "#F4F2E8", "#000000", "#355675", "#7F9DB9",
+            "#0066CC", "#FFFFFF", "#9C3F00", "#005C3F", "#004C8C", "#8A2A5F", "#DBEAFE",
+            "#E9F3FD", "#10365D", "#365D83", "#174F92",
             new[] { "#553399", "#8b4d00", "#146b53", "#155a99", "#6f3b8a", "#a3382a", "#345685" }, 10),
         new ThemePalette("macos", "macOS", "#f5f5f7", "#ffffff", "#eeeeF2", "#1d1d1f", "#626268", "#d3d3d8",
             "#0069d9", "#ffffff", "#A63E00", "#007A55", "#0063A8", "#A63D82", "#eaf2fc",
             "#ffffff", "#1d1d1f", "#5e5e65", "#0055b8",
             new[] { "#6e40c9", "#9c4a00", "#116b54", "#1263a5", "#7c3aa3", "#ad3a2a", "#36548a" }, 14),
-        new ThemePalette("adwaita", "Linux Adwaita", "#f6f5f4", "#ffffff", "#eeedec", "#241f31", "#5e5c64", "#c9c7c5",
-            "#1c5faa", "#ffffff", "#A63E00", "#007A55", "#0063A8", "#A63D82", "#e6f0fa",
-            "#ffffff", "#241f31", "#5e5c64", "#1c5faa",
+        new ThemePalette("adwaita", "Linux Adwaita", "#fafafb", "#ffffff", "#f0eff1", "#333336", "#5e5c64", "#d6d6d8",
+            "#1c71d8", "#ffffff", "#A63E00", "#007A55", "#0063A8", "#A63D82", "#e6f0fa",
+            "#ffffff", "#333336", "#5e5c64", "#1c71d8",
             new[] { "#6135a6", "#8d4a00", "#146b52", "#145e99", "#733891", "#a43a2a", "#39588a" }, 14),
         new ThemePalette("nord", "Nord", "#2e3440", "#3b4252", "#434c5e", "#eceff4", "#c4cbd5", "#596579",
             "#88c0d0", "#1b222c", "#EBCB8B", "#9EE37D", "#A8D8E8", "#E8B4D2", "#485365",
@@ -138,19 +138,21 @@ internal static class ThemeCatalog
     /// <param name="palette">Palette to derive the color from.</param>
     /// <returns>Hex color, or Transparent for themes that keep the header outside the card.</returns>
     public static string CardGroupHeaderBackground(ThemePalette palette) =>
-        palette.Id == "classic" ? palette.Canvas : "Transparent";
+        palette.Id == "classic" ? palette.Canvas
+        : palette.Id == "xp" ? "#FFFFFF" : "Transparent";
 
     /// <summary>Border color around a settings card header.</summary>
     /// <param name="palette">Palette to derive the color from.</param>
     /// <returns>Hex color, or Transparent when the header has no border.</returns>
     public static string CardGroupHeaderBorder(ThemePalette palette) =>
-        palette.Id == "classic" ? palette.Border : "Transparent";
+        palette.Id == "classic" ? "Transparent"
+        : palette.Id == "xp" ? "#003C74" : "Transparent";
 
     /// <summary>Border thickness around a settings card header.</summary>
     /// <param name="palette">Palette to derive the thickness from.</param>
     /// <returns>Thickness in DIP.</returns>
     public static double CardGroupHeaderThickness(ThemePalette palette) =>
-        palette.Id == "classic" ? 1 : 0;
+        palette.Id == "xp" ? 1 : 0;
 
     /// <summary>Resolves the calendar cell colors for a marker against the given palette.</summary>
     /// <param name="palette">Palette to derive colors from.</param>

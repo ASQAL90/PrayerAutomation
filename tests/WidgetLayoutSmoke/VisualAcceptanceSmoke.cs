@@ -293,19 +293,23 @@ internal static class VisualAcceptanceSmoke
             Pump();
             if (tabs.ItemContainerGenerator.ContainerFromIndex(3) is TabItem tab)
             {
-                var defaultTab = new TabItem { Header = "Default template probe", Style = new Style(typeof(TabItem)) };
-                var defaultTabs = new TabControl { Items = { defaultTab } };
-                defaultTabs.Measure(new Size(300, 100));
-                defaultTabs.Arrange(new Rect(0, 0, 300, 100));
-                defaultTab.ApplyTemplate();
                 tab.ApplyTemplate();
-                if (!ReferenceEquals(tab.Template, defaultTab.Template))
-                    errors.Add($"Tab {id} tidak mempertahankan template default Windows/WPF.");
-                if (Descendants(tab).OfType<Border>().Any(border => border.CornerRadius != new CornerRadius(0)))
-                    errors.Add($"Header tab {id} masih memiliki bentuk rounded.");
-                Border? header = Descendants(tab).OfType<Border>().FirstOrDefault(border => border.Background is SolidColorBrush);
+                var expectedTabRadius = (CornerRadius)window.FindResource("TabCornerRadius");
+                if (!Descendants(tab).OfType<Border>().Any(border => border.CornerRadius == expectedTabRadius))
+                    errors.Add($"Header tab {id} tidak memakai radius token tema ({expectedTabRadius}).");
+                Border? header = Descendants(tab).OfType<Border>().FirstOrDefault(border =>
+                    border.Background is SolidColorBrush or LinearGradientBrush);
                 if (header is not null)
-                    Contrast(tab.Foreground, header.Background, $"Tab aktif/{id}", errors);
+                {
+                    if (header.Background is SolidColorBrush selectedSolid)
+                        Contrast(tab.Foreground, selectedSolid, $"Tab aktif/{id}", errors);
+                    else if (tab.Foreground is SolidColorBrush tabInk && header.Background is LinearGradientBrush gradient &&
+                             gradient.GradientStops.Count > 0)
+                    {
+                        double ratio = Ratio(tabInk.Color, gradient.GradientStops[0].Color);
+                        if (ratio < 4.5) errors.Add($"Kontras Tab aktif/{id} hanya {ratio:0.00}:1.");
+                    }
+                }
                 else
                     errors.Add($"Border tab aktif tidak ditemukan untuk tema {id}.");
             }
@@ -473,10 +477,34 @@ internal static class VisualAcceptanceSmoke
                 _ => null
             };
             if (brush is SolidColorBrush color && color.Color.A == 255 && brush.Opacity == 1) return brush;
+            if (brush is LinearGradientBrush gradient && gradient.GradientStops.Count > 0 && brush.Opacity == 1 &&
+                TryGradientMidColor(gradient, out Color mid))
+                return new SolidColorBrush(mid);
             node = node is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(node)! : LogicalTreeHelper.GetParent(node)!;
         }
         return fallback;
+    }
+
+    /// <summary>Interpolates the midpoint color of a vertical gradient for contrast sampling.</summary>
+    /// <param name="gradient">Gradient brush to sample.</param>
+    /// <param name="color">Interpolated color at offset 0.5.</param>
+    /// <returns>True when the gradient has usable stops.</returns>
+    private static bool TryGradientMidColor(LinearGradientBrush gradient, out Color color)
+    {
+        color = Colors.Transparent;
+        GradientStop[] stops = gradient.GradientStops.OrderBy(stop => stop.Offset).ToArray();
+        if (stops.Length == 0) return false;
+        GradientStop? before = stops.LastOrDefault(stop => stop.Offset <= 0.5) ?? stops[0];
+        GradientStop? after = stops.FirstOrDefault(stop => stop.Offset >= 0.5) ?? stops[^1];
+        if (before.Color.A != 255 || after.Color.A != 255) return false;
+        double span = after.Offset - before.Offset;
+        double t = span <= 1e-6 ? 0d : (0.5 - before.Offset) / span;
+        color = Color.FromRgb(
+            (byte)Math.Round(before.Color.R + (after.Color.R - before.Color.R) * t),
+            (byte)Math.Round(before.Color.G + (after.Color.G - before.Color.G) * t),
+            (byte)Math.Round(before.Color.B + (after.Color.B - before.Color.B) * t));
+        return true;
     }
 
     /// <summary>Verifies both calendar legends render at least four markers.</summary>

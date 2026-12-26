@@ -1,5 +1,6 @@
-// Renders the dynamic lock-screen prayer image: the bundled "sedang_sholat" artwork with
-// the prayer name, its scheduled time, and the app logo, saved as a managed temporary file.
+﻿// Renders the dynamic lock-screen prayer image: the bundled "sedang_sholat" artwork with
+// the localized prayer-time title and notice, prayer name and time, and the app logo,
+// saved as a managed temporary file.
 using System;
 using System.Globalization;
 using System.IO;
@@ -18,13 +19,21 @@ namespace PrayerAutomation.UI;
 /// <summary>Builds the temporary lock-screen image shown during prayer times.</summary>
 internal static class LockScreenImageRenderer
 {
-    // The artwork (1920x1080) has an empty inner dome spanning x 664..1255 and
-    // y 706..839. Text centred inside it stays clear of the minarets and roof, and
-    // survives the side/top cropping Windows applies on non-16:9 displays.
-    private const double DomeLeftFraction = 664.0 / 1920.0;
-    private const double DomeTopFraction = 706.0 / 1080.0;
-    private const double DomeWidthFraction = (1255.0 - 664.0) / 1920.0;
-    private const double DomeHeightFraction = (839.0 - 706.0) / 1080.0;
+    // The approved 1920x1080 artwork leaves a clean central sky for the title/notice
+    // and an empty dome interior (axis x=960, y 624..898) for the prayer name/time.
+    // Positions and sizes are fractions of the artwork height so the settings preview
+    // keeps the same composition as the lock-screen output.
+    private const double TitleBaselineFraction = 430.0 / 1080.0;
+    private const double TitleFontFraction = 78.0 / 1080.0;
+    private const double TitleMaxWidthFraction = 0.48;
+    private const double SubtitleBaselineFraction = 512.0 / 1080.0;
+    private const double SubtitleFontFraction = 29.0 / 1080.0;
+    private const double SubtitleMaxWidthFraction = 0.50;
+    private const double DividerCenterFraction = 464.0 / 1080.0;
+    private const double DividerOuterOffsetFraction = 92.0 / 1080.0;
+    private const double DividerInnerOffsetFraction = 20.0 / 1080.0;
+    private const double DividerDiamondHalfFraction = 7.0 / 1080.0;
+    private const double DividerStrokeFraction = 1.6 / 1080.0;
     // Windows fills the lock screen by cropping the 16:9 artwork to the monitor's
     // aspect ratio (and Win11 adds a slight zoom/pan). A logo at 2.7%/1.6% sat
     // inside that crop and arrived clipped on non-16:9 displays. ~12%/15% adds
@@ -32,13 +41,13 @@ internal static class LockScreenImageRenderer
     // clear of the top-centre system clock and the dome text.
     private const double LogoFractionOfWidth = 0.12;
     private const double LogoTopFraction = 0.15;
-    private const double LogoFractionOfHeight = 0.077;
-    private const double BrandTextFractionOfHeight = 0.0165;
-    private const double BrandGapFractionOfHeight = 0.006;
-    // Prayer name and time scale with the dome instead of the whole image.
-    private const double PrayerNameFractionOfDome = 0.16;
-    private const double PrayerTimeFractionOfDome = 0.24;
-    private const double PrayerGapFractionOfDome = 0.06;
+    private const double LogoFractionOfHeight = 92.0 / 1080.0;
+    private const double BrandBaselineFraction = 272.0 / 1080.0;
+    private const double BrandFontFraction = 18.0 / 1080.0;
+    private const double PrayerNameBaselineFraction = 766.0 / 1080.0;
+    private const double PrayerNameFontFraction = 24.0 / 1080.0;
+    private const double PrayerTimeBaselineFraction = 818.0 / 1080.0;
+    private const double PrayerTimeFontFraction = 37.0 / 1080.0;
 
     /// <summary>Renders the prayer image for the given trigger and returns its path.</summary>
     /// <param name="triggerKey">Prayer key (e.g. Fajr, Dhuhr).</param>
@@ -88,7 +97,14 @@ internal static class LockScreenImageRenderer
                 FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
             var typefaceBold = new Typeface(new FontFamily("Segoe UI"),
                 FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-            var culture = CultureInfo.GetCultureInfo("id-ID");
+            var typefaceRegular = new Typeface(new FontFamily("Segoe UI"),
+                FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var culture = LocalizationService.CurrentCulture;
+            double scale = height / 1080.0;
+            double centerX = width / 2.0;
+            var titleBrush = new SolidColorBrush(Color.FromRgb(0xF7, 0xD9, 0x8B));
+            var subtitleBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0xE7, 0xF4));
+            var dividerBrush = new SolidColorBrush(Color.FromArgb(204, 0xD8, 0xAE, 0x5C));
 
             try
             {
@@ -99,42 +115,89 @@ internal static class LockScreenImageRenderer
                 double logoY = height * LogoTopFraction;
                 dc.DrawImage(logo, new Rect(logoX, logoY, logoSize, logoSize));
                 var brand = new FormattedText("AYO JAMA'AH!", culture,
-                    FlowDirection.LeftToRight, typefaceBold, height * BrandTextFractionOfHeight,
+                    FlowDirection.LeftToRight, typefaceBold, height * BrandFontFraction,
                     new SolidColorBrush(Color.FromArgb(215, 246, 250, 254)), pixelsPerDip);
                 dc.DrawText(brand, new Point(logoX + (logoSize - brand.Width) / 2,
-                    logoY + logoSize + height * BrandGapFractionOfHeight));
+                    height * BrandBaselineFraction - brand.Baseline));
             }
             catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
             {
                 // The artwork remains usable when the optional brand mark cannot be read.
             }
 
-            double domeLeft = width * DomeLeftFraction;
-            double domeTop = height * DomeTopFraction;
-            double domeWidth = width * DomeWidthFraction;
-            double domeHeight = height * DomeHeightFraction;
+            // Localized title and notice are drawn at runtime so every language pack
+            // can supply its own wording without re-rendering the artwork asset.
+            string titleText = LocalizationService.T("Sedang sholat").ToUpper(culture);
+            FormattedText title = CreateFittedText(titleText, culture, typefaceBlack,
+                height * TitleFontFraction, width * TitleMaxWidthFraction, titleBrush, pixelsPerDip);
+            dc.DrawText(title, new Point(centerX - title.Width / 2,
+                height * TitleBaselineFraction - title.Baseline));
+
+            double dividerY = height * DividerCenterFraction;
+            var dividerPen = new Pen(dividerBrush, Math.Max(1.0, height * DividerStrokeFraction));
+            dc.DrawLine(dividerPen,
+                new Point(centerX - height * DividerOuterOffsetFraction, dividerY),
+                new Point(centerX - height * DividerInnerOffsetFraction, dividerY));
+            dc.DrawLine(dividerPen,
+                new Point(centerX + height * DividerInnerOffsetFraction, dividerY),
+                new Point(centerX + height * DividerOuterOffsetFraction, dividerY));
+            double diamond = height * DividerDiamondHalfFraction;
+            var diamondGeometry = new StreamGeometry();
+            using (StreamGeometryContext context = diamondGeometry.Open())
+            {
+                context.BeginFigure(new Point(centerX, dividerY - diamond), isFilled: true, isClosed: true);
+                context.LineTo(new Point(centerX + diamond, dividerY), isStroked: true, isSmoothJoin: false);
+                context.LineTo(new Point(centerX, dividerY + diamond), isStroked: true, isSmoothJoin: false);
+                context.LineTo(new Point(centerX - diamond, dividerY), isStroked: true, isSmoothJoin: false);
+            }
+            diamondGeometry.Freeze();
+            dc.DrawGeometry(dividerBrush, null, diamondGeometry);
+
+            string subtitleText = LocalizationService.T("Mohon tidak mengganggu");
+            FormattedText subtitle = CreateFittedText(subtitleText, culture, typefaceRegular,
+                height * SubtitleFontFraction, width * SubtitleMaxWidthFraction, subtitleBrush, pixelsPerDip);
+            dc.DrawText(subtitle, new Point(centerX - subtitle.Width / 2,
+                height * SubtitleBaselineFraction - subtitle.Baseline));
+
             string prayerName = PrayerScheduleService.LabelFor(triggerKey)?.ToUpper(culture)
                 ?? triggerKey.ToUpper(culture);
             string prayerTime = scheduledTime.ToString(@"hh\.mm", CultureInfo.InvariantCulture);
-
             var name = new FormattedText(prayerName, culture,
-                FlowDirection.LeftToRight, typefaceBold, domeHeight * PrayerNameFractionOfDome,
+                FlowDirection.LeftToRight, typefaceBold, height * PrayerNameFontFraction,
                 new SolidColorBrush(Color.FromArgb(235, 226, 175, 74)), pixelsPerDip);
             var time = new FormattedText(prayerTime, culture,
-                FlowDirection.LeftToRight, typefaceBlack, domeHeight * PrayerTimeFractionOfDome,
+                FlowDirection.LeftToRight, typefaceBlack, height * PrayerTimeFontFraction,
                 new SolidColorBrush(Color.FromRgb(246, 250, 254)), pixelsPerDip);
-            double gap = domeHeight * PrayerGapFractionOfDome;
-            double blockHeight = name.Height + gap + time.Height;
-            double blockTop = domeTop + (domeHeight - blockHeight) / 2;
-            double centerX = domeLeft + domeWidth / 2;
-            dc.DrawText(name, new Point(centerX - name.Width / 2, blockTop));
-            dc.DrawText(time, new Point(centerX - time.Width / 2, blockTop + name.Height + gap));
+            dc.DrawText(name, new Point(centerX - name.Width / 2,
+                height * PrayerNameBaselineFraction - name.Baseline));
+            dc.DrawText(time, new Point(centerX - time.Width / 2,
+                height * PrayerTimeBaselineFraction - time.Baseline));
         }
 
         RenderTargetBitmap target = new(width, height, 96, 96, PixelFormats.Pbgra32);
         target.Render(visual);
         target.Freeze();
         return target;
+    }
+
+    /// <summary>Creates text at the requested size, shrinking it once when it exceeds the allowed width.</summary>
+    /// <param name="text">Text to draw.</param>
+    /// <param name="culture">Culture used for shaping and case rules.</param>
+    /// <param name="typeface">Typeface to use.</param>
+    /// <param name="fontSize">Desired font size in pixels.</param>
+    /// <param name="maxWidth">Maximum allowed width in pixels; zero or negative disables shrinking.</param>
+    /// <param name="brush">Foreground brush.</param>
+    /// <param name="pixelsPerDip">Pixels per device-independent pixel for glyph hinting.</param>
+    /// <returns>The formatted text, fitted to the maximum width when possible.</returns>
+    private static FormattedText CreateFittedText(string text, CultureInfo culture, Typeface typeface,
+        double fontSize, double maxWidth, Brush brush, double pixelsPerDip)
+    {
+        var formatted = new FormattedText(text, culture, FlowDirection.LeftToRight, typeface,
+            fontSize, brush, pixelsPerDip);
+        if (maxWidth > 0 && formatted.Width > maxWidth && formatted.Width > 0)
+            formatted = new FormattedText(text, culture, FlowDirection.LeftToRight, typeface,
+                Math.Max(1.0, fontSize * maxWidth / formatted.Width), brush, pixelsPerDip);
+        return formatted;
     }
 
     /// <summary>Resolves the monitor DPI used for glyph hinting, falling back to 96 DPI.</summary>

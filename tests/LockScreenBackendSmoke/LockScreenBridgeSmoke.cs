@@ -250,7 +250,8 @@ internal static class LockScreenBridgeSmoke
             "The synthetic transaction must apply before the cache gate is tested.");
         Require(await transaction.RecoverAsync(true, now.AddMinutes(1), CancellationToken.None)
                 == LockScreenTransactionResult.PendingVerification && store.Load() is { MosqueImage: not null } stopped &&
-                stopped.NextMosqueAtUtc is null && traces.Any(line => line.StartsWith("mosque-rotation-stopped", StringComparison.Ordinal)),
+                stopped.NextMosqueAtUtc is null &&
+                traces.Any(line => line.StartsWith("lock-screen.backend.mosque-rotation-stopped", StringComparison.Ordinal)),
             "A readable cache with no slot repainted for the mosque must stop rotation and hold the photo.");
         string image = native.CurrentImagePath!;
         int writes = native.ImageWriteCalls;

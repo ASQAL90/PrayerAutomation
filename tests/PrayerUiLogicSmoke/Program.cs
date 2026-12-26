@@ -141,6 +141,7 @@ using (JsonDocument defaults = NormalizeSettings("{}"))
     Assert(IsJsonString(defaults.RootElement, "widget_mode", "essential") &&
            IsJsonString(defaults.RootElement, "widget_motion", "static") &&
            IsJsonString(defaults.RootElement, "widget_position", "tc") &&
+           IsJsonString(defaults.RootElement, "taskbar_widget_monitor_mode", "primary") &&
            IsJsonString(defaults.RootElement, "theme", "light") &&
            defaults.RootElement.TryGetProperty("auto_lock_enabled", out JsonElement autoLockEnabled) &&
            autoLockEnabled.ValueKind == JsonValueKind.False &&
@@ -174,23 +175,25 @@ using (JsonDocument legacyNormal = NormalizeSettings("{\"widget_mode\":\"normal\
         "The legacy normal schedule setting must migrate to the medium-detail mode.");
 }
 
-using (JsonDocument invalidSettings = NormalizeSettings("{\"widget_mode\":\"unknown\",\"widget_position\":\"invalid\",\"theme\":\"unknown\"}"))
+using (JsonDocument invalidSettings = NormalizeSettings("{\"widget_mode\":\"unknown\",\"widget_position\":\"invalid\",\"taskbar_widget_monitor_mode\":\"unsupported\",\"theme\":\"unknown\"}"))
 {
     Assert(IsJsonString(invalidSettings.RootElement, "widget_mode", "essential") &&
            IsJsonString(invalidSettings.RootElement, "widget_position", "tc") &&
+           IsJsonString(invalidSettings.RootElement, "taskbar_widget_monitor_mode", "primary") &&
            IsJsonString(invalidSettings.RootElement, "theme", "light"),
-        "Invalid widget positions, modes, and themes must normalize to safe defaults.");
+        "Invalid widget positions, taskbar screen modes, and themes must normalize to safe defaults.");
 }
 
 using (JsonDocument persistedSettings = NormalizeSettings(
-           "{\"widget_mode\":\"detail\",\"widget_motion\":\"marquee\",\"widget_position\":\"br\",\"theme\":\"nord\",\"unrelated_existing_setting\":\"preserve-me\"}"))
+           "{\"widget_mode\":\"detail\",\"widget_motion\":\"marquee\",\"widget_position\":\"br\",\"taskbar_widget_monitor_mode\":\"all\",\"theme\":\"nord\",\"unrelated_existing_setting\":\"preserve-me\"}"))
 {
     Assert(IsJsonString(persistedSettings.RootElement, "widget_mode", "detail") &&
            IsJsonString(persistedSettings.RootElement, "widget_motion", "marquee") &&
            IsJsonString(persistedSettings.RootElement, "widget_position", "br") &&
+           IsJsonString(persistedSettings.RootElement, "taskbar_widget_monitor_mode", "all") &&
            IsJsonString(persistedSettings.RootElement, "theme", "nord") &&
            IsJsonString(persistedSettings.RootElement, "unrelated_existing_setting", "preserve-me"),
-        "Widget, position, motion, and theme choices must persist without dropping unrelated legacy config.");
+        "Widget, taskbar screen, position, motion, and theme choices must persist without dropping unrelated legacy config.");
 }
 
 Type? themeCatalogType = typeof(AppSettings).Assembly.GetType("PrayerAutomation.UI.ThemeCatalog");
@@ -268,8 +271,11 @@ XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presenta
 XNamespace xamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
 string? rootBackground = (string?)xaml.Root?.Attribute("Background");
 string? rootForeground = (string?)xaml.Root?.Attribute("Foreground");
-Assert(rootBackground == "{DynamicResource AppBackgroundBrush}" && rootForeground == "{DynamicResource PrimaryTextBrush}",
-    "The main window must bind to the active theme instead of a hard-coded color palette.");
+string? frameBackground = (string?)xaml.Root?.Elements(presentation + "Grid").FirstOrDefault()?.Attribute("Background");
+string? allowsTransparency = (string?)xaml.Root?.Attribute("AllowsTransparency");
+Assert(rootBackground == "Transparent" && allowsTransparency == "True" &&
+       frameBackground == "{DynamicResource AppBackgroundBrush}" && rootForeground == "{DynamicResource PrimaryTextBrush}",
+    "The main window must bind to the active theme instead of a hard-coded color palette and keep transparent corners.");
 var overviewGrid = xaml.Descendants(presentation + "Grid")
     .SingleOrDefault(element => (string?)element.Attribute("Name") == "ScheduleOverviewGrid");
 Assert(overviewGrid is not null, "Overview schedule must use an explicit Grid with one vertical column.");
@@ -301,6 +307,84 @@ Assert(settingsSections.SequenceEqual(new[]
        "Pengaturan tambahan", "Penyimpanan & diagnostik"
        }),
     "Settings sections must be grouped in the requested order.");
+var taskbarMonitorCheckBox = xaml.Descendants(presentation + "CheckBox")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetAllScreensCheckBox");
+Assert(taskbarMonitorCheckBox is not null &&
+       (string?)taskbarMonitorCheckBox.Attribute("AutomationProperties.AutomationId") == "TaskbarWidgetAllScreensCheckBox" &&
+       (string?)taskbarMonitorCheckBox.Attribute("Checked") == "TaskbarPreviewOptions_Changed" &&
+       (string?)taskbarMonitorCheckBox.Attribute("Unchecked") == "TaskbarPreviewOptions_Changed" &&
+       (string?)taskbarMonitorCheckBox.Attribute("ToolTip") ==
+           "Widget taskbar muncul di semua layar yang memakai taskbar. Tanpa opsi ini, widget hanya tampil di layar utama." &&
+       taskbarMonitorCheckBox.Descendants(presentation + "TextBlock")
+           .Any(label => (string?)label.Attribute("Text") == "Tampilkan di semua layar"),
+    "Settings must expose the taskbar screen selector as a checkbox matching the desktop widget.");
+Assert(!xaml.Descendants(presentation + "ComboBox").Any(element =>
+           (string?)element.Attribute("Name") == "TaskbarWidgetMonitorBox") &&
+       !xaml.Descendants(presentation + "TextBlock").Any(element => (string?)element.Attribute("Text") == "Tampilkan di:"),
+    "The old Tampilkan di taskbar combo box must be removed.");
+var taskbarMonitorHelp = xaml.Descendants(presentation + "TextBlock")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetMonitorHelp");
+Assert((string?)taskbarMonitorHelp?.Attribute("Text") ==
+       "Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap.",
+    "The taskbar screen selector must keep the approved explanation.");
+var taskbarHostModeBox = xaml.Descendants(presentation + "ComboBox")
+    .SingleOrDefault(element => (string?)element.Attribute("Name") == "TaskbarWidgetHostModeBox");
+Assert(taskbarHostModeBox is not null,
+    "Settings must expose a taskbar panel mode selector.");
+var taskbarHostModeItems = taskbarHostModeBox?.Elements(presentation + "ComboBoxItem")
+    .Select(element => (element.Attribute("Content")?.Value ?? string.Empty,
+        element.Attribute("Tag")?.Value ?? string.Empty))
+    .ToArray() ?? [];
+Assert(taskbarHostModeItems.SequenceEqual(new[]
+       {
+           ("Otomatis", "auto"), ("Di dalam taskbar", "embedded"), ("Hamparan sementara", "overlay")
+       }),
+    "The taskbar panel mode selector must offer Otomatis, Di dalam taskbar, and Hamparan sementara with canonical tags.");
+var taskbarOptionsColumn = xaml.Descendants(presentation + "Grid")
+    .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == "WidgetOptionsColumn");
+var taskbarOptionsStack = taskbarOptionsColumn?.Element(presentation + "StackPanel");
+var taskbarOptionChildren = taskbarOptionsStack?.Elements().ToArray() ?? [];
+int taskbarCheckboxIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    (string?)element.Attribute(xamlNamespace + "Name") == "TaskbarWidgetEnabledCheckBox" ||
+    (string?)element.Attribute("Name") == "TaskbarWidgetEnabledCheckBox");
+int taskbarMonitorIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    (string?)element.Attribute(xamlNamespace + "Name") == "TaskbarWidgetAllScreensCheckBox" ||
+    (string?)element.Attribute("Name") == "TaskbarWidgetAllScreensCheckBox");
+int taskbarHostModeIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    element.Descendants(presentation + "ComboBox")
+        .Any(descendant => (string?)descendant.Attribute("Name") == "TaskbarWidgetHostModeBox"));
+int taskbarHelpIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    element.Name == presentation + "TextBlock" &&
+    ((string?)element.Attribute("Name") == "TaskbarWidgetMonitorHelp" ||
+     (string?)element.Attribute(xamlNamespace + "Name") == "TaskbarWidgetMonitorHelp"));
+int taskbarStatusIndex = Array.FindIndex(taskbarOptionChildren, element =>
+    element.Name == presentation + "TextBlock" &&
+    ((string?)element.Attribute("Name") == "TaskbarWidgetStatus" ||
+     (string?)element.Attribute(xamlNamespace + "Name") == "TaskbarWidgetStatus"));
+Assert(taskbarCheckboxIndex >= 0 && taskbarMonitorIndex > taskbarCheckboxIndex,
+    "The taskbar all-screens checkbox must appear below Tampilkan jadwal di taskbar.");
+Assert(taskbarHostModeIndex > taskbarMonitorIndex,
+    "The taskbar panel mode selector must appear below the Tampilkan di semua layar checkbox.");
+Assert(taskbarHelpIndex > taskbarHostModeIndex && taskbarStatusIndex > taskbarHelpIndex &&
+       taskbarOptionsColumn?.Descendants(presentation + "TextBlock")
+           .Any(element => (string?)element.Attribute("Name") == "TaskbarWidgetStatus") == true &&
+       !xaml.Descendants(presentation + "Grid").Any(element =>
+           (string?)element.Attribute(xamlNamespace + "Name") == "ThemeWidgetFooter"),
+    "The taskbar explanation and status must appear below the taskbar widget controls, not in a cross-column footer.");
+var additionalSettingsGroup = xaml.Descendants(presentation + "GroupBox")
+    .SingleOrDefault(element => (string?)element.Attribute("Header") == "Pengaturan tambahan");
+string[] additionalTexts = additionalSettingsGroup?.Descendants(presentation + "TextBlock")
+    .Select(element => (string?)element.Attribute("Text") ?? "")
+    .Where(text => text.Length > 0)
+    .ToArray() ?? [];
+Assert(additionalSettingsGroup is not null &&
+       additionalTexts.Contains("Buka aplikasi otomatis saat Anda masuk ke Windows.") &&
+       additionalTexts.Contains("Periksa versi baru di GitHub saat aplikasi dibuka.") &&
+       additionalTexts.Contains("Durasi dibatasi oleh waktu sholat berikutnya.") &&
+       additionalTexts.Contains("Perbaiki Picture, Slideshow, atau Spotlight yang tidak berganti.") &&
+       !additionalTexts.Any(text => text.Contains("Dicentang pada pemasangan baru", StringComparison.Ordinal) ||
+                                    text.Length > 180),
+    "Additional settings descriptions must stay short and direct.");
 var globalButtonStyle = xaml.Descendants(presentation + "Style")
     .SingleOrDefault(element => (string?)element.Attribute("TargetType") == "Button" &&
                                 element.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Key") is null);
@@ -404,6 +488,51 @@ string[] themeTags = themeBox?.Elements(presentation + "ComboBoxItem")
     .Select(item => (string?)item.Attribute("Tag") ?? "").ToArray() ?? [];
 Assert(themeTags.SequenceEqual(new[] { "light", "dark", "classic", "xp", "macos", "adwaita", "nord", "dracula" }),
     "Settings must expose the eight requested theme presets.");
+foreach (var (sliderName, handler, valueLabel) in new[]
+         {
+             ("WidgetOpacitySlider", "WidgetOpacitySlider_ValueChanged", "WidgetOpacityValueLabel"),
+             ("TaskbarWidgetOpacitySlider", "TaskbarWidgetOpacitySlider_ValueChanged", "TaskbarWidgetOpacityValueLabel")
+         })
+{
+    var slider = xaml.Descendants(presentation + "Slider").SingleOrDefault(element =>
+        (string?)element.Attribute("Name") == sliderName);
+    Assert(slider is not null &&
+           (string?)slider.Attribute("Minimum") == "30" &&
+           (string?)slider.Attribute("Maximum") == "100" &&
+           (string?)slider.Attribute("Value") == "100" &&
+           (string?)slider.Attribute("ValueChanged") == handler &&
+           (string?)slider.Attribute("AutomationProperties.AutomationId") == sliderName,
+        $"{sliderName} must be a 30..100 opacity slider wired to {handler} with a stable automation id.");
+    Assert(xaml.Descendants(presentation + "TextBlock").Any(element =>
+               (string?)element.Attribute("Name") == valueLabel && (string?)element.Attribute("Text") == "100%"),
+        $"{sliderName} must show its percentage readout.");
+}
+foreach (string removedHelpName in new[]
+         {
+             "WidgetOpacityHelp", "WidgetTextColorHelp", "WidgetBackgroundColorHelp",
+             "TaskbarWidgetOpacityHelp", "TaskbarWidgetTextColorHelp", "TaskbarWidgetBackgroundColorHelp"
+         })
+{
+    Assert(!xaml.Descendants(presentation + "TextBlock").Any(element =>
+               (string?)element.Attribute("Name") == removedHelpName),
+        $"{removedHelpName} must stay removed so the theme and widget columns remain balanced.");
+}
+var themeColumnForSlider = xaml.Descendants(presentation + "Grid")
+    .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == "ThemeColumn");
+var desktopColumnForSlider = xaml.Descendants(presentation + "Grid")
+    .SingleOrDefault(element => (string?)element.Attribute(xamlNamespace + "Name") == "DesktopWidgetColumn");
+Assert(themeColumnForSlider?.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetEnabledCheckBox") == true &&
+       themeColumnForSlider.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetAllScreensCheckBox") &&
+       themeColumnForSlider.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetOpacitySlider") &&
+       desktopColumnForSlider?.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetAlwaysOnTopCheckBox") == true &&
+       desktopColumnForSlider.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetClickThroughCheckBox") &&
+       desktopColumnForSlider.Descendants().Any(element => (string?)element.Attribute("Name") == "WidgetAutoHideCheckBox") &&
+       taskbarOptionsStack?.Descendants().Any(element => (string?)element.Attribute("Name") == "TaskbarWidgetOpacitySlider") == true,
+    "Widget controls must be redistributed under the theme selector so the three settings columns stay balanced.");
+Assert(appXaml.Descendants(presentation + "Style").Any(element =>
+           (string?)element.Attribute("TargetType") == "{x:Type Slider}" &&
+           element.Attribute(xamlNamespace + "Key") is null),
+    "The settings sliders must use a theme-aware implicit Slider style.");
 Assert((string?)themeBox?.Attribute("SelectionChanged") == "ThemeBox_SelectionChanged",
     "Theme selection must preview immediately without persisting the unsaved value.");
 var textBoxStyle = xaml.Descendants(presentation + "Style").SingleOrDefault(element =>
@@ -411,7 +540,7 @@ var textBoxStyle = xaml.Descendants(presentation + "Style").SingleOrDefault(elem
     element.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Key") is null);
 Assert(textBoxStyle?.Elements(presentation + "Setter").Any(setter =>
            (string?)setter.Attribute("Property") == "Background" &&
-           (string?)setter.Attribute("Value") == "{DynamicResource SurfaceBrush}") == true &&
+           (string?)setter.Attribute("Value") == "{DynamicResource InputBackgroundBrush}") == true &&
        textBoxStyle.Elements(presentation + "Setter").Any(setter =>
            (string?)setter.Attribute("Property") == "Foreground" &&
            (string?)setter.Attribute("Value") == "{DynamicResource PrimaryTextBrush}") == true,
@@ -426,21 +555,20 @@ Assert(HasTriggerSetter(comboBoxItemStyle, presentation, "IsHighlighted", "Backg
     "ComboBox popup hover, selected, disabled, and keyboard-focus states must use explicit readable theme colors.");
 var tabControlStyle = FindImplicitStyle(appXaml, presentation, xamlNamespace, "TabControl");
 var tabItemStyle = FindImplicitStyle(appXaml, presentation, xamlNamespace, "TabItem");
-Assert(tabItemStyle is not null && !tabItemStyle.Elements(presentation + "Setter").Any(setter =>
+Assert(tabItemStyle is not null && tabItemStyle.Elements(presentation + "Setter").Any(setter =>
            (string?)setter.Attribute("Property") == "Template"),
-    "Tab headers must retain the default Windows/WPF template and must not use rounded custom shapes.");
+    "Tab headers must use the theme-aware template with per-theme corner radius and accent tokens.");
 Assert(tabControlStyle is not null &&
-       HasTriggerSetter(tabItemStyle, presentation, "IsMouseOver", "Background", "{DynamicResource SurfaceAltBrush}") &&
-       HasTriggerSetter(tabItemStyle, presentation, "IsSelected", "Background", "{DynamicResource AccentBrush}") &&
-       HasTriggerSetter(tabItemStyle, presentation, "IsSelected", "Foreground", "{DynamicResource AccentTextBrush}") &&
-       HasTriggerSetter(tabItemStyle, presentation, "IsEnabled", "Foreground", "{DynamicResource MutedTextBrush}") &&
-       HasTriggerSetter(tabItemStyle, presentation, "IsKeyboardFocusWithin", "BorderBrush", "{DynamicResource AccentBrush}"),
-    "Tab headers must expose readable hover, selected, disabled, and keyboard-focus states from the active theme.");
+       HasTriggerSetter(tabItemStyle, presentation, "IsMouseOver", "Background", "{DynamicResource TabHoverBackgroundBrush}") &&
+       HasTriggerSetter(tabItemStyle, presentation, "IsSelected", "Background", "{DynamicResource TabSelectedBackgroundBrush}") &&
+       HasTriggerSetter(tabItemStyle, presentation, "IsSelected", "Foreground", "{DynamicResource TabSelectedForegroundBrush}") &&
+       HasTriggerSetter(tabItemStyle, presentation, "IsEnabled", "Foreground", "{DynamicResource MutedTextBrush}"),
+    "Tab headers must expose readable hover, selected, and disabled states from the active theme.");
 var listBoxStyle = FindImplicitStyle(appXaml, presentation, xamlNamespace, "ListBox");
 var listBoxItemStyle = FindImplicitStyle(appXaml, presentation, xamlNamespace, "ListBoxItem");
 Assert(listBoxStyle?.Elements(presentation + "Setter").Any(setter =>
            (string?)setter.Attribute("Property") == "Background" &&
-           (string?)setter.Attribute("Value") == "{DynamicResource SurfaceBrush}") == true &&
+           (string?)setter.Attribute("Value") == "{DynamicResource InputBackgroundBrush}") == true &&
        listBoxStyle.Elements(presentation + "Setter").Any(setter =>
            (string?)setter.Attribute("Property") == "Foreground" &&
            (string?)setter.Attribute("Value") == "{DynamicResource PrimaryTextBrush}") == true &&
@@ -468,30 +596,33 @@ var lockScreenButtonGrid = xaml.Descendants(presentation + "Grid")
         (string?)button.Attribute("Name") == "LockScreenTestNowButton"));
 Assert(lockScreenButtonGrid is not null &&
        lockScreenButtonGrid.Element(presentation + "Grid.ColumnDefinitions")?
-           .Elements(presentation + "ColumnDefinition").Count() == 2 &&
+           .Elements(presentation + "ColumnDefinition").Count() == 1 &&
        lockScreenButtonGrid.Element(presentation + "Grid.RowDefinitions")?
-           .Elements(presentation + "RowDefinition").Count() == 2,
-    "The four lock-screen actions must share one aligned two-by-two grid.");
-foreach ((string name, string row, string column) in new[]
+           .Elements(presentation + "RowDefinition").Count() == 2 &&
+       lockScreenButtonGrid.Elements(presentation + "Button").Count() == 2,
+    "The two safe lock-screen actions must share one column and two stacked rows.");
+foreach ((string name, string row) in new[]
          {
-             ("LockScreenTestNowButton", "0", "0"),
-             ("LockScreenRestoreNowButton", "0", "1"),
-             ("LockScreenCancelRecoveryButton", "1", "0"),
-             ("LockScreenOptOutButton", "1", "1")
+             ("LockScreenTestNowButton", "0"),
+             ("LockScreenRestoreNowButton", "1")
          })
 {
     var button = lockScreenButtonGrid!.Elements(presentation + "Button").SingleOrDefault(element =>
         (string?)element.Attribute("Name") == name);
     Assert(button is not null &&
            (string?)button.Attribute("Grid.Row") == row &&
-           (string?)button.Attribute("Grid.Column") == column &&
+           ((string?)button.Attribute("Grid.Column") ?? "0") == "0" &&
            button.Attribute("Grid.ColumnSpan") is null,
-        $"Lock-screen button '{name}' must stay aligned in row {row}, column {column}.");
+        $"Lock-screen button '{name}' must stay aligned in row {row} of the single column.");
 }
+Assert(!xaml.Descendants(presentation + "Button").Any(button =>
+        (string?)button.Attribute("Name") is "LockScreenCancelRecoveryButton" or "LockScreenOptOutButton" ||
+        (string?)button.Attribute("Content") is "Hentikan pemulihan otomatis" or "Matikan fitur ini di PC ini"),
+    "The risky cancel-recovery and opt-out buttons must be removed from the Settings page.");
 var repairButton = xaml.Descendants(presentation + "Button")
     .Single(element => (string?)element.Attribute("Name") == "LockScreenModeRepairButton");
 Assert(!lockScreenButtonGrid!.Elements(presentation + "Button").Contains(repairButton),
-    "The repair button must leave the action grid so the second row keeps its two buttons.");
+    "The repair button must leave the action grid so the stacked buttons keep their shared column.");
 var staleImageCallout = xaml.Descendants(presentation + "Border")
     .Where(element => element.Descendants(presentation + "TextBlock").Any(text =>
         (string?)text.Attribute("Text") == "Layar kunci tidak sesuai mode?"))
@@ -514,6 +645,9 @@ Assert(AppSettings.CreateFreshInstall().UsesKhgtCalendar,
     "A factory reset must start on the official KHGT calendar like a new installation.");
 
 string codeBehind = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml.cs"));
+Assert(codeBehind.Contains("{0} dzikir pagi · {1} dzikir petang · {2} doa.", StringComparison.Ordinal) &&
+       !codeBehind.Contains("dzikir pagi ?", StringComparison.Ordinal),
+    "The dzikir summary must use middle-dot separators, not literal question marks.");
 Assert(codeBehind.Contains("CorrectionInputBehavior.Attach", StringComparison.Ordinal) &&
        codeBehind.Contains("CorrectionInputBehavior.TryParseCorrection", StringComparison.Ordinal),
     "Prayer correction controls must use the filtered editor behavior and the same bounded save/preview parser.");
@@ -654,14 +788,18 @@ Assert(themeManagerSource.Contains("Current = ThemeCatalog.Get(themeId)", String
        codeBehind.Contains("ThemeCatalog.CalendarColorsFor(ThemeManager.Current", StringComparison.Ordinal),
     "The saved theme must map to application resources and calendar markers.");
 string reminderPopupSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ReminderPopup.cs"));
-Assert(reminderPopupSource.Contains("ThemePalette palette = ThemeManager.Current", StringComparison.Ordinal) &&
-       reminderPopupSource.Contains("ThemeManager.ToBrush(palette.Accent)", StringComparison.Ordinal) &&
-       reminderPopupSource.Contains("ThemeManager.ToBrush(palette.PrimaryText)", StringComparison.Ordinal) &&
-       reminderPopupSource.Contains("ThemeManager.ToBrush(palette.Border)", StringComparison.Ordinal),
-    "Reminder popups must share the active application palette.");
+Assert(reminderPopupSource.Contains("SetResourceReference(Border.BackgroundProperty, \"WindowHeaderBackgroundBrush\")", StringComparison.Ordinal) &&
+       reminderPopupSource.Contains("SetResourceReference(Border.BackgroundProperty, \"SurfaceBrush\")", StringComparison.Ordinal) &&
+       reminderPopupSource.Contains("SetResourceReference(Border.BorderBrushProperty, \"AppBorderBrush\")", StringComparison.Ordinal) &&
+       reminderPopupSource.Contains("SetResourceReference(TextBlock.ForegroundProperty, \"PrimaryTextBrush\")", StringComparison.Ordinal) &&
+       reminderPopupSource.Contains("SetResourceReference(FrameworkElement.StyleProperty, \"WindowCloseButton\")", StringComparison.Ordinal) &&
+       reminderPopupSource.Contains("SetResourceReference(FrameworkElement.StyleProperty, \"PrimaryButton\")", StringComparison.Ordinal),
+    "Reminder popups must share the active application theme resources.");
 Assert(!xaml.Descendants().Attributes().Any(attribute =>
-           (attribute.Name.LocalName is "Background" or "Foreground" or "BorderBrush") && attribute.Value.StartsWith("#", StringComparison.Ordinal)),
-    "Main-window presentation colors must be theme resources rather than fixed hex values.");
+           (attribute.Name.LocalName is "Background" or "Foreground" or "BorderBrush") &&
+           attribute.Value.StartsWith("#", StringComparison.Ordinal) &&
+           !(attribute.Parent?.Attributes().FirstOrDefault(candidate => candidate.Name.LocalName == "Name")?.Value.EndsWith("ColorSwatch", StringComparison.Ordinal) ?? false)),
+    "Main-window presentation colors must be theme resources rather than fixed hex values, except live color-picker swatches.");
 Assert(codeBehind.Contains("LockScreenCheckBox.IsChecked = _settings.LockScreenEnabled && _settings.LockScreenOptIn", StringComparison.Ordinal) &&
        codeBehind.Contains("candidate.LockScreenEnabled = lockScreenOptIn", StringComparison.Ordinal) &&
        codeBehind.Contains("candidate.LockScreenOptIn = lockScreenOptIn", StringComparison.Ordinal) &&
@@ -743,6 +881,13 @@ Assert(widgetSource.Contains("PrayerUiLogic.EssentialPrayerTimes(entries)", Stri
 Assert(widgetSource.Contains("Berikutnya: {countdown.PrayerLabel} · {time}", StringComparison.Ordinal) &&
        widgetSource.Contains("_countdown.Text = remaining", StringComparison.Ordinal),
     "Minimalist mode must contain only the next obligatory prayer and its remaining countdown.");
+Assert(widgetSource.Contains("StopVisibleTimers", StringComparison.Ordinal) &&
+       widgetSource.Contains("if (AutoHideOnHover)\n        {\n            if (IsVisible && !_autoHideTimer.IsEnabled) _autoHideTimer.Start();", StringComparison.Ordinal) &&
+       widgetSource.Contains("if (_marqueeAnimationReady && IsVisible)", StringComparison.Ordinal) &&
+       !widgetSource.Contains("RefreshSchedule();\n        _clockTimer.Start();", StringComparison.Ordinal) &&
+       widgetSource.Contains("onlyOpacityChanged", StringComparison.Ordinal) &&
+       widgetSource.Contains("_nextPrayerIconKey", StringComparison.Ordinal),
+    "Hidden widgets must stop timer polling, and opacity-only preview updates must not rebuild the full widget layout or icon each tick.");
 Assert(widgetSource.Contains("JADWAL HARI INI", StringComparison.Ordinal) &&
        widgetSource.Contains("_clock.Text = now.ToString(\"HH:mm:ss\"", StringComparison.Ordinal) &&
        widgetSource.Contains("_date.Text = now.ToString(\"dddd, d MMM yyyy\"", StringComparison.Ordinal) &&
@@ -786,6 +931,129 @@ object clippedPlacement = placeWidgetMethod.Invoke(null,
 Assert(Convert.ToDouble(RequireProperty(clippedPlacement.GetType(), "Width", publicInstance).GetValue(clippedPlacement)) == 276d &&
        Convert.ToDouble(RequireProperty(clippedPlacement.GetType(), "Height", publicInstance).GetValue(clippedPlacement)) == 196d,
     "Widget placement must clamp medium-layout dimensions to the usable work area.");
+MethodInfo normalizeOpacityMethod = RequireMethod(widgetSettingsLogicType!, "NormalizeOpacityPercent", publicStatic);
+MethodInfo opacityFromPercentMethod = RequireMethod(widgetSettingsLogicType!, "OpacityFromPercent", publicStatic);
+MethodInfo formatOpacityMethod = RequireMethod(widgetSettingsLogicType!, "FormatOpacityPercent", publicStatic);
+Assert((int)normalizeOpacityMethod.Invoke(null, [10])! == 30 &&
+       (int)normalizeOpacityMethod.Invoke(null, [30])! == 30 &&
+       (int)normalizeOpacityMethod.Invoke(null, [73])! == 73 &&
+       (int)normalizeOpacityMethod.Invoke(null, [250])! == 100,
+    "Widget opacity percentages must clamp to 30..100.");
+Assert(Math.Abs((double)opacityFromPercentMethod.Invoke(null, [100])! - 1.0) < 0.0001 &&
+       Math.Abs((double)opacityFromPercentMethod.Invoke(null, [50])! - 0.5) < 0.0001 &&
+       Math.Abs((double)opacityFromPercentMethod.Invoke(null, [5])! - 0.3) < 0.0001 &&
+       (string)formatOpacityMethod.Invoke(null, [50])! == "50%" &&
+       (string)formatOpacityMethod.Invoke(null, [5])! == "30%",
+    "Widget opacity helpers must convert clamped percentages to brush opacity and readable labels.");
+AppSettings opacityDefaults = AppSettings.CreateFreshInstall();
+Assert(opacityDefaults.WidgetOpacityPercent == 100 && opacityDefaults.TaskbarWidgetOpacityPercent == 100,
+    "Fresh installs must keep desktop and taskbar widgets fully opaque.");
+opacityDefaults.WidgetOpacityPercent = 12;
+opacityDefaults.TaskbarWidgetOpacityPercent = 300;
+opacityDefaults.Normalize();
+Assert(opacityDefaults.WidgetOpacityPercent == 30 && opacityDefaults.TaskbarWidgetOpacityPercent == 100,
+    "Normalization must clamp saved desktop and taskbar opacity percentages.");
+using (JsonDocument opacityJson = JsonDocument.Parse(JsonSerializer.Serialize(opacityDefaults)))
+{
+    Assert(opacityJson.RootElement.GetProperty("widget_opacity").GetInt32() == 30 &&
+           opacityJson.RootElement.GetProperty("taskbar_widget_opacity").GetInt32() == 100,
+        "Desktop and taskbar opacity must persist under their approved JSON keys.");
+}
+Assert(!WidgetGlassLogic.SupportsAcrylic(10, 0, 17133) &&
+       WidgetGlassLogic.SupportsAcrylic(10, 0, 17134) &&
+       WidgetGlassLogic.SupportsAcrylic(10, 0, 22621),
+    "Acrylic glass must require Windows 10 build 17134 or newer.");
+Assert(Math.Abs(WidgetGlassLogic.TintOpacityFromPercent(100) - 0.82) < 0.0001 &&
+       Math.Abs(WidgetGlassLogic.TintOpacityFromPercent(30) - 0.246) < 0.0001 &&
+       Math.Abs(WidgetGlassLogic.TintOpacityFromPercent(5) - 0.246) < 0.0001 &&
+       WidgetGlassLogic.BuildGradientColor(0x12, 0x34, 0x56, 1.0) == unchecked((int)0xFF563412) &&
+       WidgetGlassLogic.BuildGradientColor(0x12, 0x34, 0x56, 0.5) == unchecked((int)0x80563412),
+    "Acrylic tint must cap at 82 percent, clamp the slider, and encode ABGR for the Windows accent policy.");
+Assert(WidgetGlassLogic.SupportsDwmRoundedGlass(10, 0, 21999) == false &&
+       WidgetGlassLogic.SupportsDwmRoundedGlass(10, 0, 22000) &&
+       WidgetGlassLogic.SupportsDwmRoundedGlass(10, 0, 26200) &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(2) == 3 &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(4) == 3 &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(8) == 2 &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(14) == 2 &&
+       Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(2, true) - 4) < 0.0001 &&
+       Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(14, true) - 8) < 0.0001 &&
+       Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(14, false) - 14) < 0.0001 &&
+       Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(-5, false)) < 0.0001,
+    "DWM-rounded Acrylic must require Windows 11 22000+, use the small/regular DWM corner preference, and match the WPF frame radius to the DWM clip radius.");
+Assert(typeof(WidgetGlassLogic).GetMethod("ReadableTextBackingOpacity",
+           BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is null &&
+       typeof(WidgetGlassLogic).GetMethod("CompositeBackgroundOpacity",
+           BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is null,
+    "Widget glass helpers must not add a second text backing layer that shows as a box or duplicate when opacity drops.");
+string glassBackdropSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "WidgetGlassBackdrop.cs"));
+Assert(glassBackdropSource.Contains("SetWindowCompositionAttribute", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("AccentEnableAcrylicBlurBehind = 4", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("EnableTransparency", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("TryApply", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("Clear", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("DwmSetWindowAttribute", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("TrySetDwmCornerPreference", StringComparison.Ordinal) &&
+       !glassBackdropSource.Contains("ApplyRoundedRegion", StringComparison.Ordinal) &&
+       !glassBackdropSource.Contains("SetWindowRgn", StringComparison.Ordinal),
+    "The Acrylic backdrop helper must call SetWindowCompositionAttribute, respect Windows transparency, clip rounded corners through DWM rounding, and support clearing; SetWindowRgn does not clip Acrylic.");
+Assert(widgetSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Ordinal) &&
+       widgetSource.Contains("WidgetGlassBackdrop.Clear", StringComparison.Ordinal) &&
+       widgetSource.Contains("WidgetGlassBackdrop.TrySetDwmCornerPreference", StringComparison.Ordinal) &&
+       widgetSource.Contains("AllowsTransparency = !_dwmRoundedGlass;", StringComparison.Ordinal) &&
+       widgetSource.Contains("WindowChrome.SetWindowChrome", StringComparison.Ordinal) &&
+       widgetSource.Contains("EffectiveCornerRadiusDip", StringComparison.Ordinal) &&
+       widgetSource.Contains("ShowWindow(handle, SwHide);", StringComparison.Ordinal) &&
+       widgetSource.Contains("ShowWindow(handle, SwShowNoActivate);", StringComparison.Ordinal) &&
+       widgetSource.Contains("_dwmRoundedGlass && IsVisible && !_autoHidden && handle != IntPtr.Zero", StringComparison.Ordinal) &&
+       !widgetSource.Contains("ApplyRoundedRegion", StringComparison.Ordinal) &&
+       !widgetSource.Contains("ApplyWindowRegion", StringComparison.Ordinal) &&
+       widgetSource.Contains("_taskbarDashboard\n        ? WidgetSettingsLogic.NormalizeOpacityPercent(_previewOpacityPercent ?? _settings.TaskbarWidgetOpacityPercent)", StringComparison.Ordinal) &&
+       widgetSource.Contains("ApplyTaskbarOpacityPreview", StringComparison.Ordinal) &&
+       widgetSource.Contains("Opacity = _autoHidden && !_dwmRoundedGlass ? 0 : 1;", StringComparison.Ordinal) &&
+       !widgetSource.Contains("_textBacking", StringComparison.Ordinal) &&
+       widgetSource.Contains("_frame.Child = host;", StringComparison.Ordinal) &&
+       !widgetSource.Contains("WidgetSettingsLogic.OpacityFromPercent(WidgetOpacityPercent)", StringComparison.Ordinal),
+    "Desktop widgets must use DWM-rounded Acrylic on Windows 11, fall back to the WPF rounded translucent frame elsewhere, keep text and window opaque, and fade a single background layer without a second box.");
+Assert(widgetSource.Contains("IsVisible && !_autoHidden && handle != IntPtr.Zero", StringComparison.Ordinal) &&
+       widgetSource.Contains("ApplyAutoHideVisualState()\n    {\n        ApplyOpacityAndBackdrop();", StringComparison.Ordinal) &&
+       widgetSource.Contains("ShowWindow(handle, SwHide);", StringComparison.Ordinal) &&
+       widgetSource.Contains("ShowWindow(handle, SwShowNoActivate);", StringComparison.Ordinal),
+    "Desktop widget auto-hide must hide the native DWM Acrylic window and restore it on reveal, so no rectangular blur stays behind.");
+string glassAppSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App.xaml.cs"));
+Assert(glassAppSource.Contains("_taskbarWidget?.ApplyTaskbarOpacityPreview(normalizedOpacity);", StringComparison.Ordinal) &&
+       glassAppSource.Contains("_taskbarWidget?.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);", StringComparison.Ordinal),
+    "Appearance preview and taskbar synchronization must push the effective opacity to the taskbar dashboard.");
+string panelVisualSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarPanelContentVisual.cs"));
+string embeddedSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarEmbeddedHostRenderer.cs"));
+Assert(panelVisualSource.Contains("SetBackdropActive", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("_backdropActive ? Brushes.Transparent", StringComparison.Ordinal) &&
+       !panelVisualSource.Contains("_textBacking", StringComparison.Ordinal) &&
+       embeddedSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Ordinal),
+    "Taskbar visuals must switch to a transparent brush when Acrylic is active, fall back to the alpha brush when it fails, and fade one background layer without duplicates.");
+// fix42: Responsive small native taskbar widget. It alternates every 5 seconds between the
+// next prayer clock and the countdown; horizontal uses one line, vertical stacks the fields.
+DateTime phaseBase = new(2026, 12, 24, 11, 52, 0);
+Assert(TaskbarSmallWidgetLogic.PhaseSeconds == 5 &&
+       !TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(0)) &&
+       !TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(4)) &&
+       TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(5)) &&
+       TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(9)) &&
+       !TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(10)) &&
+       TaskbarSmallWidgetLogic.ShowPrayerTime(phaseBase.AddSeconds(15)),
+    "Small taskbar widget must alternate countdown and prayer time every five seconds.");
+Assert(TaskbarSmallWidgetLogic.FormatHorizontal(true, "11:52", "06:19:56") == "11:52" &&
+       TaskbarSmallWidgetLogic.FormatHorizontal(false, "11:52", "06:19:56") == "06:19:56" &&
+       TaskbarSmallWidgetLogic.FormatVertical(true, "11:52", "06:19:56") == "11\n··\n52" &&
+       TaskbarSmallWidgetLogic.FormatVertical(false, "11:52", "06:19:56") == "06\n··\n19\n··\n56" &&
+       TaskbarSmallWidgetLogic.FormatVertical(false, "--:--", "--:--:--") == "--\n··\n--\n··\n--",
+    "Small taskbar widget must format horizontal prayer time/countdown and vertical HH/··/MM/··/SS lines with a lying colon separator.");
+Assert(panelVisualSource.Contains("Mini", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("ShowPrayerTime", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("TaskbarSmallWidgetLogic.FormatVertical", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("TaskbarSmallWidgetLogic.FormatHorizontal", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("Visibility.Collapsed", StringComparison.Ordinal),
+    "Taskbar panel visual must render the one-line/stacked mini mode with hidden prayer label and alternating content.");
 PrayerCountdown? nextPrayer = PrayerUiLogic.NextPrayerAfter(
     new DateTime(2026, 5, 1, 19, 30, 0), _ => countdownSchedule);
 Assert(nextPrayer is { PrayerLabel: "Subuh", Remaining: var remaining } && remaining == TimeSpan.FromHours(8.5) &&
@@ -830,6 +1098,9 @@ Assert(WidgetLifecycleLogic.ForSettingsChange(false, false) == WidgetVisibilityA
        WidgetLifecycleLogic.ForSettingsChange(true, true) == WidgetVisibilityAction.None,
     "Widget visibility must change only when the saved enabled setting changes.");
 string appSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App.xaml.cs"));
+Assert(appSource.Contains("onlyOpacityChanged", StringComparison.Ordinal) &&
+       appSource.Contains("_taskbarPanel.SetOpacityPercent(normalizedOpacity);\n            _taskbarWidget?.ApplyTaskbarOpacityPreview(normalizedOpacity);\n            return;", StringComparison.Ordinal),
+    "Opacity-only slider previews must bypass full widget mirror enumeration and taskbar schedule refresh.");
 Assert(appSource.Contains("new AutoLockScheduler(Settings)", StringComparison.Ordinal) &&
        appSource.Contains("_autoLock?.Refresh()", StringComparison.Ordinal) &&
        appSource.Contains("_autoLock?.Dispose()", StringComparison.Ordinal),

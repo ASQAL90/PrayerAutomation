@@ -26,19 +26,28 @@ File yang terlibat:
 |---|---|
 | `installer/build_installer_nsis.py` | Entry point: baca versi csproj, validasi receipt, regenerate include, compile |
 | `installer/generate_nsis_payload.py` | Menulis section payload, manifest install, dan daftar hapus stale |
+| `installer/generate_installer_languages.py` | Memvalidasi `installer/translations/*.json`, menulis include bahasa tambahan dan makro pemetaan bahasa |
+| `installer/apply_installer_language.py` | Mendaftarkan `installer.json` dari paket terverifikasi ke `installer/translations/<kode>.json` |
+| `installer/translations/` | Terjemahan installer terverifikasi; hanya berisi README saat rilis bawaan |
+| `installer/i18n/strings.id.json` / `strings.en.json` | 33 kunci teks installer untuk bahasa Indonesia/English; sumber kebenaran ada di `AyoJamaah.nsi` |
 | `installer/payload_receipt.py` | Validasi receipt yang dipakai bersama generator dan wrapper |
 | `installer/make_payload_receipt.py` | Membuat receipt dari portable hasil publish |
-| `installer/nsis/AyoJamaah.nsi` | Script NSIS: halaman, lifecycle, pengaman, uninstaller |
+| `installer/nsis/AyoJamaah.nsi` | Script NSIS: dialog bahasa, halaman, lifecycle, pengaman, uninstaller |
+| `installer/nsis/AyoJamaahExtraLanguages.nsh` | Hasil generate; `MUI_LANGUAGE` dan `LangString` bahasa kontributor |
+| `installer/nsis/AyoJamaahLanguageChoices.nsh` | Hasil generate; makro pemetaan `$LANGUAGE` ke kode registry dan sebaliknya |
 | `installer/nsis/AyoJamaahPayload-dual.nsh` | Hasil generate; jangan diedit manual |
 | `installer/nsis/AyoJamaahPayloadFiles-x64.txt` / `-x86.txt` | Hasil generate; daftar payload per arsitektur untuk pembersihan upgrade |
 | `installer/nsis/wizard-banner.bmp` | Banner sisi kiri halaman Selamat datang/Selesai |
 
 Receipt 2.2.1: 482 file x64, 481 file x86, 484 file unik, 9 file shared. Generator memvalidasi ulang hash receipt terhadap folder portable sebelum menulis include. Entry point build selalu menulis ulang include dari receipt; kalau hasilnya berubah, review diff `AyoJamaahPayload-dual.nsh` sebelum komit.
 
-Payload tidak dibangun ulang oleh installer. Kalau portable berubah, buat receipt baru dengan `make_payload_receipt.py --force`, review, lalu build. Jangan mengganti file payload atau mengedit include secara manual.
+Payload tidak dibangun ulang oleh installer. Kalau portable berubah, buat receipt baru dengan `make_payload_receipt.py --force`, review, lalu build. Jangan mengganti file payload atau mengedit include secara manual. Build rilis x64 memakai `-p:CsWinRTEmbedded=true` dan `prune_publish.py --embedded`, sehingga `Microsoft.Windows.SDK.NET.dll` dan `WinRT.Runtime.dll` tidak ikut dalam payload.
 
 ## Perilaku installer
 
+- **Bahasa installer.** Saat dijalankan manual, `.onInit` menampilkan dialog bahasa MUI standar (`Pilih bahasa / Choose language`) sebelum prompt lain. Bahasa Indonesia terpilih secara bawaan; seluruh bahasa yang dikompilasi (bawaan dan kontribusi) ditampilkan. Setelah dipilih, halaman MUI, halaman kustom, prompt versi/admin, dan uninstaller memakai bahasa tersebut. Kode bahasa disimpan di `HKCU\Software\AyoJamaah\InstallerLanguage`; uninstaller membacanya di `un.onInit`. Mode `/UPDATEMODE` senyap tidak menampilkan dialog dan mempertahankan kode bahasa yang tersimpan. Installer juga menulis daftar bahasa yang didukung ke `InstallerLanguages`; aplikasi menyinkronkan `InstallerLanguage` di startup dan setiap ganti bahasa hanya untuk kode dalam daftar itu, sehingga uninstaller memakai bahasa aplikasi terakhir yang didukung installer. Paket bahasa yang tidak tersedia di installer tidak menimpa nilai sebelumnya.
+- **Bahasa awal aplikasi.** Fresh install menulis `InitialLanguage` dan `InitialLanguageExe`; upgrade tidak menimpa pilihan bahasa di `config.json`.
+- **Terjemahan installer kontributor.** Kontributor melengkapi `installer.json` (33 kunci) di paket bahasanya. Pengembang menjalankan `python installer/apply_installer_language.py --pack <folder> --nsis-language-dir "<Contrib/Language files NSIS>"`; build berikutnya memvalidasi dan meregenerasi include bahasa secara otomatis. Skrip build memakai `/INPUTCHARSET UTF8` agar teks non-ASCII benar.
 - Per-user; bisa dijalankan tanpa atau dengan elevasi (mis. komputer satu akun administrator), tetap dipasang ke `%LOCALAPPDATA%\Programs\PrayerAutomation`. Bila dijalankan lewat **Run as administrator**, pemasang menampilkan peringatan singkat: **Lanjut** tetap memasang, **Batal** membatalkan. Ini hanya peringatan, bukan pemblokiran.
 - Halaman info, halaman opsional **Mulai dari baru**, halaman progres, dan halaman akhir.
 - Pilihan Jalankan aplikasi dan pintasan desktop tidak dicentang.
@@ -52,7 +61,7 @@ Payload tidak dibangun ulang oleh installer. Kalau portable berubah, buat receip
 
 - Target wajib tepat di lokasi per-user; ancestor junction/symlink/reparse ditolak.
 - Folder instalasi Python lama di target diblokir, bukan ditimpa.
-- Jurnal `LockScreen\lock-screen-restore.json` beserta variannya memblokir install/uninstall dan tidak dihapus installer. Pesan galat mengarahkan pengguna ke **Kembalikan gambar semula** dan **Hentikan pemulihan otomatis** di pengaturan aplikasi.
+- Jurnal `LockScreen\lock-screen-restore.json` beserta variannya memblokir install/uninstall dan tidak dihapus installer. Pesan galat mengarahkan pengguna ke **Kembalikan gambar semula** dan jendela **Perbaiki mode layar kunci…** di pengaturan aplikasi.
 - Updater internal aplikasi menahan pembaruan hingga 60 detik, mencoba ulang pemulihan tiap 5 detik, lalu membatalkan bila jurnal belum terverifikasi. Opsi **Nanti saja** menghitung mundur di tray sampai pemulihan selesai (fallback 15 menit bila tidak ada pemulihan aktif) lalu menampilkan popup konfirmasi. Menutup jendela saat menunggu juga membatalkan pembaruan dan mengembalikan penjadwalan normal tanpa menghapus jurnal. Installer manual tidak ikut menunggu dan tetap memakai guard jurnal.
 - Tombol aplikasi **Reset pengaturan awal** menghapus `config.json`, `config.json.bak`, dan file `.tmp`-nya, lalu memakai nilai awal instal baru (termasuk tabel KHGT). Log, unduhan pembaruan, dan jurnal lock screen tidak disentuh; ini bukan fungsi installer.
 - Proses produk dan interpreter yang image-nya di folder produk dideteksi lewat Toolhelp32 + session ID.

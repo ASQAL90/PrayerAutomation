@@ -49,6 +49,7 @@ Unicode true
 !include "x64.nsh"
 !include "nsDialogs.nsh"
 !include "VersionCompare.nsh"
+!include "AyoJamaahLanguageChoices.nsh"
 
 ; Read-only multiline text that wraps word-wise and only shows a vertical scrollbar.
 !define __NSD_MLWrap_CLASS EDIT
@@ -94,10 +95,14 @@ VIAddVersionKey /LANG=1033 "FileDescription" "Pemasang ${APP_NAME} ${APP_VERSION
 !define MUI_WELCOMEPAGE_TITLE_3LINES
 !define MUI_FINISHPAGE_NOAUTOCLOSE
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Jalankan ${APP_NAME} sekarang"
-; Plain welcome text: the default Indonesian MUI text asks users to close every
-; program; only this application needs to be closed so its files can be replaced.
-!define MUI_TEXT_WELCOME_INFO_TEXT "Pemasang ini menyiapkan ${APP_NAME} untuk akun Windows Anda. Pengaturan lama tetap disimpan kecuali Anda memilih mulai dari awal.$\r$\n$\r$\nJika ${APP_NAME} sedang berjalan, klik kanan ikonnya di dekat jam Windows, lalu pilih Keluar. Program lain boleh tetap terbuka."
+
+; Standard MUI language dialog, shown before any prompt. The installer is
+; Unicode, so all contributed NSIS languages are offered regardless of the
+; system ANSI codepage. $LANGUAGE is set to Indonesian first; LangDLL preselects it.
+!define MUI_LANGDLL_ALWAYSSHOW
+!define MUI_LANGDLL_ALLLANGUAGES
+!define MUI_LANGDLL_WINDOWTITLE "Pilih bahasa / Choose language"
+!define MUI_LANGDLL_INFO "Pilih bahasa untuk pemasang dan aplikasi. / Choose the language for the installer and app."
 
 !insertmacro MUI_PAGE_WELCOME
 Page custom InfoPageCreate InfoPageLeave
@@ -108,7 +113,82 @@ Page custom InitialSetupPageCreate InitialSetupPageLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 UninstPage custom un.UninstallDataPageCreate un.UninstallDataPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
+
 !insertmacro MUI_LANGUAGE "Indonesian"
+!insertmacro MUI_LANGUAGE "English"
+!include "AyoJamaahExtraLanguages.nsh"
+
+; --- Installer strings (Indonesian + English + contributed languages) --------
+LangString STR_INFO_HEADER_TITLE ${LANG_INDONESIAN} "Pemasangan untuk akun Windows Anda"
+LangString STR_INFO_HEADER_SUB ${LANG_INDONESIAN} "Pilih apakah pintasan desktop perlu dibuat"
+LangString STR_INFO_HEADER_TITLE ${LANG_ENGLISH} "Install for your Windows account"
+LangString STR_INFO_HEADER_SUB ${LANG_ENGLISH} "Choose whether to create a desktop shortcut"
+LangString STR_INFO_BODY ${LANG_INDONESIAN} "${APP_NAME} ${APP_VERSION} dipasang untuk akun Windows Anda.$\r$\n$\r$\nJika aplikasi masih berjalan, pilih Keluar dari menu ikon di dekat jam Windows. Tombol X hanya menyembunyikan jendela. Jika pemulihan layar kunci masih berjalan, tunggu sampai selesai atau batalkan pemasangan.$\r$\n$\r$\nAplikasi akan dibuka saat Anda menekan Selesai. Hapus centang pada halaman terakhir jika ingin membukanya nanti."
+LangString STR_INFO_BODY ${LANG_ENGLISH} "${APP_NAME} ${APP_VERSION} will be installed for your Windows account.$\r$\n$\r$\nIf the app is still running, choose Exit from its notification-area icon menu. The X button only hides the window. If a lock screen restore is still running, wait for it to finish or cancel setup.$\r$\n$\r$\nThe app opens when you click Finish. Clear the checkbox on the last page to open it later."
+LangString STR_INFO_DESKTOP ${LANG_INDONESIAN} "Buat pintasan di desktop"
+LangString STR_INFO_DESKTOP ${LANG_ENGLISH} "Create a desktop shortcut"
+
+LangString STR_FRESH_HEADER_TITLE ${LANG_INDONESIAN} "Pengaturan lama ditemukan"
+LangString STR_FRESH_HEADER_SUB ${LANG_INDONESIAN} "Lanjutkan dengan pengaturan lama atau mulai dari awal"
+LangString STR_FRESH_HEADER_TITLE ${LANG_ENGLISH} "Existing settings found"
+LangString STR_FRESH_HEADER_SUB ${LANG_ENGLISH} "Keep existing settings or start fresh"
+LangString STR_FRESH_BODY ${LANG_INDONESIAN} "Pengaturan lama tetap dipakai jika kotak di bawah dibiarkan kosong.$\r$\n$\r$\nJika Anda memilih Mulai dari awal, folder pengaturan lama beserta cadangannya dihapus permanen. Entri untuk menjalankan aplikasi saat masuk Windows juga dihapus. Saat dibuka lagi, aplikasi memakai pengaturan awal.$\r$\n$\r$\nPemasangan tidak bisa dilanjutkan selama pemulihan layar kunci masih tertunda."
+LangString STR_FRESH_BODY ${LANG_ENGLISH} "Existing settings are kept when the checkbox below is left empty.$\r$\n$\r$\nIf you choose Start fresh, the old settings folder and its backup are permanently deleted. The entry that starts the app at Windows sign-in is removed too. On next launch the app uses default settings.$\r$\n$\r$\nInstallation cannot continue while a lock screen restore is pending."
+LangString STR_FRESH_CHECK ${LANG_INDONESIAN} "Mulai dari awal (hapus pengaturan lama secara permanen)"
+LangString STR_FRESH_CHECK ${LANG_ENGLISH} "Start fresh (permanently delete old settings)"
+
+LangString STR_INIT_HEADER_TITLE ${LANG_INDONESIAN} "Penyiapan awal"
+LangString STR_INIT_HEADER_SUB ${LANG_INDONESIAN} "Pilih apakah aplikasi boleh mengganti gambar layar kunci"
+LangString STR_INIT_HEADER_TITLE ${LANG_ENGLISH} "Initial setup"
+LangString STR_INIT_HEADER_SUB ${LANG_ENGLISH} "Choose whether the app may replace the lock screen image"
+LangString STR_INIT_LABEL ${LANG_INDONESIAN} "Jika Anda mengizinkan, aplikasi dapat menampilkan gambar sementara saat waktu sholat. Windows mungkin meminta izin administrator saat aplikasi pertama dibuka."
+LangString STR_INIT_LABEL ${LANG_ENGLISH} "If allowed, the app can show a temporary image at prayer times. Windows may ask for administrator permission on first launch."
+LangString STR_INIT_CHECK ${LANG_INDONESIAN} "Izinkan ${APP_NAME} mengganti sementara gambar layar kunci"
+LangString STR_INIT_CHECK ${LANG_ENGLISH} "Allow ${APP_NAME} to temporarily replace the lock screen image"
+LangString STR_INIT_HINT ${LANG_INDONESIAN} "Anda juga bisa memberi izin nanti dari Pengaturan aplikasi."
+LangString STR_INIT_HINT ${LANG_ENGLISH} "You can also grant permission later in the app's Settings."
+
+LangString STR_UDATA_HEADER_TITLE ${LANG_INDONESIAN} "Pengaturan dan data"
+LangString STR_UDATA_HEADER_SUB ${LANG_INDONESIAN} "Pilih apakah data aplikasi perlu disimpan"
+LangString STR_UDATA_HEADER_TITLE ${LANG_ENGLISH} "Settings and data"
+LangString STR_UDATA_HEADER_SUB ${LANG_ENGLISH} "Choose whether to keep app data"
+LangString STR_UDATA_BODY ${LANG_INDONESIAN} "Simpan data jika Anda ingin memakai pengaturan yang sama saat memasang aplikasi lagi.$\r$\n$\r$\nPilihan Hapus pengaturan dan data akan menghapus pengaturan, log, unduhan pembaruan, serta data lokasi tambahan milik akun ini secara permanen.$\r$\n$\r$\nPenghapusan aplikasi hanya bisa dilanjutkan setelah pemulihan layar kunci selesai."
+LangString STR_UDATA_BODY ${LANG_ENGLISH} "Keep data if you want to reuse the same settings when installing the app again.$\r$\n$\r$\nDelete settings and data permanently removes settings, logs, update downloads, and additional location data for this account.$\r$\n$\r$\nUninstalling can continue only after the lock screen restore has finished."
+LangString STR_UDATA_KEEP ${LANG_INDONESIAN} "Simpan pengaturan dan data saya (disarankan)"
+LangString STR_UDATA_KEEP ${LANG_ENGLISH} "Keep my settings and data (recommended)"
+LangString STR_UDATA_DELETE ${LANG_INDONESIAN} "Hapus pengaturan dan data ${APP_NAME}"
+LangString STR_UDATA_DELETE ${LANG_ENGLISH} "Delete ${APP_NAME} settings and data"
+
+LangString STR_MSG_X64_ONLY ${LANG_INDONESIAN} "Paket ini hanya untuk Windows 64-bit. Unduh paket universal atau versi 32-bit."
+LangString STR_MSG_X64_ONLY ${LANG_ENGLISH} "This package is for 64-bit Windows only. Download the universal package or the 32-bit version."
+LangString STR_MSG_INSTALLED_SAME ${LANG_INDONESIAN} "Versi ${APP_VERSION} sudah terpasang. Melanjutkan akan menimpa pemasangan yang ada.$\r$\nTetap lanjutkan?"
+LangString STR_MSG_INSTALLED_SAME ${LANG_ENGLISH} "Version ${APP_VERSION} is already installed. Continuing will overwrite the existing installation.$\r$\nContinue anyway?"
+LangString STR_MSG_INSTALLED_NEWER ${LANG_INDONESIAN} "Versi $InstalledVersion lebih baru daripada pemasang ini (${APP_VERSION}). Melanjutkan akan menurunkan versi.$\r$\nTetap lanjutkan?"
+LangString STR_MSG_INSTALLED_NEWER ${LANG_ENGLISH} "Version $InstalledVersion is newer than this installer (${APP_VERSION}). Continuing will downgrade it.$\r$\nContinue anyway?"
+LangString STR_MSG_UNINSTALLER_FAIL ${LANG_INDONESIAN} "Program penghapus tidak bisa dibuat di $INSTDIR. Pemasangan dibatalkan."
+LangString STR_MSG_UNINSTALLER_FAIL ${LANG_ENGLISH} "The uninstaller could not be created in $INSTDIR. Installation cancelled."
+LangString STR_MSG_OLD_LINK ${LANG_INDONESIAN} "Folder pengaturan mengarah ke lokasi lain. Aplikasi melewati pilihan Mulai dari awal agar data di lokasi tersebut tidak terhapus."
+LangString STR_MSG_OLD_LINK ${LANG_ENGLISH} "The settings folder points elsewhere. The app skipped Start fresh so data at that location is not deleted."
+LangString STR_MSG_LOCK_PENDING ${LANG_INDONESIAN} "Lock screen masih menampilkan gambar sholat.$\r$\n$\r$\nBuka Ayo Jama'ah! lalu ke Pengaturan tambahan, klik Kembalikan gambar semula, tunggu sampai selesai, dan coba lagi. Kalau gambar masih belum pulih, buka Perbaiki mode layar kunci."
+LangString STR_MSG_LOCK_PENDING ${LANG_ENGLISH} "The lock screen still shows the prayer image.$\r$\n$\r$\nOpen Ayo Jama'ah!, go to Additional settings, click Restore original image, wait for it to finish, then try again. If the image is still not restored, open Fix lock screen mode."
+LangString STR_MSG_APP_RUNNING ${LANG_INDONESIAN} "Ayo Jama'ah! masih terbuka; pembaruan otomatis dibatalkan. Tutup aplikasi lewat ikon tray, lalu jalankan pemasang lagi."
+LangString STR_MSG_APP_RUNNING ${LANG_ENGLISH} "Ayo Jama'ah! is still running; the automatic update was cancelled. Close the app from its tray icon, then run the installer again."
+LangString STR_MSG_ADMIN_WARN ${LANG_INDONESIAN} "Pemasang ini sedang berjalan dengan hak Administrator.$\r$\n$\r$\nPemasangan tetap dilakukan untuk pengguna saat ini, tetapi berkas di folder pengguna bisa menjadi milik Administrator dan menyulitkan pembaruan berikutnya.$\r$\n$\r$\nSebaiknya jalankan pemasang seperti biasa, tanpa 'Run as administrator'.$\r$\n$\r$\nTetap lanjutkan?"
+LangString STR_MSG_ADMIN_WARN ${LANG_ENGLISH} "This installer is running as Administrator.$\r$\n$\r$\nSetup still installs for the current user, but files in the user folder may become owned by Administrator and make future updates harder.$\r$\n$\r$\nPrefer running the installer normally, without 'Run as administrator'.$\r$\n$\r$\nContinue anyway?"
+LangString STR_SECTION_APP ${LANG_INDONESIAN} "Aplikasi"
+LangString STR_SECTION_APP ${LANG_ENGLISH} "Application"
+LangString STR_SECTION_FINAL ${LANG_INDONESIAN} "Finalisasi"
+LangString STR_SECTION_FINAL ${LANG_ENGLISH} "Finalizing"
+LangString STR_DETAIL_STARTFRESH_DONE ${LANG_INDONESIAN} "Pengaturan lama dihapus. Catatan pemulihan layar kunci tetap disimpan."
+LangString STR_DETAIL_STARTFRESH_DONE ${LANG_ENGLISH} "Old settings deleted. Lock screen restore notes were kept."
+LangString STR_DETAIL_CONSENT_SAVE_FAIL ${LANG_INDONESIAN} "Izin gambar layar kunci belum tersimpan. Anda bisa memberikannya dari Pengaturan aplikasi."
+LangString STR_DETAIL_CONSENT_SAVE_FAIL ${LANG_ENGLISH} "The lock screen image permission was not saved yet. You can grant it in the app's Settings."
+LangString STR_DETAIL_INNO_CLEAN ${LANG_INDONESIAN} "Instalasi Inno lama terdeteksi; membersihkan payload lama."
+LangString STR_DETAIL_INNO_CLEAN ${LANG_ENGLISH} "Legacy Inno installation detected; cleaning the old payload."
+LangString STR_DETAIL_STALE_KEEP ${LANG_INDONESIAN} "Pertahankan (akan ditimpa payload): $1"
+LangString STR_DETAIL_STALE_KEEP ${LANG_ENGLISH} "Keep (will be overwritten by payload): $1"
+LangString STR_DETAIL_STALE_REMOVE ${LANG_INDONESIAN} "Berkas usang dihapus: $1"
+LangString STR_DETAIL_STALE_REMOVE ${LANG_ENGLISH} "Stale file removed: $1"
 
 Var SafetyMutex
 Var SafetyUninstall
@@ -128,6 +208,7 @@ Var StartFreshCheck
 Var StartFreshSelected
 Var DesktopShortcutCheck
 Var DesktopShortcutSelected
+Var InstallerLanguage
 Var InitialLockScreenConsentCheck
 Var InitialLockScreenConsentSelected
 Var UninstallKeepDataRadio
@@ -139,7 +220,7 @@ Var InstalledVersion
 Var VersionResult
 Var IsElevated
 
-Section "Aplikasi" SEC_INSTALL_MAIN
+Section "$(STR_SECTION_APP)" SEC_INSTALL_MAIN
   SectionIn RO
 
   InitPluginsDir
@@ -168,7 +249,7 @@ Section "Aplikasi" SEC_INSTALL_MAIN
     Goto manifest_handled
   no_nsis_manifest:
     IfFileExists "$INSTDIR\unins*.exe" 0 manifest_handled
-      DetailPrint "Instalasi Inno lama terdeteksi; membersihkan payload lama."
+      DetailPrint "$(STR_DETAIL_INNO_CLEAN)"
       RMDir /r "$INSTDIR"
   manifest_handled:
 
@@ -190,7 +271,7 @@ SectionEnd
   !endif
 !endif
 
-Section "Finalisasi" SEC_INSTALL_FINAL
+Section "$(STR_SECTION_FINAL)" SEC_INSTALL_FINAL
   SectionIn RO
   SetOutPath "$INSTDIR"
 
@@ -198,7 +279,7 @@ Section "Finalisasi" SEC_INSTALL_FINAL
   IfFileExists "$INSTDIR\Uninstall.exe" 0 uninstaller_failed
     Goto uninstaller_ok
   uninstaller_failed:
-    MessageBox MB_ICONSTOP "Program penghapus tidak bisa dibuat di $INSTDIR. Pemasangan dibatalkan."
+    MessageBox MB_ICONSTOP "$(STR_MSG_UNINSTALLER_FAIL)"
     SetErrorLevel 5
     Quit
   uninstaller_ok:
@@ -232,6 +313,10 @@ Section "Finalisasi" SEC_INSTALL_FINAL
   WriteRegDWORD HKCU "${APP_UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APP_UNINSTALL_KEY}" "NoRepair" 1
   WriteRegStr HKCU "Software\AyoJamaah" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\AyoJamaah" "InstallerLanguage" "$InstallerLanguage"
+  ; The app uses this compile-time list to sync InstallerLanguage only to languages
+  ; this installer's uninstaller can actually display.
+  WriteRegStr HKCU "Software\AyoJamaah" "InstallerLanguages" "${AYOJAMAAH_INSTALLER_LANGUAGES}"
 
   ${If} $StartFreshSelected != 0
     Call ApplyStartFresh
@@ -239,11 +324,13 @@ Section "Finalisasi" SEC_INSTALL_FINAL
 
   ${If} $UpdateMode == 0
     ${IfNot} ${FileExists} "$APPDATA\PrayerAutomation\config.json"
+      WriteRegStr HKCU "Software\AyoJamaah" "InitialLanguage" "$InstallerLanguage"
+      WriteRegStr HKCU "Software\AyoJamaah" "InitialLanguageExe" "$INSTDIR\${APP_EXE}"
       ${If} $InitialLockScreenConsentSelected == 1
         ClearErrors
         WriteRegStr HKCU "Software\AyoJamaah" "InitialLockScreenConsent" "$INSTDIR\${APP_EXE}"
         ${If} ${Errors}
-          DetailPrint "Izin gambar layar kunci belum tersimpan. Anda bisa memberikannya dari Pengaturan aplikasi."
+          DetailPrint "$(STR_DETAIL_CONSENT_SAVE_FAIL)"
         ${EndIf}
       ${Else}
         DeleteRegValue HKCU "Software\AyoJamaah" "InitialLockScreenConsent"
@@ -305,21 +392,12 @@ SectionEnd
 ; ---------------------------------------------------------------------------
 
 Function .onInit
+  StrCpy $InstallerLanguage "id"
+  StrCpy $LANGUAGE ${LANG_INDONESIAN}
   StrCpy $StartFreshSelected 0
   StrCpy $DesktopShortcutSelected 0
   StrCpy $InitialLockScreenConsentSelected 0
   StrCpy $UpdateMode 0
-
-  ; A 64-bit-only package cannot run on a 32-bit Windows installation. Refuse
-  ; early instead of leaving a broken install behind. The universal package
-  ; selects the matching payload itself, and the 32-bit package runs anywhere.
-!ifdef SINGLE_ARCH_X64
-  ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "Paket ini hanya untuk Windows 64-bit. Unduh paket universal atau versi 32-bit."
-    SetErrorLevel 2
-    Quit
-  ${EndIf}
-!endif
 
   ; The application launches this installer with /UPDATEMODE after it exits.
   ; That switch allows a silent, page-less update; ordinary silent installs are
@@ -351,6 +429,29 @@ Function .onInit
     ${EndIf}
   guard_ready:
 
+  ; NSIS only honours $LANGUAGE changes made in .onInit (NSIS manual 4.2/4.10),
+  ; so the GUI language must be chosen before any page or prompt is created.
+  ; Manual runs show the standard MUI language dialog (Indonesian preselected).
+  ; /UPDATEMODE is silent and keeps the last installer language from registry.
+  ${If} $UpdateMode != 0
+    ReadRegStr $InstallerLanguage HKCU "Software\AyoJamaah" "InstallerLanguage"
+    !insertmacro AYOJAMAAH_LANGUAGE_FROM_CODE
+  ${Else}
+    !insertmacro MUI_LANGDLL_DISPLAY
+    !insertmacro AYOJAMAAH_LANGUAGE_CODE_FROM_ID
+  ${EndIf}
+
+  ; A 64-bit-only package cannot run on a 32-bit Windows installation. Refuse
+  ; early instead of leaving a broken install behind. The universal package
+  ; selects the matching payload itself, and the 32-bit package runs anywhere.
+!ifdef SINGLE_ARCH_X64
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "$(STR_MSG_X64_ONLY)"
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+!endif
+
   ; NS-01 (warn-only): an elevated installer is allowed, but the per-user install
   ; can leave Administrator-owned files in the user profile and complicate the
   ; next update. Warn once for manual GUI runs; /UPDATEMODE is silent and must
@@ -359,7 +460,7 @@ Function .onInit
     Call IsProcessElevated
     ${If} $IsElevated == 1
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 \
-        "Pemasang ini sedang berjalan dengan hak Administrator.$\r$\n$\r$\nPemasangan tetap dilakukan untuk pengguna saat ini, tetapi berkas di folder pengguna bisa menjadi milik Administrator dan menyulitkan pembaruan berikutnya.$\r$\n$\r$\nSebaiknya jalankan pemasang seperti biasa, tanpa 'Run as administrator'.$\r$\n$\r$\nTetap lanjutkan?" \
+    "$(STR_MSG_ADMIN_WARN)" \
         IDOK elevation_warn_continue
       SetErrorLevel 3
       Quit
@@ -395,11 +496,11 @@ Function .onInit
     ${AyoVersionCompare} "${APP_VERSION}" "$InstalledVersion" $VersionResult
     ${If} $VersionResult == 0
       MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 \
-        "Versi ${APP_VERSION} sudah terpasang. Melanjutkan akan menimpa pemasangan yang ada.$\r$\nTetap lanjutkan?" \
+        "$(STR_MSG_INSTALLED_SAME)" \
         IDNO version_check_declined
     ${ElseIf} $VersionResult == 2
       MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 \
-        "Versi $InstalledVersion lebih baru daripada pemasang ini (${APP_VERSION}). Melanjutkan akan menurunkan versi.$\r$\nTetap lanjutkan?" \
+        "$(STR_MSG_INSTALLED_NEWER)" \
         IDNO version_check_declined
     ${EndIf}
   ${EndIf}
@@ -456,25 +557,19 @@ Function IsProcessElevated
 FunctionEnd
 
 Function InfoPageCreate
-  !insertmacro MUI_HEADER_TEXT "Pemasangan untuk akun Windows Anda" "Pilih apakah pintasan desktop perlu dibuat"
+  !insertmacro MUI_HEADER_TEXT "$(STR_INFO_HEADER_TITLE)" "$(STR_INFO_HEADER_SUB)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-
   ${NSD_CreateMLWrap} 0 0 100% 96u ""
   Pop $1
-  ${NSD_SetText} $1 \
-    "${APP_NAME} ${APP_VERSION} dipasang untuk akun Windows Anda.$\r$\n$\r$\n\
-Jika aplikasi masih berjalan, pilih Keluar dari menu ikon di dekat jam Windows. Tombol X hanya menyembunyikan jendela. Jika pemulihan layar kunci masih berjalan, tunggu sampai selesai atau batalkan pemasangan.$\r$\n$\r$\n\
-Aplikasi akan dibuka saat Anda menekan Selesai. Hapus centang pada halaman terakhir jika ingin membukanya nanti."
+  ${NSD_SetText} $1 "$(STR_INFO_BODY)"
   SendMessage $1 ${EM_SETREADONLY} 1 0
-
-  ${NSD_CreateCheckBox} 0 102u 100% 12u "Buat pintasan di desktop"
+  ${NSD_CreateCheckBox} 0 102u 100% 12u "$(STR_INFO_DESKTOP)"
   Pop $DesktopShortcutCheck
   ${NSD_Uncheck} $DesktopShortcutCheck
-
   nsDialogs::Show
 FunctionEnd
 
@@ -485,28 +580,21 @@ FunctionEnd
 
 Function StartFreshPageCreate
   IfFileExists "$APPDATA\PrayerAutomation\config.json" 0 skip
-  !insertmacro MUI_HEADER_TEXT "Pengaturan lama ditemukan" "Lanjutkan dengan pengaturan lama atau mulai dari awal"
+  !insertmacro MUI_HEADER_TEXT "$(STR_FRESH_HEADER_TITLE)" "$(STR_FRESH_HEADER_SUB)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-
   ${NSD_CreateMLWrap} 0 0 100% 72u ""
   Pop $1
-  ${NSD_SetText} $1 \
-    "Pengaturan lama tetap dipakai jika kotak di bawah dibiarkan kosong.$\r$\n$\r$\n\
-Jika Anda memilih Mulai dari awal, folder pengaturan lama beserta cadangannya dihapus permanen. Entri untuk menjalankan aplikasi saat masuk Windows juga dihapus. Saat dibuka lagi, aplikasi memakai pengaturan awal.$\r$\n$\r$\n\
-Pemasangan tidak bisa dilanjutkan selama pemulihan layar kunci masih tertunda."
+  ${NSD_SetText} $1 "$(STR_FRESH_BODY)"
   SendMessage $1 ${EM_SETREADONLY} 1 0
-
-  ${NSD_CreateCheckBox} 0 78u 100% 24u "Mulai dari awal (hapus pengaturan lama secara permanen)"
+  ${NSD_CreateCheckBox} 0 78u 100% 24u "$(STR_FRESH_CHECK)"
   Pop $StartFreshCheck
   ${NSD_SetState} $StartFreshCheck $StartFreshSelected
-
   nsDialogs::Show
   Return
-
   skip:
     Abort
 FunctionEnd
@@ -524,19 +612,18 @@ Function InitialSetupPageCreate
   ${AndIf} $StartFreshSelected == 0
     Abort
   ${EndIf}
-
-  !insertmacro MUI_HEADER_TEXT "Penyiapan awal" "Pilih apakah aplikasi boleh mengganti gambar layar kunci"
+  !insertmacro MUI_HEADER_TEXT "$(STR_INIT_HEADER_TITLE)" "$(STR_INIT_HEADER_SUB)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 38u "Jika Anda mengizinkan, aplikasi dapat menampilkan gambar sementara saat waktu sholat. Windows mungkin meminta izin administrator saat aplikasi pertama dibuka."
+  ${NSD_CreateLabel} 0 0 100% 38u "$(STR_INIT_LABEL)"
   Pop $0
-  ${NSD_CreateCheckBox} 0 42u 100% 28u "Izinkan ${APP_NAME} mengganti sementara gambar layar kunci"
+  ${NSD_CreateCheckBox} 0 42u 100% 28u "$(STR_INIT_CHECK)"
   Pop $InitialLockScreenConsentCheck
   ${NSD_SetState} $InitialLockScreenConsentCheck $InitialLockScreenConsentSelected
-  ${NSD_CreateLabel} 0 76u 100% 24u "Anda juga bisa memberi izin nanti dari Pengaturan aplikasi."
+  ${NSD_CreateLabel} 0 76u 100% 24u "$(STR_INIT_HINT)"
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -557,31 +644,23 @@ Function un.UninstallDataPageCreate
   IfFileExists "$APPDATA\PrayerAutomation" un.DataPageHasData
   IfFileExists "$LOCALAPPDATA\PrayerAutomation" un.DataPageHasData
   IfFileExists "$LOCALAPPDATA\AyoJamaah" un.DataPageHasData
-  ; Nothing to keep or delete: skip the question entirely.
   Abort
-
   un.DataPageHasData:
-  !insertmacro MUI_HEADER_TEXT "Pengaturan dan data" "Pilih apakah data aplikasi perlu disimpan"
+  !insertmacro MUI_HEADER_TEXT "$(STR_UDATA_HEADER_TITLE)" "$(STR_UDATA_HEADER_SUB)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-
   ${NSD_CreateMLWrap} 0 0 100% 72u ""
   Pop $1
-  ${NSD_SetText} $1 \
-    "Simpan data jika Anda ingin memakai pengaturan yang sama saat memasang aplikasi lagi.$\r$\n$\r$\n\
-Pilihan Hapus pengaturan dan data akan menghapus pengaturan, log, unduhan pembaruan, serta data lokasi tambahan milik akun ini secara permanen.$\r$\n$\r$\n\
-Penghapusan aplikasi hanya bisa dilanjutkan setelah pemulihan layar kunci selesai."
+  ${NSD_SetText} $1 "$(STR_UDATA_BODY)"
   SendMessage $1 ${EM_SETREADONLY} 1 0
-
-  ${NSD_CreateRadioButton} 0 78u 100% 12u "Simpan pengaturan dan data saya (disarankan)"
+  ${NSD_CreateRadioButton} 0 78u 100% 12u "$(STR_UDATA_KEEP)"
   Pop $UninstallKeepDataRadio
-  ${NSD_CreateRadioButton} 0 94u 100% 12u "Hapus pengaturan dan data ${APP_NAME}"
+  ${NSD_CreateRadioButton} 0 94u 100% 12u "$(STR_UDATA_DELETE)"
   Pop $UninstallDeleteDataRadio
   ${NSD_Check} $UninstallKeepDataRadio
-
   nsDialogs::Show
 FunctionEnd
 
@@ -740,7 +819,7 @@ Function RemoveStalePayload
       StrCpy $R1 $1
       Call ${P}IsPayloadFile
       ${If} $R0 != 0
-        DetailPrint "Pertahankan (akan ditimpa payload): $1"
+        DetailPrint "$(STR_DETAIL_STALE_KEEP)"
         ${Continue}
       ${EndIf}
       StrCpy $R3 0
@@ -762,7 +841,7 @@ Function RemoveStalePayload
         Goto done
       ${EndIf}
     ${EndIf}
-    DetailPrint "Stale: $1"
+    DetailPrint "$(STR_DETAIL_STALE_REMOVE)"
   ${Loop}
 
   done:
@@ -792,13 +871,13 @@ Function ApplyStartFresh
   ${If} $R1 != -1
     IntOp $R2 $R1 & 0x400
     ${If} $R2 != 0
-      MessageBox MB_ICONEXCLAMATION "Folder pengaturan mengarah ke lokasi lain. Aplikasi melewati pilihan Mulai dari awal agar data di lokasi tersebut tidak terhapus."
+      MessageBox MB_ICONEXCLAMATION "$(STR_MSG_OLD_LINK)"
       Return
     ${EndIf}
   ${EndIf}
   RMDir /r "$APPDATA\PrayerAutomation"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PrayerAutomation"
-  DetailPrint "Pengaturan lama dihapus. Catatan pemulihan layar kunci tetap disimpan."
+  DetailPrint "$(STR_DETAIL_STARTFRESH_DONE)"
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -806,6 +885,9 @@ FunctionEnd
 ; ---------------------------------------------------------------------------
 
 Function un.onInit
+  StrCpy $InstallerLanguage "id"
+  ReadRegStr $InstallerLanguage HKCU "Software\AyoJamaah" "InstallerLanguage"
+  !insertmacro AYOJAMAAH_LANGUAGE_FROM_CODE
   IfSilent un_silent_blocked
   StrCpy $SafetyUninstall 1
   Call un.ValidateInstallTarget
@@ -1426,7 +1508,7 @@ Function ${P}CheckPersistentRecovery
       ${EndIf}
       StrCpy $R4 $1 24
       ${If} $R4 == "lock-screen-restore.json"
-        StrCpy $SafetyProblem "Lock screen masih menampilkan gambar sholat.$\r$\n$\r$\nBuka Ayo Jama'ah! lalu ke Pengaturan tambahan, klik Kembalikan gambar semula, tunggu sampai selesai, dan coba lagi. Kalau gambar sudah sesuai, klik Hentikan pemulihan otomatis."
+        StrCpy $SafetyProblem "$(STR_MSG_LOCK_PENDING)"
         ${ExitDo}
       ${EndIf}
     ${EndIf}
@@ -1502,7 +1584,7 @@ Function ${P}WaitForUpdateExit
     ${EndIf}
     IntOp $UpdateWait $UpdateWait + 1
     ${If} $UpdateWait >= 120
-      StrCpy $SafetyProblem "Ayo Jama'ah! masih terbuka; pembaruan otomatis dibatalkan. Tutup aplikasi lewat ikon tray, lalu jalankan pemasang lagi."
+  StrCpy $SafetyProblem "$(STR_MSG_APP_RUNNING)"
       Return
     ${EndIf}
     Sleep 500

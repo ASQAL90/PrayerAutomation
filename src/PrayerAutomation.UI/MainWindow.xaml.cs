@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
@@ -28,8 +29,19 @@ namespace PrayerAutomation.UI;
 /// <summary>Main application window: overview, calendar, settings, and schedule preview UI.</summary>
 public partial class MainWindow : Window
 {
-    private static readonly CultureInfo IndonesianCulture = CultureInfo.GetCultureInfo("id-ID");
-    private static readonly string[] WeekdayShortNames = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+    private static CultureInfo CurrentUiCulture => LocalizationService.CurrentCulture;
+    private static string LocalizedHijriMonth(int month) => LocalizationService.T(NativePrayerCore.HijriMonthName(month));
+    private static string[] WeekdayShortNames
+    {
+        get
+        {
+            DateTimeFormatInfo format = LocalizationService.CurrentCulture.DateTimeFormat;
+            return [format.GetAbbreviatedDayName(DayOfWeek.Monday), format.GetAbbreviatedDayName(DayOfWeek.Tuesday),
+                format.GetAbbreviatedDayName(DayOfWeek.Wednesday), format.GetAbbreviatedDayName(DayOfWeek.Thursday),
+                format.GetAbbreviatedDayName(DayOfWeek.Friday), format.GetAbbreviatedDayName(DayOfWeek.Saturday),
+                format.GetAbbreviatedDayName(DayOfWeek.Sunday)];
+        }
+    }
     private readonly AppSettings _settings;
     // Captured on the UI thread; status setters are also called from restore retries.
     private readonly Dispatcher _uiDispatcher;
@@ -44,9 +56,19 @@ public partial class MainWindow : Window
     private readonly Action<string> _applyThemePreview;
     private readonly Action _refreshDependentViews;
     private readonly Action _restoreWidgetAppearancePreview;
-    private readonly Action<bool, string, string, string, bool, bool, bool> _applyWidgetAppearancePreview;
-    private readonly Action<bool, string> _applyTaskbarAppearancePreview;
+    private readonly Action<bool, string, string, string, bool, bool, bool, bool, int> _applyWidgetAppearancePreview;
+    private readonly Action<bool, string, string, int> _applyTaskbarAppearancePreview;
     private readonly Action _restoreTaskbarAppearancePreview;
+    private readonly Action<string, string?> _applyWidgetTextColorPreview;
+    private readonly Action<string, string?> _applyTaskbarTextColorPreview;
+    private readonly Action<string, string?> _applyWidgetBackgroundColorPreview;
+    private readonly Action<string, string?> _applyTaskbarBackgroundColorPreview;
+    private readonly Action<string> _applyWidgetBackgroundEffectPreview;
+    private readonly Action<string> _applyTaskbarBackgroundEffectPreview;
+    private readonly Action<string, string?, string, string?, string, bool, string, string, string, bool, bool, bool, bool, int>
+        _applyWidgetOverlayAppearancePreview;
+    private readonly Action<string, string?, string, string?, string, bool, string, string, int>
+        _applyTaskbarOverlayAppearancePreview;
     private readonly LocationDetectionService _locationDetectionService = new();
     private readonly DeviceLocationService _deviceLocationService = new();
     private int _locationRequestVersion;
@@ -68,6 +90,41 @@ public partial class MainWindow : Window
     private readonly Dictionary<DateTime, CalendarObservance[]> _hijriObservances = [];
     private bool _loadingSettings;
     private bool _allowClose;
+    private string _formWidgetTextMode = WidgetTextColorLogic.ModeAuto;
+    private string _formWidgetTextColor = "";
+    private string _formWidgetBackgroundMode = WidgetTextColorLogic.BackgroundModeTheme;
+    private string _formWidgetBackgroundColor = "";
+    private string _formWidgetBackgroundEffect = WidgetTextColorLogic.BackgroundEffectAuto;
+    private string _formTaskbarTextMode = WidgetTextColorLogic.ModeAuto;
+    private string _formTaskbarTextColor = "";
+    private string _formTaskbarBackgroundMode = WidgetTextColorLogic.BackgroundModeTheme;
+    private string _formTaskbarBackgroundColor = "";
+    private string _formTaskbarBackgroundEffect = WidgetTextColorLogic.BackgroundEffectAuto;
+    private bool _overlayOpen;
+    private bool _overlayForTaskbar;
+    private bool _overlaySyncing;
+    private string _overlayPreviewMode = "essential";
+    private string _overlayBackdrop = "wallpaper";
+    private string _overlayTextBaseHex = "#FFFFFF";
+    private string _overlayBackgroundBaseHex = "#111827";
+    private IReadOnlyList<PrayerEntry> _overlayEntries = [];
+    private DateTime _overlaySampleNow;
+    private WidgetPreviewVisual?[] _overlayPreviewVisuals = [];
+    private Border[] _overlayPreviewBackdrops = [];
+    private WidgetPreviewVisual? _overlayTaskbarVisual;
+    private readonly Dictionary<string, Brush> _overlayBackdropBrushCache = new(StringComparer.Ordinal);
+    private ColorOverlayBackup _overlayBackup;
+    private bool _eyedropperInProgress;
+    private Func<bool, EyedropperResult>? _screenEyedropperOverride;
+    private string? _overlayEyedropperErrorSource;
+    private static readonly string[] OverlayPalette =
+    [
+        "#FFFFFF", "#F8FAFC", "#E2E8F0", "#94A3B8", "#111827", "#EF4444",
+        "#F97316", "#FACC15", "#22C55E", "#0EA5E9", "#6366F1", "#EC4899"
+    ];
+    private readonly record struct ColorOverlayBackup(string TextMode, string TextColor,
+        string BackgroundMode, string BackgroundColor, string Effect, int OpacityPercent);
+    private string? _displayedDefaultReminder;
     private object?[]? _savedFormBaseline;
     // Position of the offline download choice in CaptureSettingsFormDraft().
     private const int FullOfflineDataDraftIndex = 16;
@@ -157,17 +214,42 @@ public partial class MainWindow : Window
         _applyThemePreview = id => ((App)Application.Current).ApplyThemePreview(id);
         _refreshDependentViews = () => ((App)Application.Current).RefreshDependentViews();
         _restoreWidgetAppearancePreview = () => ((App)Application.Current).RestoreWidgetAppearancePreview();
-        _applyWidgetAppearancePreview = (enabled, mode, motion, position, alwaysOnTop, clickThrough, autoHideOnHover) =>
+        _applyWidgetAppearancePreview = (enabled, mode, motion, position, alwaysOnTop, clickThrough, autoHideOnHover, allScreens, opacityPercent) =>
             ((App)Application.Current).ApplyWidgetAppearancePreview(enabled, mode, motion, position, alwaysOnTop,
-                clickThrough, autoHideOnHover);
-        _applyTaskbarAppearancePreview = (enabled, mode) =>
-            ((App)Application.Current).ApplyTaskbarAppearancePreview(enabled, mode);
+                clickThrough, autoHideOnHover, allScreens, opacityPercent);
+        _applyTaskbarAppearancePreview = (enabled, mode, monitorMode, opacityPercent) =>
+            ((App)Application.Current).ApplyTaskbarAppearancePreview(enabled, mode, monitorMode, opacityPercent);
         _restoreTaskbarAppearancePreview = () =>
             ((App)Application.Current).RestoreTaskbarAppearancePreview();
+        _applyWidgetTextColorPreview = (mode, color) =>
+            ((App)Application.Current).ApplyWidgetTextColorPreview(mode, color);
+        _applyTaskbarTextColorPreview = (mode, color) =>
+            ((App)Application.Current).ApplyTaskbarTextColorPreview(mode, color);
+        _applyWidgetBackgroundColorPreview = (mode, color) =>
+            ((App)Application.Current).ApplyWidgetBackgroundColorPreview(mode, color);
+        _applyTaskbarBackgroundColorPreview = (mode, color) =>
+            ((App)Application.Current).ApplyTaskbarBackgroundColorPreview(mode, color);
+        _applyWidgetBackgroundEffectPreview = effect =>
+            ((App)Application.Current).ApplyWidgetBackgroundEffectPreview(effect);
+        _applyTaskbarBackgroundEffectPreview = effect =>
+            ((App)Application.Current).ApplyTaskbarBackgroundEffectPreview(effect);
+        _applyWidgetOverlayAppearancePreview = (textMode, textColor, backgroundMode, backgroundColor, effect,
+            enabled, mode, motion, position, alwaysOnTop, clickThrough, autoHideOnHover, allScreens, opacityPercent) =>
+            ((App)Application.Current).ApplyWidgetOverlayAppearancePreview(textMode, textColor, backgroundMode,
+                backgroundColor, effect, enabled, mode, motion, position, alwaysOnTop, clickThrough,
+                autoHideOnHover, allScreens, opacityPercent);
+        _applyTaskbarOverlayAppearancePreview = (textMode, textColor, backgroundMode, backgroundColor, effect,
+            enabled, mode, monitorMode, opacityPercent) =>
+            ((App)Application.Current).ApplyTaskbarOverlayAppearancePreview(textMode, textColor, backgroundMode,
+                backgroundColor, effect, enabled, mode, monitorMode, opacityPercent);
         _settings.Normalize();
         _locationSearchTimer.Tick += LocationSearchTimer_Tick;
         _loadingSettings = true;
         InitializeComponent();
+        InitializeColorOverlayPalettes();
+        RefreshLanguageButton();
+        RefreshTitleBarLayout();
+        RefreshLanguageOverrides();
         InitializeNumericValidation();
         MoveCalendarCorrectionEditorsBesideDates();
         LoadLockScreenPreview();
@@ -288,6 +370,41 @@ public partial class MainWindow : Window
             RefreshCalendarViews();
         RefreshOverview();
         RefreshSettingsSchedulePreview();
+        RefreshTitleBarLayout();
+        RefreshLanguageFlagShape();
+        if (_overlayOpen)
+        {
+            RefreshOverlayControlsFromForm();
+            RefreshOverlayPreview();
+        }
+    }
+
+    /// <summary>
+    /// Matches the macOS title bar: traffic light and language button on the left, app name centered.
+    /// Other themes keep the app name on the left and language/close buttons on the right.
+    /// </summary>
+    private void RefreshTitleBarLayout()
+    {
+        if (LanguageButton is null || TitleBarLeftLanguageHost is null || TitleBarRightLanguageHost is null ||
+            TitleBarTitle is null || TitleBarCenteredTitle is null) return;
+        bool mac = ThemeManager.Current.Id == "macos";
+        StackPanel host = mac ? TitleBarLeftLanguageHost : TitleBarRightLanguageHost;
+        if (!ReferenceEquals(LanguageButton.Parent, host))
+        {
+            if (LanguageButton.Parent is Panel previous) previous.Children.Remove(LanguageButton);
+            host.Children.Add(LanguageButton);
+        }
+        TitleBarTitle.Visibility = mac ? Visibility.Collapsed : Visibility.Visible;
+        TitleBarCenteredTitle.Visibility = mac ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Uses a square icon crop of the active language flag for Classic/XP title bars.</summary>
+    private void RefreshLanguageFlagShape()
+    {
+        if (LanguageFlagScale is null) return;
+        double scale = ThemeManager.Current.Id is "classic" or "xp" ? 1.5 : 1.0;
+        LanguageFlagScale.ScaleX = scale;
+        LanguageFlagScale.ScaleY = scale;
     }
 
     /// <summary>Loads the calendar views the first time the calendar tab is selected.</summary>
@@ -313,33 +430,46 @@ public partial class MainWindow : Window
         UpdateClock();
         DateTime calendarToday = GetCalendarToday();
         DateTime scheduleDate = GetPrayerScheduleDate();
-        var todayLabel = $"{calendarToday.ToString("dddd, d MMMM yyyy", IndonesianCulture)}";
+        var todayLabel = $"{calendarToday.ToString("dddd, d MMMM yyyy", CurrentUiCulture)}";
         try
         {
             NativeCalendarDate hijri = HijriForCalendarDate(calendarToday);
-            todayLabel += $"  ·  {hijri.Day} {NativePrayerCore.HijriMonthName(hijri.Month)} {hijri.Year} H";
+            todayLabel += $"  ·  {hijri.Day} {LocalizedHijriMonth(hijri.Month)} {hijri.Year} H";
         }
         catch (Exception ex) when (IsNativeCoreFailure(ex))
         {
             AppLogger.Write("overview.hijri", ex);
         }
         TodayLabel.Text = todayLabel;
+        string todayOverview;
+        try
+        {
+            IReadOnlyList<CalendarObservance> observances = NativePrayerCore.CalendarObservances(
+                calendarToday, GetHijriDateCorrectionDays(), UseKhgtCalendar);
+            todayOverview = PrayerUiLogic.TodayOverviewSummary(calendarToday, observances, CurrentUiCulture);
+        }
+        catch (Exception ex) when (IsNativeCoreFailure(ex) || ex is InvalidOperationException or ArgumentOutOfRangeException)
+        {
+            AppLogger.Write("overview.observances", ex);
+            todayOverview = PrayerUiLogic.TodayOverviewSummary(calendarToday, [], CurrentUiCulture);
+        }
+        TodayInfoText.Text = todayOverview;
         LocationSummary.Text = $"{_settings.LocationName}  ·  {_settings.TimeZoneId}  ·  {_settings.CalculationStandard}";
         OverviewMethodLabel.Text = _settings.CalculationStandard;
         OverviewCalculationNote.Text = _settings.MethodId == 99
-            ? $"Jadwal {scheduleDate.ToString("d MMMM yyyy", IndonesianCulture)} dihitung tanpa internet (metode Muhammadiyah 18°). Ihtiyat 1–2 menit dan ketinggian {_settings.ElevationMeters} mdpl sudah diterapkan; koreksi menit tetap dapat diatur."
-            : $"Jadwal {scheduleDate.ToString("d MMMM yyyy", IndonesianCulture)} dihitung tanpa internet (metode {_settings.MethodId}). Sudut dan sumber mengikuti metode yang dipilih. Koreksi menit dapat diatur.";
+            ? LocalizationService.Format("Jadwal {0} dihitung tanpa internet (metode Muhammadiyah 18°). Ihtiyat 1-2 menit dan ketinggian {1} mdpl sudah diterapkan; koreksi menit tetap dapat diatur.", scheduleDate.ToString("d MMMM yyyy", CurrentUiCulture), _settings.ElevationMeters)
+            : LocalizationService.Format("Jadwal {0} dihitung tanpa internet (metode {1}). Sudut dan sumber mengikuti metode yang dipilih. Koreksi menit dapat diatur.", scheduleDate.ToString("d MMMM yyyy", CurrentUiCulture), _settings.MethodId);
         OverviewReminderStatus.Text = _settings.RemindersEnabled
-            ? $"Pengingat teks: aktif — {_settings.ReminderMinutes} menit sebelumnya (tanpa suara)."
-            : "Pengingat teks: nonaktif.";
-        OverviewCalendarStatus.Text = "Kalender Masehi dan Hijriyah dapat dikoreksi tanpa mengubah jadwal sholat. " + CurrentCalendarSourceNote();
+            ? LocalizationService.Format("Pengingat teks: aktif — {0} menit sebelumnya (tanpa suara).", _settings.ReminderMinutes)
+            : LocalizationService.T("Pengingat teks: nonaktif.");
+        OverviewCalendarStatus.Text = LocalizationService.T("Kalender Masehi dan Hijriyah dapat dikoreksi tanpa mengubah jadwal sholat. ") + CurrentCalendarSourceNote();
 
         ScheduleOverviewGrid.Children.Clear();
         try
         {
             IReadOnlyList<PrayerEntry> entries = PrayerScheduleService.ForDate(scheduleDate, _settings);
             RenderScheduleEntries(ScheduleOverviewGrid, entries, columns: 1);
-            FooterStatus.Text = "Aktif di area notifikasi sistem. Tutup jendela untuk menyembunyikannya; gunakan Keluar untuk menutup aplikasi.";
+            FooterStatus.Text = LocalizationService.T("Aktif di area notifikasi sistem. Tutup jendela untuk menyembunyikannya; gunakan Keluar untuk menutup aplikasi.");
         }
         catch (Exception ex) when (IsScheduleFailure(ex))
         {
@@ -349,7 +479,7 @@ public partial class MainWindow : Window
                 "Jadwal belum bisa dihitung. Periksa lokasi, zona waktu, dan metode perhitungan.");
             Grid.SetColumnSpan(message, 1);
             ScheduleOverviewGrid.Children.Add(message);
-            FooterStatus.Text = "Jadwal belum tersedia; rincian teknis disimpan di log aplikasi.";
+            FooterStatus.Text = LocalizationService.T("Jadwal belum tersedia; rincian teknis disimpan di log aplikasi.");
         }
     }
 
@@ -675,7 +805,7 @@ public partial class MainWindow : Window
                 };
                 monthPanel.Children.Add(new TextBlock
                 {
-                    Text = $"{IndonesianCulture.DateTimeFormat.GetMonthName(month)} {year}",
+                    Text = $"{CurrentUiCulture.DateTimeFormat.GetMonthName(month)} {year}",
                     FontSize = 14,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = MakeBrush(ThemeManager.Current.Accent),
@@ -728,7 +858,7 @@ public partial class MainWindow : Window
                 CalendarGrid.Children.Add(monthCard);
             }
             UpdateGregorianSelection(_selectedGregorianDate);
-            FooterStatus.Text = $"Kalender Masehi {year}: 12 bulan dimuat. Penanda membedakan hari besar, puasa sunnah, dan hari tidak berpuasa. " + CurrentCalendarSourceNote();
+            FooterStatus.Text = LocalizationService.Format("Kalender Masehi {0}: 12 bulan dimuat. Penanda membedakan hari besar, puasa sunnah, dan hari tidak berpuasa. {1}", year, CurrentCalendarSourceNote());
         }
         catch (Exception ex) when (IsNativeCoreFailure(ex) || ex is InvalidOperationException or ArgumentOutOfRangeException)
         {
@@ -758,7 +888,7 @@ public partial class MainWindow : Window
     {
         CalendarMarker markerStyle = PrayerUiLogic.CalendarMarkerFor(date, today, isSelected, observances);
         CalendarThemeColors themeColors = ThemeCatalog.CalendarColorsFor(ThemeManager.Current, markerStyle);
-        string[] names = observances.Select(item => item.Name).ToArray();
+        string[] names = observances.Select(item => LocalizationService.T(item.Name)).ToArray();
         var content = new Grid();
         var dayText = new TextBlock
         {
@@ -813,7 +943,7 @@ public partial class MainWindow : Window
             Padding = new Thickness(1),
             Tag = date
         };
-        string weekday = date.ToString("dddd", IndonesianCulture);
+        string weekday = date.ToString("dddd", CurrentUiCulture);
         string eventDescription = names.Length == 0 ? "" : " — " + string.Join("; ", names);
         string todayDescription = markerStyle.IsToday ? " — Hari ini" : "";
         AutomationProperties.SetAutomationId(button, $"DateCell-{date:yyyy-MM-dd}");
@@ -856,7 +986,7 @@ public partial class MainWindow : Window
                 };
                 var monthTitle = new TextBlock
                 {
-                    Text = $"{NativePrayerCore.HijriMonthName(month)} {year} H",
+                    Text = $"{LocalizedHijriMonth(month)} {year} H",
                     FontSize = 14,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = MakeBrush(ThemeManager.Current.Accent),
@@ -911,7 +1041,7 @@ public partial class MainWindow : Window
             }
             RestoreHijriSelection(year, calendarToday);
             HijriYearLabel.Text = $"Tahun {year} H — 12 bulan dimuat ({totalDays} hari). " + CurrentCalendarSourceNote();
-            FooterStatus.Text = $"Kalender Hijriyah {year} H: 12 bulan dan {totalDays} tanggal dimuat.";
+            FooterStatus.Text = LocalizationService.Format("Kalender Hijriyah {0} H: 12 bulan dan {1} tanggal dimuat.", year, totalDays);
         }
         catch (Exception ex) when (IsNativeCoreFailure(ex) || ex is InvalidOperationException or ArgumentOutOfRangeException)
         {
@@ -921,13 +1051,13 @@ public partial class MainWindow : Window
             _hijriObservances.Clear();
             if (UseKhgtCalendar && year is < NativePrayerCore.KhgtFirstYear or > NativePrayerCore.KhgtLastYear)
             {
-                HijriYearLabel.Text = $"Tahun {year} H belum tersedia di tabel KHGT resmi ({NativePrayerCore.KhgtFirstYear}–{NativePrayerCore.KhgtLastYear} H).";
+                HijriYearLabel.Text = LocalizationService.Format("Tahun {0} H belum tersedia di tabel KHGT resmi ({1}-{2} H).", year, NativePrayerCore.KhgtFirstYear, NativePrayerCore.KhgtLastYear);
                 HijriSelectedDateDetail.Text = "Pilih tahun lain atau pilih Kalender sipil di Pengaturan.";
                 FooterStatus.Text = "Tabel KHGT tidak mencakup tahun ini; tidak ada tanggal yang ditampilkan.";
             }
             else
             {
-                HijriYearLabel.Text = $"Tahun {year} H dipilih, tetapi data bulan tidak dapat dimuat.";
+                HijriYearLabel.Text = LocalizationService.Format("Tahun {0} H dipilih, tetapi data bulan tidak dapat dimuat.", year);
                 HijriSelectedDateDetail.Text = "Mesin perhitungan rusak. Instal ulang Ayo Jama’ah! atau periksa log aplikasi.";
                 FooterStatus.Text = "Kalender Hijriyah gagal dimuat; rincian teknis disimpan di log aplikasi.";
             }
@@ -948,7 +1078,7 @@ public partial class MainWindow : Window
     {
         CalendarMarker markerStyle = PrayerUiLogic.CalendarMarkerFor(gregorianDate, calendarToday, isSelected, observances);
         CalendarThemeColors themeColors = ThemeCatalog.CalendarColorsFor(ThemeManager.Current, markerStyle);
-        string[] names = observances.Select(item => item.Name).ToArray();
+        string[] names = observances.Select(item => LocalizationService.T(item.Name)).ToArray();
         var content = new Grid();
         var dayText = new TextBlock
         {
@@ -1007,7 +1137,7 @@ public partial class MainWindow : Window
         string todayDescription = markerStyle.IsToday ? " — Hari ini" : "";
         string eventDescription = names.Length == 0 ? "" : " — " + string.Join("; ", names);
         AutomationProperties.SetName(button,
-            $"{NativePrayerCore.HijriMonthName(month)} {day:00} {year} H — {gregorianDate.ToString("dddd, d MMMM yyyy", IndonesianCulture)} M{todayDescription}{eventDescription}");
+            $"{LocalizedHijriMonth(month)} {day:00} {year} H — {gregorianDate.ToString("dddd, d MMMM yyyy", CurrentUiCulture)} M{todayDescription}{eventDescription}");
         AutomationProperties.SetHelpText(button, (markerStyle.IsToday ? "Penanda tanggal Hijriyah hari ini. " : "") +
             (names.Length == 0 ? "Tanggal Hijriyah sipil/tabular dan padanan tanggal Masehi." : "Penanda kalender: " + string.Join("; ", names)));
         button.Click += (_, _) => SelectHijriDate(year, month, day, gregorianDate);
@@ -1070,13 +1200,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            string weekday = date.ToString("dddd", IndonesianCulture);
-            string dateCaption = $"{weekday}, {date.ToString("d MMMM yyyy", IndonesianCulture)}";
+            string weekday = date.ToString("dddd", CurrentUiCulture);
+            string dateCaption = $"{weekday}, {date.ToString("d MMMM yyyy", CurrentUiCulture)}";
             CalendarObservance[] observances = NativePrayerCore.CalendarObservances(date, GetHijriDateCorrectionDays(), UseKhgtCalendar).ToArray();
-            string fullObservanceLine = observances.Length == 0 ? "" : "\nPenanda: " + string.Join("; ", observances.Select(item => item.Name));
-            string shortObservanceLine = observances.Length == 0 ? "" : "\nPenanda: " + string.Join("; ", observances.Select(item => item.ShortName));
+            string fullObservanceLine = observances.Length == 0 ? "" : "\n" + LocalizationService.Format("Penanda: {0}", string.Join("; ", observances.Select(item => LocalizationService.T(item.Name))));
+            string shortObservanceLine = observances.Length == 0 ? "" : "\n" + LocalizationService.Format("Penanda: {0}", string.Join("; ", observances.Select(item => LocalizationService.T(item.ShortName))));
             NativeCalendarDate hijri = HijriForCalendarDate(date);
-            string hijriLine = $"\nHijriyah: {hijri.Day} {NativePrayerCore.HijriMonthName(hijri.Month)} {hijri.Year} H";
+            string hijriLine = "\n" + LocalizationService.Format("Hijriyah: {0} {1} {2} H", hijri.Day, LocalizedHijriMonth(hijri.Month), hijri.Year);
             SelectedDateDetail.Text = dateCaption + shortObservanceLine + hijriLine;
             AutomationProperties.SetName(SelectedDateDetail, dateCaption + fullObservanceLine + hijriLine + "\n" + CurrentCalendarSourceNote());
         }
@@ -1084,8 +1214,8 @@ public partial class MainWindow : Window
         {
             AppLogger.Write("calendar.gregorian.selection", ex);
             SelectedDateDetail.Text = UseKhgtCalendar
-                ? $"{date.ToString("dddd, d MMMM yyyy", IndonesianCulture)}\nTanggal ini di luar cakupan tabel KHGT ({NativePrayerCore.KhgtFirstYear}–{NativePrayerCore.KhgtLastYear} H); detail Hijriyah tidak ditampilkan."
-                : $"{date.ToString("dddd, d MMMM yyyy", IndonesianCulture)}\nDetail Hijriyah tidak tersedia.";
+                ? LocalizationService.Format("{0}\nTanggal ini di luar cakupan tabel KHGT ({1}-{2} H); detail Hijriyah tidak ditampilkan.", date.ToString("dddd, d MMMM yyyy", CurrentUiCulture), NativePrayerCore.KhgtFirstYear, NativePrayerCore.KhgtLastYear)
+                : LocalizationService.Format("{0}\nDetail Hijriyah tidak tersedia.", date.ToString("dddd, d MMMM yyyy", CurrentUiCulture));
         }
     }
 
@@ -1098,11 +1228,11 @@ public partial class MainWindow : Window
     {
         _selectedHijriDate = gregorianDate.Date;
         _hasHijriSelection = true;
-        string name = NativePrayerCore.HijriMonthName(month);
+        string name = LocalizedHijriMonth(month);
         IReadOnlyList<CalendarObservance> observances = NativePrayerCore.CalendarObservances(gregorianDate, GetHijriDateCorrectionDays(), UseKhgtCalendar);
-        string fullObservanceLine = observances.Count == 0 ? "" : "\nPenanda: " + string.Join("; ", observances.Select(item => item.Name));
-        string shortObservanceLine = observances.Count == 0 ? "" : "\nPenanda: " + string.Join("; ", observances.Select(item => item.ShortName));
-        string dateCaption = $"{day} {name} {year} H — {gregorianDate.ToString("dddd, d MMMM yyyy", IndonesianCulture)} M";
+        string fullObservanceLine = observances.Count == 0 ? "" : "\n" + LocalizationService.Format("Penanda: {0}", string.Join("; ", observances.Select(item => LocalizationService.T(item.Name))));
+        string shortObservanceLine = observances.Count == 0 ? "" : "\n" + LocalizationService.Format("Penanda: {0}", string.Join("; ", observances.Select(item => LocalizationService.T(item.ShortName))));
+        string dateCaption = $"{day} {name} {year} H — {gregorianDate.ToString("dddd, d MMMM yyyy", CurrentUiCulture)} M";
         HijriSelectedDateDetail.Text = dateCaption + shortObservanceLine;
         AutomationProperties.SetName(HijriSelectedDateDetail, dateCaption + "\n" + CurrentCalendarSourceNote() + fullObservanceLine);
         UpdateHijriSelection();
@@ -1247,10 +1377,10 @@ public partial class MainWindow : Window
     private static string CalendarSourceNote(bool useKhgt, int correctionDays)
     {
         string note = useKhgt
-            ? $"Kalender Hijriyah KHGT (perkiraan) dari tabel resmi Muhammadiyah {NativePrayerCore.KhgtFirstYear}–{NativePrayerCore.KhgtLastYear} H; penetapan resmi tetap milik otoritas."
-            : "Perkiraan kalender sipil/tabular, bukan penetapan resmi. Ikuti hasil rukyat atau otoritas setempat.";
+            ? LocalizationService.Format("Kalender Hijriyah KHGT (perkiraan) dari tabel resmi Muhammadiyah {0}-{1} H; penetapan resmi tetap milik otoritas.", NativePrayerCore.KhgtFirstYear, NativePrayerCore.KhgtLastYear)
+            : LocalizationService.T("Perkiraan kalender sipil/tabular, bukan penetapan resmi. Ikuti hasil rukyat atau otoritas setempat.");
         if (correctionDays != 0)
-            note += $" Digeser {correctionDays:+0;-0} hari dari sumber kalender.";
+            note += " " + LocalizationService.Format("Digeser {0} hari dari sumber kalender.", correctionDays.ToString("+0;-0", CultureInfo.InvariantCulture));
         return note;
     }
 
@@ -1318,11 +1448,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Loads current settings into the settings form controls.</summary>
+    /// <summary>Shows the default reminder message in the active language while keeping custom messages untouched.</summary>
+    private void ApplyReminderMessageDisplay()
+    {
+        if (_settings.ReminderMessage == AppSettings.DefaultReminderMessage)
+        {
+            string localizedDefault = LocalizationService.T(AppSettings.DefaultReminderMessage);
+            ReminderMessageBox.Text = localizedDefault;
+            _displayedDefaultReminder = localizedDefault;
+        }
+        else
+        {
+            ReminderMessageBox.Text = _settings.ReminderMessage;
+            _displayedDefaultReminder = null;
+        }
+    }
+
     private void PopulateSettingsForm()
     {
         _locationRequestVersion++;
         CloseLocationSuggestions();
         OfflineReverseGeocodeStatus.Text = string.Empty;
+        if (_overlayOpen) ForceCloseColorOverlay();
         _loadingSettings = true;
         try
         {
@@ -1349,7 +1496,7 @@ public partial class MainWindow : Window
             CorrectionIshaBox.Text = Correction("Isha");
             ReminderEnabledCheckBox.IsChecked = _settings.RemindersEnabled;
             SelectNumericComboValue(ReminderMinutesBox, _settings.ReminderMinutes, "menit");
-            ReminderMessageBox.Text = _settings.ReminderMessage;
+            ApplyReminderMessageDisplay();
             SunnahFastingReminderCheckBox.IsChecked = _settings.SunnahFastingReminderEnabled;
             PublicHolidayReminderCheckBox.IsChecked = _settings.PublicHolidayReminderEnabled;
             IslamicHolidayReminderCheckBox.IsChecked = _settings.IslamicHolidayReminderEnabled;
@@ -1365,6 +1512,7 @@ public partial class MainWindow : Window
             ReminderRepeatSecondsBox.Text = _settings.ReminderRepeatSeconds.ToString(CultureInfo.InvariantCulture);
             SelectNumericComboValue(ReminderRepeatCountBox, _settings.ReminderRepeatCount, "kali");
             WidgetEnabledCheckBox.IsChecked = _settings.WidgetEnabled;
+            WidgetAllScreensCheckBox.IsChecked = _settings.WidgetShowOnAllScreens;
             WidgetModeBox.SelectedItem = WidgetModeBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => string.Equals(item.Tag as string, _settings.WidgetMode, StringComparison.OrdinalIgnoreCase));
             WidgetMotionBox.SelectedItem = WidgetMotionBox.Items.OfType<ComboBoxItem>()
@@ -1374,6 +1522,26 @@ public partial class MainWindow : Window
             WidgetAlwaysOnTopCheckBox.IsChecked = _settings.WidgetAlwaysOnTop;
             WidgetClickThroughCheckBox.IsChecked = _settings.WidgetClickThrough;
             WidgetAutoHideCheckBox.IsChecked = _settings.WidgetAutoHideOnHover;
+            WidgetOpacitySlider.Value = WidgetSettingsLogic.NormalizeOpacityPercent(_settings.WidgetOpacityPercent);
+            WidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(_settings.WidgetOpacityPercent);
+            TaskbarWidgetOpacitySlider.Value = WidgetSettingsLogic.NormalizeOpacityPercent(_settings.TaskbarWidgetOpacityPercent);
+            TaskbarWidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(_settings.TaskbarWidgetOpacityPercent);
+            _formWidgetTextMode = WidgetTextColorLogic.NormalizeMode(_settings.WidgetTextMode);
+            _formWidgetTextColor = WidgetTextColorLogic.NormalizeHexColor(_settings.WidgetTextColor);
+            _formWidgetBackgroundMode = WidgetTextColorLogic.NormalizeBackgroundMode(_settings.WidgetBackgroundMode);
+            _formWidgetBackgroundColor = WidgetTextColorLogic.NormalizeHexColor(_settings.WidgetBackgroundColor);
+            _formWidgetBackgroundEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(_settings.WidgetBackgroundEffect);
+            _formTaskbarTextMode = WidgetTextColorLogic.NormalizeMode(_settings.TaskbarWidgetTextMode);
+            _formTaskbarTextColor = WidgetTextColorLogic.NormalizeHexColor(_settings.TaskbarWidgetTextColor);
+            _formTaskbarBackgroundMode = WidgetTextColorLogic.NormalizeBackgroundMode(_settings.TaskbarWidgetBackgroundMode);
+            _formTaskbarBackgroundColor = WidgetTextColorLogic.NormalizeHexColor(_settings.TaskbarWidgetBackgroundColor);
+            _formTaskbarBackgroundEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(_settings.TaskbarWidgetBackgroundEffect);
+            TaskbarWidgetAllScreensCheckBox.IsChecked =
+                TaskbarPanelPolicy.NormalizeScreenMode(_settings.TaskbarWidgetMonitorMode) == TaskbarScreenMode.All;
+            TaskbarWidgetHostModeBox.SelectedItem = TaskbarWidgetHostModeBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string,
+                    TaskbarPanelPolicy.NormalizeHostModeToken(_settings.TaskbarWidgetHostMode),
+                    StringComparison.OrdinalIgnoreCase));
             ThemeBox.SelectedItem = ThemeBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => string.Equals(item.Tag as string, _settings.ThemeId, StringComparison.OrdinalIgnoreCase));
             DhuhaAfterSunriseBox.Text = _settings.DhuhaAfterSunriseMinutes.ToString(CultureInfo.InvariantCulture);
@@ -1402,6 +1570,7 @@ public partial class MainWindow : Window
         finally { _loadingSettings = false; }
         UpdateOfflineDataControls();
         UpdateWidgetOptionStates();
+        UpdateWidgetAppearanceSummaries();
         UpdateStartupOptionStates();
         CalendarSourceHelp.Text = CalendarSourceNote(_settings.UsesKhgtCalendar, _settings.HijriDateCorrectionDays);
         RefreshSettingsSchedulePreview();
@@ -1562,6 +1731,11 @@ public partial class MainWindow : Window
     {
         if (_loadingSettings) return;
         UpdateWidgetOptionStates();
+        if (_overlayOpen && !_overlayForTaskbar)
+        {
+            SelectOverlayPreviewMode((WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag as string);
+            RefreshOverlayPreview();
+        }
         ApplyWidgetAppearancePreview();
     }
 
@@ -1570,8 +1744,9 @@ public partial class MainWindow : Window
     /// <param name="e">Routed event arguments.</param>
     private void WidgetPreviewOptions_Changed(object sender, RoutedEventArgs e)
     {
-        if (!_loadingSettings)
-            ApplyWidgetAppearancePreview();
+        if (_loadingSettings) return;
+        if (_overlayOpen && !_overlayForTaskbar) UpdateOverlayPreviewMotionState();
+        ApplyWidgetAppearancePreview();
     }
 
     /// <summary>Computes the widget appearance from the form and forwards it to the app for live preview.</summary>
@@ -1583,7 +1758,1093 @@ public partial class MainWindow : Window
         _applyWidgetAppearancePreview(
             WidgetEnabledCheckBox.IsChecked == true, mode, motion, position,
             WidgetAlwaysOnTopCheckBox.IsChecked == true, WidgetClickThroughCheckBox.IsChecked == true,
-            WidgetAutoHideCheckBox.IsChecked == true);
+            WidgetAutoHideCheckBox.IsChecked == true, WidgetAllScreensCheckBox.IsChecked == true,
+            SelectedWidgetOpacityPercent);
+    }
+
+    private readonly record struct OverlayAppearanceState(
+        string TextMode, string TextColor, string BackgroundMode, string BackgroundColor,
+        string Effect, int OpacityPercent, bool AcrylicActive, Color Tint,
+        Color EffectiveBackground, WidgetTextColors Colors, double Contrast);
+
+    private string FormOverlayTextMode
+    {
+        get => _overlayForTaskbar ? _formTaskbarTextMode : _formWidgetTextMode;
+        set
+        {
+            string normalized = WidgetTextColorLogic.NormalizeMode(value);
+            if (_overlayForTaskbar) _formTaskbarTextMode = normalized; else _formWidgetTextMode = normalized;
+        }
+    }
+
+    private string FormOverlayTextColor
+    {
+        get => _overlayForTaskbar ? _formTaskbarTextColor : _formWidgetTextColor;
+        set
+        {
+            string normalized = WidgetTextColorLogic.NormalizeHexColor(value);
+            if (_overlayForTaskbar) _formTaskbarTextColor = normalized; else _formWidgetTextColor = normalized;
+        }
+    }
+
+    private string FormOverlayBackgroundMode
+    {
+        get => _overlayForTaskbar ? _formTaskbarBackgroundMode : _formWidgetBackgroundMode;
+        set
+        {
+            string normalized = WidgetTextColorLogic.NormalizeBackgroundMode(value);
+            if (_overlayForTaskbar) _formTaskbarBackgroundMode = normalized; else _formWidgetBackgroundMode = normalized;
+        }
+    }
+
+    private string FormOverlayBackgroundColor
+    {
+        get => _overlayForTaskbar ? _formTaskbarBackgroundColor : _formWidgetBackgroundColor;
+        set
+        {
+            string normalized = WidgetTextColorLogic.NormalizeHexColor(value);
+            if (_overlayForTaskbar) _formTaskbarBackgroundColor = normalized; else _formWidgetBackgroundColor = normalized;
+        }
+    }
+
+    private string FormOverlayEffect
+    {
+        get => _overlayForTaskbar ? _formTaskbarBackgroundEffect : _formWidgetBackgroundEffect;
+        set
+        {
+            string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(value);
+            if (_overlayForTaskbar) _formTaskbarBackgroundEffect = normalized; else _formWidgetBackgroundEffect = normalized;
+        }
+    }
+
+    private int FormOverlayOpacityPercent =>
+        _overlayForTaskbar ? SelectedTaskbarWidgetOpacityPercent : SelectedWidgetOpacityPercent;
+
+    /// <summary>Initializes the shared overlay palette and preview host once after XAML load.</summary>
+    private void InitializeColorOverlayPalettes()
+    {
+        if (OverlayTextPalettePanel is null || OverlayBackgroundPalettePanel is null) return;
+        foreach (string hex in OverlayPalette)
+        {
+            OverlayTextPalettePanel.Children.Add(CreateOverlayPaletteButton(hex, "ColorOverlayTextSwatch_" + hex.TrimStart('#')));
+            OverlayBackgroundPalettePanel.Children.Add(CreateOverlayPaletteButton(hex, "ColorOverlayBackgroundSwatch_" + hex.TrimStart('#')));
+        }
+    }
+
+    private Button CreateOverlayPaletteButton(string hex, string automationId)
+    {
+        Color color = WidgetTextColorLogic.FromHex(hex);
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        var swatch = new Button
+        {
+            Tag = hex,
+            Style = (Style)FindResource("OverlaySwatchButton"),
+            Background = brush,
+            ToolTip = hex
+        };
+        AutomationProperties.SetAutomationId(swatch, automationId);
+        AutomationProperties.SetName(swatch, hex);
+        swatch.Click += OverlayPaletteSwatch_Click;
+        return swatch;
+    }
+
+    /// <summary>Opens the sticky color overlay for the desktop widget flow.</summary>
+    private void WidgetColorSettings_Click(object sender, RoutedEventArgs e) => OpenColorOverlay(taskbar: false);
+
+    /// <summary>Opens the sticky color overlay for the taskbar widget flow.</summary>
+    private void TaskbarWidgetColorSettings_Click(object sender, RoutedEventArgs e) => OpenColorOverlay(taskbar: true);
+
+    private void OpenColorOverlay(bool taskbar)
+    {
+        if (_overlayOpen) CloseColorOverlay(revert: true);
+        _overlayForTaskbar = taskbar;
+        _overlayOpen = true;
+        _overlayBackdrop = "wallpaper";
+        _overlayPreviewMode = taskbar
+            ? "taskbar"
+            : WidgetSettingsLogic.NormalizeMode((WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag as string);
+        _overlayBackup = new ColorOverlayBackup(FormOverlayTextMode, FormOverlayTextColor,
+            FormOverlayBackgroundMode, FormOverlayBackgroundColor, FormOverlayEffect, FormOverlayOpacityPercent);
+        LoadWidgetPreviewSample();
+        BuildOverlayPreviewVisuals();
+        ConfigureColorOverlayView();
+        RefreshOverlayControlsFromForm();
+        RefreshOverlayPreview();
+        UpdateOverlayValidation();
+        ClearOverlayEyedropperError();
+        WidgetColorOverlay.Visibility = Visibility.Visible;
+        SaveSettingsButton.IsDefault = false;
+        OverlayApplyButton.IsDefault = true;
+        OverlayApplyButton.Focus();
+    }
+
+    private void OverlayApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!ValidateOverlayForCommit()) return;
+        CloseColorOverlay(revert: false);
+        UpdateWidgetAppearanceSummaries();
+    }
+
+    private void OverlayCancelButton_Click(object sender, RoutedEventArgs e) => CloseColorOverlay(revert: true);
+
+    private void OverlayCloseButton_Click(object sender, RoutedEventArgs e) => CloseColorOverlay(revert: true);
+
+    private void WidgetColorOverlay_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        CloseColorOverlay(revert: true);
+        e.Handled = true;
+    }
+
+    /// <summary>Closes the overlay and optionally restores the pre-open target colors, opacity, and effect.</summary>
+    private void CloseColorOverlay(bool revert)
+    {
+        if (!_overlayOpen) return;
+        _overlayOpen = false;
+        if (revert)
+        {
+            FormOverlayTextMode = _overlayBackup.TextMode;
+            FormOverlayTextColor = _overlayBackup.TextColor;
+            FormOverlayBackgroundMode = _overlayBackup.BackgroundMode;
+            FormOverlayBackgroundColor = _overlayBackup.BackgroundColor;
+            FormOverlayEffect = _overlayBackup.Effect;
+            int percent = WidgetSettingsLogic.NormalizeOpacityPercent(_overlayBackup.OpacityPercent);
+            _overlaySyncing = true;
+            try
+            {
+                if (_overlayForTaskbar)
+                {
+                    TaskbarWidgetOpacitySlider.Value = percent;
+                    TaskbarWidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+                }
+                else
+                {
+                    WidgetOpacitySlider.Value = percent;
+                    WidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+                }
+            }
+            finally { _overlaySyncing = false; }
+            UpdateWidgetAppearanceSummaries();
+            ApplyOverlayLivePreview();
+        }
+        ForceCloseColorOverlay();
+    }
+
+    /// <summary>Hides the overlay without reverting; used by Apply, terminal close, and form reload.</summary>
+    private void ForceCloseColorOverlay()
+    {
+        ClearOverlayEyedropperError();
+        WidgetColorOverlay.Visibility = Visibility.Collapsed;
+        _overlaySyncing = false;
+        if (OverlayApplyButton is not null) OverlayApplyButton.IsDefault = false;
+        if (SaveSettingsButton is not null) SaveSettingsButton.IsDefault = true;
+        if (_overlayForTaskbar) TaskbarWidgetColorSettingsButton?.Focus(); else WidgetColorSettingsButton?.Focus();
+    }
+
+    private void ConfigureColorOverlayView()
+    {
+        OverlayTitleText.Text = LocalizationService.T(_overlayForTaskbar
+            ? "Atur warna widget taskbar" : "Atur warna widget desktop");
+        OverlayCloseButton.Content = LocalizationService.T("Tutup");
+        OverlayCloseButton.ToolTip = LocalizationService.T("Tutup pengaturan warna dan batalkan perubahan.");
+        AutomationProperties.SetName(OverlayCloseButton, LocalizationService.T("Tutup pengaturan warna"));
+        OverlayPreviewCaption.Text = LocalizationService.T(_overlayForTaskbar
+            ? "Pratinjau widget taskbar" : "Pratinjau widget desktop");
+        OverlayPreviewModeTabs.Visibility = _overlayForTaskbar ? Visibility.Collapsed : Visibility.Visible;
+        OverlayTaskbarPreviewArea.Visibility = _overlayForTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        if (!_overlayForTaskbar) SelectOverlayPreviewMode(_overlayPreviewMode);
+        UpdateOverlayBackdropButtons();
+        UpdateOverlayPreviewMotionState();
+    }
+
+    private void SelectOverlayPreviewMode(string? mode)
+    {
+        string normalized = WidgetSettingsLogic.NormalizeMode(mode);
+        _overlaySyncing = true;
+        try
+        {
+            OverlayPreviewModeTabs.SelectedIndex = normalized switch
+            {
+                "minimalist" => 1,
+                "detail" => 2,
+                _ => 0
+            };
+        }
+        finally { _overlaySyncing = false; }
+        _overlayPreviewMode = normalized;
+        UpdateOverlayPreviewMotionState();
+    }
+
+    private void OverlayPreviewModeTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_overlaySyncing || !_overlayOpen) return;
+        if (OverlayPreviewModeTabs.SelectedItem is not TabItem { Tag: string mode }) return;
+        _overlayPreviewMode = WidgetSettingsLogic.NormalizeMode(mode);
+        UpdateOverlayPreviewMotionState();
+        RefreshOverlayPreview();
+    }
+
+    private void UpdateOverlayPreviewMotionState()
+    {
+        bool marquee = !_overlayForTaskbar && _overlayPreviewMode == "essential" &&
+            string.Equals((WidgetMotionBox.SelectedItem as ComboBoxItem)?.Tag as string,
+                "marquee", StringComparison.OrdinalIgnoreCase);
+        OverlayPreviewMotionLabel.Visibility = marquee ? Visibility.Visible : Visibility.Collapsed;
+        if (marquee) OverlayPreviewMotionLabel.Text = LocalizationService.T("Berjalan (marquee)");
+    }
+
+    private void UpdateOverlayBackdropButtons()
+    {
+        foreach (Button button in new[]
+                 {
+                     OverlayBackdropWallpaperButton, OverlayBackdropLightButton,
+                     OverlayBackdropDarkButton, OverlayBackdropCheckerButton
+                 })
+        {
+            bool selected = string.Equals(button.Tag as string, _overlayBackdrop, StringComparison.OrdinalIgnoreCase);
+            OverlaySelection.SetIsSelected(button, selected);
+            button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    private void OverlayBackdropButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_overlayOpen || sender is not Button { Tag: string tag }) return;
+        _overlayBackdrop = tag is "light" or "dark" or "checker" ? tag : "wallpaper";
+        UpdateOverlayBackdropButtons();
+        RefreshOverlayControlsFromForm();
+        RefreshOverlayPreview();
+    }
+
+    private void OverlayPaletteSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_overlayOpen || sender is not Button { Tag: string tag } button) return;
+        string hex = WidgetTextColorLogic.NormalizeHexColor(tag);
+        if (hex.Length != 7) return;
+        bool forText = OverlayTextPalettePanel.Children.Contains(button);
+        if (forText)
+        {
+            if (SelectedTextMode(OverlayTextModeBox) != WidgetTextColorLogic.ModeCustom)
+                SelectOverlayComboTag(OverlayTextModeBox, WidgetTextColorLogic.ModeCustom);
+            SetOverlayTextCustomColor(hex, resetBrightness: true);
+        }
+        else
+        {
+            if (SelectedBackgroundMode(OverlayBackgroundModeBox) != WidgetTextColorLogic.BackgroundModeCustom)
+                SelectOverlayComboTag(OverlayBackgroundModeBox, WidgetTextColorLogic.BackgroundModeCustom);
+            SetOverlayBackgroundCustomColor(hex, resetBrightness: true);
+        }
+    }
+
+    private void OverlayTextModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_overlaySyncing || !_overlayOpen) return;
+        string mode = SelectedTextMode(OverlayTextModeBox);
+        FormOverlayTextMode = mode;
+        OverlayAppearanceState state = ComputeOverlayAppearance();
+        if (mode == WidgetTextColorLogic.ModeCustom)
+        {
+            string custom = WidgetTextColorLogic.NormalizeHexColor(FormOverlayTextColor);
+            if (custom.Length != 7) custom = WidgetTextColorLogic.NormalizeHexColor(_overlayTextBaseHex);
+            if (custom.Length != 7) custom = WidgetTextColorLogic.DefaultCustomColor;
+            FormOverlayTextColor = custom;
+            _overlayTextBaseHex = custom;
+            SetOverlayColorBoxAndBrightness(forText: true, custom);
+        }
+        else
+        {
+            string display = WidgetTextColorLogic.ToHexColor(state.Colors.Primary);
+            _overlayTextBaseHex = display;
+            SetOverlayColorBoxAndBrightness(forText: true, display);
+        }
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void OverlayBackgroundModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_overlaySyncing || !_overlayOpen) return;
+        string mode = SelectedBackgroundMode(OverlayBackgroundModeBox);
+        FormOverlayBackgroundMode = mode;
+        OverlayAppearanceState state = ComputeOverlayAppearance();
+        if (mode == WidgetTextColorLogic.BackgroundModeCustom)
+        {
+            string custom = WidgetTextColorLogic.NormalizeHexColor(FormOverlayBackgroundColor);
+            if (custom.Length != 7) custom = WidgetTextColorLogic.NormalizeHexColor(_overlayBackgroundBaseHex);
+            if (custom.Length != 7) custom = WidgetTextColorLogic.ToHexColor(state.Tint);
+            FormOverlayBackgroundColor = custom;
+            _overlayBackgroundBaseHex = custom;
+            SetOverlayColorBoxAndBrightness(forText: false, custom);
+        }
+        else
+        {
+            string display = WidgetTextColorLogic.ToHexColor(state.Tint);
+            _overlayBackgroundBaseHex = display;
+            SetOverlayColorBoxAndBrightness(forText: false, display);
+        }
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void OverlayEffectBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_overlaySyncing || !_overlayOpen) return;
+        FormOverlayEffect = SelectedEffect(OverlayEffectBox);
+        RefreshOverlayControlsFromForm();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void OverlayOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayOpacityValueLabel is null || _overlaySyncing || !_overlayOpen) return;
+        int percent = WidgetSettingsLogic.NormalizeOpacityPercent((int)Math.Round(e.NewValue));
+        OverlayOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+        _overlaySyncing = true;
+        try
+        {
+            if (_overlayForTaskbar)
+            {
+                TaskbarWidgetOpacitySlider.Value = percent;
+                TaskbarWidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+            }
+            else
+            {
+                WidgetOpacitySlider.Value = percent;
+                WidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+            }
+        }
+        finally { _overlaySyncing = false; }
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void OverlayTextBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayTextBrightnessValueLabel is null || _overlaySyncing || !_overlayOpen) return;
+        ApplyOverlayBrightness(forText: true, e.NewValue);
+    }
+
+    private void OverlayBackgroundBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayBackgroundBrightnessValueLabel is null || _overlaySyncing || !_overlayOpen) return;
+        ApplyOverlayBrightness(forText: false, e.NewValue);
+    }
+
+    private void ApplyOverlayBrightness(bool forText, double value)
+    {
+        int percent = Math.Clamp((int)Math.Round(value), 20, 100);
+        if (forText) OverlayTextBrightnessValueLabel.Text = percent + "%";
+        else OverlayBackgroundBrightnessValueLabel.Text = percent + "%";
+        string mode = forText ? SelectedTextMode(OverlayTextModeBox) : SelectedBackgroundMode(OverlayBackgroundModeBox);
+        if (mode != (forText ? WidgetTextColorLogic.ModeCustom : WidgetTextColorLogic.BackgroundModeCustom)) return;
+        string baseHex = forText ? _overlayTextBaseHex : _overlayBackgroundBaseHex;
+        string hex = WidgetTextColorLogic.ToHexColor(
+            WidgetTextColorLogic.ScaleBrightness(WidgetTextColorLogic.FromHex(baseHex), percent / 100.0));
+        if (forText) FormOverlayTextColor = hex; else FormOverlayBackgroundColor = hex;
+        _overlaySyncing = true;
+        try
+        {
+            if (forText) OverlayTextColorBox.Text = hex; else OverlayBackgroundColorBox.Text = hex;
+        }
+        finally { _overlaySyncing = false; }
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void OverlayColorBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_overlaySyncing || !_overlayOpen) return;
+        bool forText = ReferenceEquals(sender, OverlayTextColorBox);
+        string mode = forText ? SelectedTextMode(OverlayTextModeBox) : SelectedBackgroundMode(OverlayBackgroundModeBox);
+        string customMode = forText ? WidgetTextColorLogic.ModeCustom : WidgetTextColorLogic.BackgroundModeCustom;
+        TextBox box = forText ? OverlayTextColorBox : OverlayBackgroundColorBox;
+        string normalized = WidgetTextColorLogic.NormalizeHexColor(box.Text);
+        if (mode != customMode || normalized.Length != 7)
+        {
+            UpdateOverlayColorControlsState();
+            UpdateOverlayValidation();
+            return;
+        }
+        if (forText)
+        {
+            _overlayTextBaseHex = normalized;
+            FormOverlayTextColor = normalized;
+        }
+        else
+        {
+            _overlayBackgroundBaseHex = normalized;
+            FormOverlayBackgroundColor = normalized;
+        }
+        _overlaySyncing = true;
+        try
+        {
+            if (forText)
+            {
+                OverlayTextBrightnessSlider.Value = 100;
+                OverlayTextBrightnessValueLabel.Text = "100%";
+            }
+            else
+            {
+                OverlayBackgroundBrightnessSlider.Value = 100;
+                OverlayBackgroundBrightnessValueLabel.Text = "100%";
+            }
+        }
+        finally { _overlaySyncing = false; }
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    /// <summary>Runs the screen eyedropper for the text or background draft while keeping the overlay open.</summary>
+    /// <param name="sender">Clicked pipette button whose Tag names the target.</param>
+    /// <param name="e">Routed event arguments.</param>
+    private void OverlayEyedropperButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_overlayOpen || sender is not Button { Tag: string tag } button) return;
+        bool forText = string.Equals(tag, "text", StringComparison.Ordinal);
+        if (_eyedropperInProgress) return;
+        _eyedropperInProgress = true;
+        ClearOverlayEyedropperError();
+        bool visibleBefore = IsVisible;
+        WindowState stateBefore = WindowState;
+        OverlayTextEyedropperButton.IsEnabled = false;
+        OverlayBackgroundEyedropperButton.IsEnabled = false;
+        try
+        {
+            if (visibleBefore)
+            {
+                Hide();
+                // Let WPF finish hiding the window before DWM composes the desktop to capture.
+                Dispatcher.Invoke(DispatcherPriority.Render, new Action(() => { }));
+                DesktopEyedropper.FlushCompositor();
+            }
+            EyedropperResult result = _screenEyedropperOverride is { } overridePicker
+                ? overridePicker(forText)
+                : DesktopEyedropper.PickColor();
+            if (result.IsPicked)
+                ApplyPickedOverlayColor(forText, result.HexColor);
+            else if (result.Outcome == EyedropperOutcome.CaptureFailed)
+                ShowOverlayEyedropperError("Warna tidak dapat diambil. Layar tidak dapat ditangkap.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logSettingsError("settings.eyedropper", ex);
+            ShowOverlayEyedropperError("Warna tidak dapat diambil. Layar tidak dapat ditangkap.");
+        }
+        finally
+        {
+            if (visibleBefore && !IsVisible)
+            {
+                Show();
+                if (stateBefore != WindowState.Minimized && WindowState != stateBefore)
+                    WindowState = stateBefore;
+            }
+            _eyedropperInProgress = false;
+            if (OverlayTextEyedropperButton is not null) OverlayTextEyedropperButton.IsEnabled = true;
+            if (OverlayBackgroundEyedropperButton is not null) OverlayBackgroundEyedropperButton.IsEnabled = true;
+            if (_overlayOpen) button.Focus();
+        }
+    }
+
+    /// <summary>Commits a picked hex color to one overlay target and switches that target to Kustom.</summary>
+    /// <param name="forText">True for the text color, false for the background color.</param>
+    /// <param name="hexColor">Picked uppercase <c>#RRGGBB</c> color.</param>
+    private void ApplyPickedOverlayColor(bool forText, string hexColor)
+    {
+        if (!_overlayOpen) return;
+        string normalized = WidgetTextColorLogic.NormalizeHexColor(hexColor);
+        if (normalized.Length != 7) return;
+        ClearOverlayEyedropperError();
+        _overlaySyncing = true;
+        try
+        {
+            if (forText)
+            {
+                SelectOverlayComboTag(OverlayTextModeBox, WidgetTextColorLogic.ModeCustom);
+                FormOverlayTextMode = WidgetTextColorLogic.ModeCustom;
+            }
+            else
+            {
+                SelectOverlayComboTag(OverlayBackgroundModeBox, WidgetTextColorLogic.BackgroundModeCustom);
+                FormOverlayBackgroundMode = WidgetTextColorLogic.BackgroundModeCustom;
+            }
+        }
+        finally { _overlaySyncing = false; }
+        if (forText) SetOverlayTextCustomColor(normalized, resetBrightness: true);
+        else SetOverlayBackgroundCustomColor(normalized, resetBrightness: true);
+    }
+
+    /// <summary>Shows a localized capture error without changing any draft color.</summary>
+    /// <param name="source">Canonical Indonesian error text used as the translation key.</param>
+    private void ShowOverlayEyedropperError(string source)
+    {
+        _overlayEyedropperErrorSource = source;
+        if (OverlayEyedropperError is null) return;
+        OverlayEyedropperError.Text = LocalizationService.T(source);
+        OverlayEyedropperError.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Clears any visible screen eyedropper error.</summary>
+    private void ClearOverlayEyedropperError()
+    {
+        _overlayEyedropperErrorSource = null;
+        if (OverlayEyedropperError is null) return;
+        OverlayEyedropperError.Text = string.Empty;
+        OverlayEyedropperError.Visibility = Visibility.Collapsed;
+    }
+
+    private void SetOverlayTextCustomColor(string hex, bool resetBrightness)
+    {
+        _overlayTextBaseHex = hex;
+        FormOverlayTextColor = hex;
+        SetOverlayColorBoxAndBrightness(forText: true, hex, resetBrightness);
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void SetOverlayBackgroundCustomColor(string hex, bool resetBrightness)
+    {
+        _overlayBackgroundBaseHex = hex;
+        FormOverlayBackgroundColor = hex;
+        SetOverlayColorBoxAndBrightness(forText: false, hex, resetBrightness);
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+        RefreshOverlayPreview();
+        ApplyOverlayLivePreview();
+    }
+
+    private void SetOverlayColorBoxAndBrightness(bool forText, string hex, bool resetBrightness = true)
+    {
+        _overlaySyncing = true;
+        try
+        {
+            if (forText)
+            {
+                if (resetBrightness)
+                {
+                    OverlayTextBrightnessSlider.Value = 100;
+                    OverlayTextBrightnessValueLabel.Text = "100%";
+                }
+                OverlayTextColorBox.Text = hex;
+            }
+            else
+            {
+                if (resetBrightness)
+                {
+                    OverlayBackgroundBrightnessSlider.Value = 100;
+                    OverlayBackgroundBrightnessValueLabel.Text = "100%";
+                }
+                OverlayBackgroundColorBox.Text = hex;
+            }
+        }
+        finally { _overlaySyncing = false; }
+    }
+
+    private void RefreshOverlayControlsFromForm()
+    {
+        _overlaySyncing = true;
+        try
+        {
+            SelectOverlayComboTag(OverlayTextModeBox, FormOverlayTextMode);
+            SelectOverlayComboTag(OverlayBackgroundModeBox, FormOverlayBackgroundMode);
+            SelectOverlayComboTag(OverlayEffectBox, FormOverlayEffect);
+            int opacity = FormOverlayOpacityPercent;
+            OverlayOpacitySlider.Value = opacity;
+            OverlayOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(opacity);
+
+            OverlayAppearanceState state = ComputeOverlayAppearance();
+            string textHex = SelectedTextMode(OverlayTextModeBox) == WidgetTextColorLogic.ModeCustom
+                ? WidgetTextColorLogic.NormalizeHexColor(FormOverlayTextColor)
+                : WidgetTextColorLogic.ToHexColor(state.Colors.Primary);
+            if (textHex.Length != 7)
+            {
+                textHex = WidgetTextColorLogic.ToHexColor(state.Colors.Primary);
+                FormOverlayTextColor = textHex;
+            }
+            string backgroundHex = SelectedBackgroundMode(OverlayBackgroundModeBox) == WidgetTextColorLogic.BackgroundModeCustom
+                ? WidgetTextColorLogic.NormalizeHexColor(FormOverlayBackgroundColor)
+                : WidgetTextColorLogic.ToHexColor(state.Tint);
+            if (backgroundHex.Length != 7)
+            {
+                backgroundHex = WidgetTextColorLogic.ToHexColor(state.Tint);
+                FormOverlayBackgroundColor = backgroundHex;
+            }
+            _overlayTextBaseHex = textHex;
+            _overlayBackgroundBaseHex = backgroundHex;
+            OverlayTextBrightnessSlider.Value = 100;
+            OverlayTextBrightnessValueLabel.Text = "100%";
+            OverlayTextColorBox.Text = textHex;
+            OverlayBackgroundBrightnessSlider.Value = 100;
+            OverlayBackgroundBrightnessValueLabel.Text = "100%";
+            OverlayBackgroundColorBox.Text = backgroundHex;
+        }
+        finally { _overlaySyncing = false; }
+        UpdateOverlayColorControlsState();
+        UpdateOverlayValidation();
+    }
+
+    private static void SelectOverlayComboTag(ComboBox box, string tag)
+    {
+        box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
+            string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void UpdateOverlayColorControlsState()
+    {
+        bool textCustom = SelectedTextMode(OverlayTextModeBox) == WidgetTextColorLogic.ModeCustom;
+        bool backgroundCustom = SelectedBackgroundMode(OverlayBackgroundModeBox) == WidgetTextColorLogic.BackgroundModeCustom;
+        OverlayTextBrightnessSlider.IsEnabled = textCustom;
+        OverlayTextColorBox.IsEnabled = textCustom;
+        OverlayBackgroundBrightnessSlider.IsEnabled = backgroundCustom;
+        OverlayBackgroundColorBox.IsEnabled = backgroundCustom;
+        UpdateOverlaySwatch(OverlayTextColorSwatch, OverlayTextColorBox.Text, textCustom, _overlayTextBaseHex);
+        UpdateOverlaySwatch(OverlayBackgroundColorSwatch, OverlayBackgroundColorBox.Text, backgroundCustom, _overlayBackgroundBaseHex);
+        UpdateOverlayPaletteSelection(OverlayTextPalettePanel, textCustom, _overlayTextBaseHex);
+        UpdateOverlayPaletteSelection(OverlayBackgroundPalettePanel, backgroundCustom, _overlayBackgroundBaseHex);
+    }
+
+    private void UpdateOverlaySwatch(Border swatch, string hexText, bool custom, string baseHex)
+    {
+        string normalized = WidgetTextColorLogic.NormalizeHexColor(hexText);
+        if (WidgetTextColorLogic.TryParseColor(normalized, out Color color))
+        {
+            if (swatch.Background is SolidColorBrush current && current.Color == color && current.Opacity >= 1d) return;
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            swatch.Background = brush;
+        }
+        else if (!ReferenceEquals(swatch.Background, Brushes.Transparent))
+            swatch.Background = Brushes.Transparent;
+    }
+
+    private void UpdateOverlayPaletteSelection(WrapPanel panel, bool custom, string baseHex)
+    {
+        foreach (Button swatch in panel.Children.OfType<Button>())
+        {
+            bool selected = custom && string.Equals(swatch.Tag as string, baseHex, StringComparison.OrdinalIgnoreCase);
+            OverlaySelection.SetIsSelected(swatch, selected);
+        }
+    }
+
+    private void UpdateOverlayValidation()
+    {
+        bool textCustom = SelectedTextMode(OverlayTextModeBox) == WidgetTextColorLogic.ModeCustom;
+        bool backgroundCustom = SelectedBackgroundMode(OverlayBackgroundModeBox) == WidgetTextColorLogic.BackgroundModeCustom;
+        bool textValid = !textCustom || WidgetTextColorLogic.NormalizeHexColor(OverlayTextColorBox.Text).Length == 7;
+        bool backgroundValid = !backgroundCustom ||
+            WidgetTextColorLogic.NormalizeHexColor(OverlayBackgroundColorBox.Text).Length == 7;
+        OverlayTextColorError.Visibility = textCustom && !textValid ? Visibility.Visible : Visibility.Collapsed;
+        OverlayBackgroundColorError.Visibility = backgroundCustom && !backgroundValid
+            ? Visibility.Visible : Visibility.Collapsed;
+        OverlayApplyButton.IsEnabled = textValid && backgroundValid;
+    }
+
+    private bool ValidateOverlayForCommit()
+    {
+        UpdateOverlayValidation();
+        if (!OverlayApplyButton.IsEnabled) return false;
+        string textMode = SelectedTextMode(OverlayTextModeBox);
+        string backgroundMode = SelectedBackgroundMode(OverlayBackgroundModeBox);
+        if (textMode == WidgetTextColorLogic.ModeCustom)
+        {
+            string textHex = WidgetTextColorLogic.NormalizeHexColor(OverlayTextColorBox.Text);
+            if (textHex.Length != 7) return false;
+            FormOverlayTextColor = textHex;
+        }
+        if (backgroundMode == WidgetTextColorLogic.BackgroundModeCustom)
+        {
+            string backgroundHex = WidgetTextColorLogic.NormalizeHexColor(OverlayBackgroundColorBox.Text);
+            if (backgroundHex.Length != 7) return false;
+            FormOverlayBackgroundColor = backgroundHex;
+        }
+        return true;
+    }
+
+    private OverlayAppearanceState ComputeOverlayAppearance()
+    {
+        string textMode = FormOverlayTextMode;
+        string textColor = WidgetTextColorLogic.NormalizeHexColor(FormOverlayTextColor);
+        string backgroundMode = FormOverlayBackgroundMode;
+        string backgroundColor = WidgetTextColorLogic.NormalizeHexColor(FormOverlayBackgroundColor);
+        string effect = FormOverlayEffect;
+        int opacity = FormOverlayOpacityPercent;
+        Color tint = WidgetTextColorLogic.ResolveBackgroundColor(backgroundMode, backgroundColor,
+            ThemeManager.Current.WidgetBackground);
+        Color backdrop = OverlayBackdropColor(_overlayBackdrop);
+        bool acrylicActive = WidgetTextColorLogic.IsAcrylicActive(effect, WidgetGlassBackdrop.IsAvailable());
+        Color effective = WidgetTextColorLogic.EffectiveBackground(tint, backdrop, opacity, acrylicActive);
+        WidgetTextColors colors = WidgetTextColorLogic.Resolve(textMode, textColor, effective, ThemeManager.Current);
+        double contrast = WidgetTextColorLogic.ContrastRatio(colors.Primary, effective);
+        return new OverlayAppearanceState(textMode, textColor, backgroundMode, backgroundColor,
+            effect, opacity, acrylicActive, tint, effective, colors, contrast);
+    }
+
+    private void RefreshOverlayPreview()
+    {
+        if (!_overlayOpen) return;
+        OverlayAppearanceState state = ComputeOverlayAppearance();
+        Brush backdropBrush = OverlayBackdropBrush(_overlayBackdrop);
+        WidgetPreviewAppearance appearance = new(
+            state.EffectiveBackground,
+            WidgetTextColorLogic.FromHex(ThemeManager.Current.Border),
+            state.Colors.Primary, state.Colors.Secondary, state.Colors.Accent,
+            ThemeManager.Current.CornerRadius);
+        if (_overlayForTaskbar)
+        {
+            OverlayTaskbarPreviewArea.Background = backdropBrush;
+            _overlayTaskbarVisual?.ApplyAppearance(appearance);
+        }
+        else
+        {
+            foreach (Border backdrop in _overlayPreviewBackdrops)
+                backdrop.Background = backdropBrush;
+            // Only the visible tab needs a new visual tree appearance; hidden tabs refresh when selected.
+            int selected = OverlayPreviewModeTabs.SelectedIndex;
+            if (selected >= 0 && selected < _overlayPreviewVisuals.Length)
+                _overlayPreviewVisuals[selected]?.ApplyAppearance(appearance);
+        }
+        string statusKey = state.AcrylicActive
+            ? "Acrylic aktif"
+            : WidgetTextColorLogic.WantsAcrylic(state.Effect) ? "Acrylic tidak didukung" : "Transparan biasa";
+        OverlayEffectStatusText.Text = LocalizationService.T(statusKey);
+        OverlayOpacityStatusText.Text = LocalizationService.Format("Kepekatan {0}%", state.OpacityPercent);
+        OverlayContrastStatusText.Text = LocalizationService.Format("Kontras teks {0}:1",
+            state.Contrast.ToString("0.0", CultureInfo.InvariantCulture));
+        UpdateOverlayPreviewMotionState();
+    }
+
+    private static Color OverlayBackdropColor(string backdrop) => backdrop switch
+    {
+        "light" => Color.FromRgb(0xF1, 0xF5, 0xF9),
+        "dark" => Color.FromRgb(0x0F, 0x17, 0x2A),
+        "checker" => Color.FromRgb(0x94, 0xA3, 0xB8),
+        _ => Color.FromRgb(0x3A, 0x5A, 0x8C)
+    };
+
+    private Brush OverlayBackdropBrush(string backdrop)
+    {
+        if (_overlayBackdropBrushCache.TryGetValue(backdrop, out Brush? cached)) return cached;
+        Brush created = CreateOverlayBackdropBrush(backdrop);
+        _overlayBackdropBrushCache[backdrop] = created;
+        return created;
+    }
+
+    private static Brush CreateOverlayBackdropBrush(string backdrop)
+    {
+        if (backdrop == "checker")
+        {
+            var group = new DrawingGroup();
+            var light = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
+            var dark = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            group.Children.Add(new GeometryDrawing(light, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
+            group.Children.Add(new GeometryDrawing(dark, null, new RectangleGeometry(new Rect(0, 0, 12, 12))));
+            group.Children.Add(new GeometryDrawing(dark, null, new RectangleGeometry(new Rect(12, 12, 12, 12))));
+            group.Freeze();
+            var brush = new DrawingBrush(group)
+            {
+                TileMode = TileMode.Tile,
+                Viewport = new Rect(0, 0, 24, 24),
+                ViewportUnits = BrushMappingMode.Absolute
+            };
+            brush.Freeze();
+            return brush;
+        }
+        if (backdrop is "light" or "dark")
+        {
+            var solid = new SolidColorBrush(OverlayBackdropColor(backdrop));
+            solid.Freeze();
+            return solid;
+        }
+        var wallpaper = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1)
+        };
+        wallpaper.GradientStops.Add(new GradientStop(Color.FromRgb(0x1D, 0x4E, 0xD8), 0));
+        wallpaper.GradientStops.Add(new GradientStop(Color.FromRgb(0x7C, 0x3A, 0xED), 0.55));
+        wallpaper.GradientStops.Add(new GradientStop(Color.FromRgb(0xF5, 0x9E, 0x0B), 1));
+        wallpaper.Freeze();
+        return wallpaper;
+    }
+
+    private void BuildOverlayPreviewVisuals()
+    {
+        if (_overlayForTaskbar)
+        {
+            _overlayPreviewVisuals = [];
+            _overlayPreviewBackdrops = [];
+            _overlayTaskbarVisual = new WidgetPreviewVisual("taskbar", _overlayEntries, _overlaySampleNow,
+                _settings.LocationName, _settings.TimeZoneId, _settings.CalculationStandard);
+            OverlayTaskbarWidgetHost.Content = new Viewbox
+            {
+                Stretch = Stretch.Uniform,
+                StretchDirection = StretchDirection.DownOnly,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = _overlayTaskbarVisual
+            };
+            return;
+        }
+        OverlayTaskbarWidgetHost.Content = null;
+        _overlayTaskbarVisual = null;
+        string[] modes = ["essential", "minimalist", "detail"];
+        TabItem[] tabs = [OverlayPreviewEssentialTab, OverlayPreviewMinimalistTab, OverlayPreviewDetailTab];
+        var visuals = new List<WidgetPreviewVisual>();
+        var backdrops = new List<Border>();
+        for (int index = 0; index < modes.Length; index++)
+        {
+            var visual = new WidgetPreviewVisual(modes[index], _overlayEntries, _overlaySampleNow,
+                _settings.LocationName, _settings.TimeZoneId, _settings.CalculationStandard);
+            var viewbox = new Viewbox
+            {
+                Stretch = Stretch.Uniform,
+                StretchDirection = StretchDirection.DownOnly,
+                MaxHeight = 136,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = visual
+            };
+            var backdrop = new Border
+            {
+                Height = 150,
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10),
+                Child = viewbox
+            };
+            backdrop.SetResourceReference(Border.BorderBrushProperty, "AppBorderBrush");
+            tabs[index].Content = backdrop;
+            visuals.Add(visual);
+            backdrops.Add(backdrop);
+        }
+        _overlayPreviewVisuals = visuals.ToArray();
+        _overlayPreviewBackdrops = backdrops.ToArray();
+    }
+
+    private void LoadWidgetPreviewSample()
+    {
+        DateTime now;
+        try { now = GetLocationNow(); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            now = DateTime.Now;
+        }
+        IReadOnlyList<PrayerEntry> entries;
+        try { entries = PrayerScheduleService.ForDate(now.Date, _settings); }
+        catch (Exception ex) when (IsScheduleFailure(ex))
+        {
+            AppLogger.Write("settings.color-preview-schedule", ex);
+            entries = [];
+        }
+        if (entries.Count == 0) entries = FallbackPreviewEntries(now);
+        _overlayEntries = entries;
+        _overlaySampleNow = now;
+    }
+
+    private static IReadOnlyList<PrayerEntry> FallbackPreviewEntries(DateTime now)
+    {
+        PrayerEntry[] entries =
+        [
+            new("Fajr", LocalizationService.T("Subuh"), new TimeSpan(4, 30, 0)),
+            new("Sunrise", LocalizationService.T("Terbit"), new TimeSpan(5, 45, 0)),
+            new("Dhuha", LocalizationService.T("Duha"), new TimeSpan(6, 0, 0)),
+            new("Dhuhr", LocalizationService.T("Dzuhur"), new TimeSpan(12, 10, 0)),
+            new("Asr", LocalizationService.T("Ashar"), new TimeSpan(15, 20, 0)),
+            new("Maghrib", LocalizationService.T("Maghrib"), new TimeSpan(18, 5, 0)),
+            new("Isha", LocalizationService.T("Isya"), new TimeSpan(19, 15, 0))
+        ];
+        return entries;
+    }
+
+    /// <summary>Applies the overlay draft to the real widget and taskbar previews without saving.</summary>
+    private void ApplyOverlayLivePreview()
+    {
+        if (_loadingSettings) return;
+        if (_overlayForTaskbar)
+        {
+            _applyTaskbarOverlayAppearancePreview(
+                _formTaskbarTextMode, _formTaskbarTextColor,
+                _formTaskbarBackgroundMode, _formTaskbarBackgroundColor,
+                _formTaskbarBackgroundEffect,
+                TaskbarWidgetEnabledCheckBox.IsChecked == true,
+                SelectedTaskbarWidgetHostMode, SelectedTaskbarWidgetMonitorMode, SelectedTaskbarWidgetOpacityPercent);
+        }
+        else
+        {
+            string mode = (WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? _settings.WidgetMode;
+            string motion = (WidgetMotionBox.SelectedItem as ComboBoxItem)?.Tag as string ?? _settings.WidgetMotion;
+            string position = (WidgetPositionBox.SelectedItem as ComboBoxItem)?.Tag as string ?? _settings.WidgetPosition;
+            _applyWidgetOverlayAppearancePreview(
+                _formWidgetTextMode, _formWidgetTextColor,
+                _formWidgetBackgroundMode, _formWidgetBackgroundColor,
+                _formWidgetBackgroundEffect,
+                WidgetEnabledCheckBox.IsChecked == true, mode, motion, position,
+                WidgetAlwaysOnTopCheckBox.IsChecked == true, WidgetClickThroughCheckBox.IsChecked == true,
+                WidgetAutoHideCheckBox.IsChecked == true, WidgetAllScreensCheckBox.IsChecked == true,
+                SelectedWidgetOpacityPercent);
+        }
+    }
+
+    private void UpdateWidgetAppearanceSummaries()
+    {
+        if (WidgetAppearanceSummary is null || TaskbarWidgetAppearanceSummary is null ||
+            WidgetEffectSummary is null || TaskbarWidgetEffectSummary is null) return;
+        WidgetAppearanceSummary.Text = BuildColorSummary(_formWidgetTextMode, _formWidgetBackgroundMode);
+        WidgetEffectSummary.Text = LocalizationService.Format("Efek latar: {0}", EffectShortName(_formWidgetBackgroundEffect));
+        TaskbarWidgetAppearanceSummary.Text = BuildColorSummary(_formTaskbarTextMode, _formTaskbarBackgroundMode);
+        TaskbarWidgetEffectSummary.Text = LocalizationService.Format("Efek latar: {0}", EffectShortName(_formTaskbarBackgroundEffect));
+    }
+
+    private static string BuildColorSummary(string? textMode, string? backgroundMode)
+    {
+        string normalizedText = WidgetTextColorLogic.NormalizeMode(textMode);
+        string normalizedBackground = WidgetTextColorLogic.NormalizeBackgroundMode(backgroundMode);
+        if (normalizedText == WidgetTextColorLogic.ModeAuto &&
+            normalizedBackground == WidgetTextColorLogic.BackgroundModeTheme)
+            return LocalizationService.T("Warna teks & latar: Otomatis");
+        return LocalizationService.Format("Warna teks: {0} · Latar: {1}",
+            TextModeShortName(normalizedText), BackgroundModeShortName(normalizedBackground));
+    }
+
+    private static string TextModeShortName(string? mode) => WidgetTextColorLogic.NormalizeMode(mode) switch
+    {
+        WidgetTextColorLogic.ModeTheme => LocalizationService.T("Ikuti tema"),
+        WidgetTextColorLogic.ModeCustom => LocalizationService.T("Kustom"),
+        _ => LocalizationService.T("Otomatis")
+    };
+
+    private static string BackgroundModeShortName(string? mode) =>
+        WidgetTextColorLogic.NormalizeBackgroundMode(mode) == WidgetTextColorLogic.BackgroundModeCustom
+            ? LocalizationService.T("Kustom")
+            : LocalizationService.T("Ikuti tema");
+
+    private static string EffectShortName(string? effect) => WidgetTextColorLogic.NormalizeBackgroundEffect(effect) switch
+    {
+        WidgetTextColorLogic.BackgroundEffectAcrylic => LocalizationService.T("Acrylic / blur"),
+        WidgetTextColorLogic.BackgroundEffectPlain => LocalizationService.T("Transparan biasa (tanpa blur)"),
+        _ => LocalizationService.T("Otomatis")
+    };
+
+    /// <summary>Re-applies localized dynamic overlay text after a language change while the overlay is open.</summary>
+    private void RefreshColorOverlayLanguageState()
+    {
+        if (!_overlayOpen) return;
+        LoadWidgetPreviewSample();
+        BuildOverlayPreviewVisuals();
+        ConfigureColorOverlayView();
+        RefreshOverlayControlsFromForm();
+        RefreshOverlayPreview();
+        UpdateOverlayValidation();
+        if (_overlayEyedropperErrorSource is { } errorSource && OverlayEyedropperError is not null)
+        {
+            OverlayEyedropperError.Text = LocalizationService.T(errorSource);
+            OverlayEyedropperError.Visibility = Visibility.Visible;
+        }
+    }
+
+    private static string SelectedTextMode(ComboBox modeBox) =>
+        WidgetTextColorLogic.NormalizeMode((modeBox.SelectedItem as ComboBoxItem)?.Tag as string);
+
+    private static string SelectedBackgroundMode(ComboBox modeBox) =>
+        WidgetTextColorLogic.NormalizeBackgroundMode((modeBox.SelectedItem as ComboBoxItem)?.Tag as string);
+
+    private static string SelectedEffect(ComboBox effectBox) =>
+        WidgetTextColorLogic.NormalizeBackgroundEffect((effectBox.SelectedItem as ComboBoxItem)?.Tag as string);
+
+    /// <summary>Validates the form-level color fields before saving.</summary>
+    private bool TryValidateFormAppearance(out string error)
+    {
+        error = "";
+        if (WidgetTextColorLogic.NormalizeMode(_formWidgetTextMode) == WidgetTextColorLogic.ModeCustom &&
+            WidgetTextColorLogic.NormalizeHexColor(_formWidgetTextColor).Length != 7)
+        {
+            error = "Kode warna teks harus berbentuk #RRGGBB, misalnya #FFFFFF atau #111827.";
+            return false;
+        }
+        if (WidgetTextColorLogic.NormalizeMode(_formTaskbarTextMode) == WidgetTextColorLogic.ModeCustom &&
+            WidgetTextColorLogic.NormalizeHexColor(_formTaskbarTextColor).Length != 7)
+        {
+            error = "Kode warna teks harus berbentuk #RRGGBB, misalnya #FFFFFF atau #111827.";
+            return false;
+        }
+        if (WidgetTextColorLogic.NormalizeBackgroundMode(_formWidgetBackgroundMode) == WidgetTextColorLogic.BackgroundModeCustom &&
+            WidgetTextColorLogic.NormalizeHexColor(_formWidgetBackgroundColor).Length != 7)
+        {
+            error = "Kode warna latar harus berbentuk #RRGGBB, misalnya #FFFFFF atau #111827.";
+            return false;
+        }
+        if (WidgetTextColorLogic.NormalizeBackgroundMode(_formTaskbarBackgroundMode) == WidgetTextColorLogic.BackgroundModeCustom &&
+            WidgetTextColorLogic.NormalizeHexColor(_formTaskbarBackgroundColor).Length != 7)
+        {
+            error = "Kode warna latar harus berbentuk #RRGGBB, misalnya #FFFFFF atau #111827.";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Returns the normalized desktop widget opacity selected in the form.</summary>
+    private int SelectedWidgetOpacityPercent =>
+        WidgetSettingsLogic.NormalizeOpacityPercent((int)Math.Round(WidgetOpacitySlider.Value));
+
+    /// <summary>Returns the normalized taskbar widget opacity selected in the form.</summary>
+    private int SelectedTaskbarWidgetOpacityPercent =>
+        WidgetSettingsLogic.NormalizeOpacityPercent((int)Math.Round(TaskbarWidgetOpacitySlider.Value));
+
+    /// <summary>Updates the desktop opacity readout and previews the change live.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Value change arguments.</param>
+    private void WidgetOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (WidgetOpacityValueLabel is null) return;
+        int percent = WidgetSettingsLogic.NormalizeOpacityPercent((int)Math.Round(e.NewValue));
+        WidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+        if (_overlaySyncing) return;
+        if (_overlayOpen && !_overlayForTaskbar)
+        {
+            _overlaySyncing = true;
+            try
+            {
+                OverlayOpacitySlider.Value = percent;
+                OverlayOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+            }
+            finally { _overlaySyncing = false; }
+            RefreshOverlayPreview();
+        }
+        if (!_loadingSettings) ApplyWidgetAppearancePreview();
+    }
+
+    /// <summary>Updates the taskbar opacity readout and previews the change live.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Value change arguments.</param>
+    private void TaskbarWidgetOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TaskbarWidgetOpacityValueLabel is null) return;
+        int percent = WidgetSettingsLogic.NormalizeOpacityPercent((int)Math.Round(e.NewValue));
+        TaskbarWidgetOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+        if (_overlaySyncing) return;
+        if (_overlayOpen && _overlayForTaskbar)
+        {
+            _overlaySyncing = true;
+            try
+            {
+                OverlayOpacitySlider.Value = percent;
+                OverlayOpacityValueLabel.Text = WidgetSettingsLogic.FormatOpacityPercent(percent);
+            }
+            finally { _overlaySyncing = false; }
+            RefreshOverlayPreview();
+        }
+        if (!_loadingSettings) ApplyTaskbarAppearancePreview();
     }
 
     /// <summary>Applies the startup registration when the startup checkbox changes.</summary>
@@ -1790,24 +3051,10 @@ public partial class MainWindow : Window
         double availableHeight = SystemParameters.WorkArea.Height * 0.9 - chromeHeight;
         double aspect = source.Width > 0 && source.Height > 0 ? source.Width / source.Height : 16.0 / 9.0;
         double width = Math.Min(availableWidth, availableHeight * aspect);
-        var window = new Window
+        var window = new ImagePreviewWindow(source, width, width / aspect + chromeHeight)
         {
-            Title = "Pratinjau gambar layar kunci",
             Owner = this,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Width = width,
-            Height = width / aspect + chromeHeight,
-            MinWidth = 480,
-            MinHeight = 300,
-            Background = MakeBrush(ThemeManager.Current.Surface),
-            Content = new Image { Source = source, Stretch = Stretch.Uniform, Margin = new Thickness(12) }
-        };
-        AutomationProperties.SetName(window, "Pratinjau gambar layar kunci diperbesar");
-        window.PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key != Key.Escape) return;
-            args.Handled = true;
-            window.Close();
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         window.ShowDialog();
     }
@@ -1844,20 +3091,6 @@ public partial class MainWindow : Window
             safety.IsAppTemporaryImage && !safety.ManagedByPolicy ? Visibility.Visible : Visibility.Collapsed;
         LockScreenSafetyText.Text = string.IsNullOrWhiteSpace(safety.ModeDetail) ? safety.Message : safety.ModeDetail;
         if (status is not null) LockScreenStatus.Text = status;
-        if (LockScreenOptOutButton is not null)
-        {
-            LockScreenOptOutButton.Visibility = safety.ManagedByPolicy || alreadyEnabled
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            LockScreenOptOutButton.IsEnabled = alreadyEnabled && !_lockScreenTestInProgress;
-        }
-        if (LockScreenCancelRecoveryButton is not null)
-        {
-            bool pendingRecovery = Application.Current is App currentApp && currentApp.HasPendingLockScreenRecovery;
-            LockScreenCancelRecoveryButton.Visibility = Visibility.Visible;
-            LockScreenCancelRecoveryButton.IsEnabled = !safety.ManagedByPolicy &&
-                !_lockScreenTestInProgress && pendingRecovery;
-        }
     }
 
     private void LockScreenConsent_Click(object sender, RoutedEventArgs e) => RefreshLockScreenSafety();
@@ -1894,52 +3127,6 @@ public partial class MainWindow : Window
             LockScreenStatus.Text = "Tidak ada gambar sholat sementara yang perlu dikembalikan.";
         RefreshLockScreenSafety(LockScreenStatus.Text);
         RefreshStorageSummary();
-    }
-
-    /// <summary>Clears a stuck lock-screen restore journal after an explicit, informed confirmation.</summary>
-    /// <param name="sender">Event source.</param>
-    /// <param name="e">Routed event arguments.</param>
-    private async void LockScreenCancelRecovery_Click(object sender, RoutedEventArgs e)
-    {
-        if (Application.Current is not App app) return;
-        if (!ConfirmDialog.Ask(this, "Batalkan pemulihan lock screen",
-            "Lock screen masih menampilkan gambar sholat dan menghalangi pemasangan/penghapusan.\n\n" +
-            "Batalkan pemulihan? Catatan pemulihan dihapus, fitur gambar lock screen dimatikan, dan gambar lock screen " +
-            "dibiarkan seperti saat ini. Lanjutkan hanya bila gambar lock screen Anda sudah sesuai tampilan semula dan " +
-            "tidak bisa dipastikan kembali.",
-            "Batalkan pemulihan"))
-            return;
-        await app.CancelLockScreenRecoveryAsync();
-        LockScreenCheckBox.IsChecked = false;
-        RefreshLockScreenSafety("Pemulihan lock screen dibatalkan; catatan pemulihan dihapus dan fitur gambar dimatikan.");
-    }
-
-    /// <summary>Stops installing and trying the lock-screen image without touching any registry policy.</summary>
-    /// <param name="sender">Event source.</param>
-    /// <param name="e">Routed event arguments.</param>
-    private void LockScreenOptOut_Click(object sender, RoutedEventArgs e)
-    {
-        if (!ConfirmDialog.Ask(this, "Matikan gambar lock screen",
-            "Hentikan pemasangan gambar lock screen di perangkat ini?\n\n" +
-            "Aplikasi berhenti mencoba pada setiap waktu sholat dan tidak mengubah kebijakan perangkat. " +
-            "Gambar yang sedang aktif akan dikembalikan oleh pemulihan otomatis bila catatannya masih sah.",
-            "Matikan gambar"))
-            return;
-
-        _settings.LockScreenEnabled = false;
-        _settings.LockScreenOptIn = false;
-        try
-        {
-            _saveSettings(_settings);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            _logSettingsError("settings.lock-screen-opt-out", ex);
-            RefreshLockScreenSafety("Fitur dimatikan untuk sesi ini, tetapi pengaturan gagal disimpan. Periksa izin dan ruang penyimpanan.");
-            return;
-        }
-        LockScreenCheckBox.IsChecked = false;
-        RefreshLockScreenSafety("Gambar lock screen dimatikan. Aplikasi tidak akan mencoba memasang gambar sampai fitur dinyalakan lagi.");
     }
 
     /// <summary>Opens the update window for an explicit check.</summary>
@@ -2175,17 +3362,42 @@ public partial class MainWindow : Window
         RefreshLockScreenSafety(message);
     }
 
+    /// <summary>Sets the taskbar widget status text; marshals to the UI thread when needed.</summary>
+    /// <param name="message">Status message to display.</param>
+    internal void SetTaskbarWidgetStatus(string message)
+    {
+        if (!_uiDispatcher.CheckAccess())
+        {
+            _uiDispatcher.BeginInvoke(() => SetTaskbarWidgetStatus(message));
+            return;
+        }
+        TaskbarWidgetStatus.Text = message;
+    }
+
     /// <summary>Applies a taskbar appearance preview when taskbar options change.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
     private void TaskbarPreviewOptions_Changed(object sender, RoutedEventArgs e)
     {
-        if (!_loadingSettings) ApplyTaskbarAppearancePreview();
+        if (_loadingSettings) return;
+        UpdateTaskbarWidgetMonitorState();
+        ApplyTaskbarAppearancePreview();
     }
+
+    /// <summary>Returns the normalized taskbar screen selection from the form.</summary>
+    private string SelectedTaskbarWidgetMonitorMode =>
+        TaskbarWidgetAllScreensCheckBox.IsChecked == true
+            ? AppSettings.TaskbarWidgetMonitorModeAll
+            : AppSettings.TaskbarWidgetMonitorModePrimary;
+
+    /// <summary>Returns the normalized taskbar host mode from the form.</summary>
+    private string SelectedTaskbarWidgetHostMode =>
+        TaskbarPanelPolicy.NormalizeHostModeToken((TaskbarWidgetHostModeBox.SelectedItem as ComboBoxItem)?.Tag as string);
 
     /// <summary>Computes the taskbar appearance from the form and forwards it to the app for live preview.</summary>
     private void ApplyTaskbarAppearancePreview() =>
-        _applyTaskbarAppearancePreview(TaskbarWidgetEnabledCheckBox.IsChecked == true, "popup");
+        _applyTaskbarAppearancePreview(TaskbarWidgetEnabledCheckBox.IsChecked == true,
+            SelectedTaskbarWidgetHostMode, SelectedTaskbarWidgetMonitorMode, SelectedTaskbarWidgetOpacityPercent);
 
     /// <summary>Enables/disables widget option controls based on the current mode selection.</summary>
     private void UpdateWidgetOptionStates()
@@ -2237,10 +3449,13 @@ public partial class MainWindow : Window
             string timeZoneId = _settings.TimeZoneId;
             try
             {
-                timeZoneId = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
-                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
+                // Large offline datasets load lazily; keep that work off the UI thread.
+                timeZoneId = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(
+                    latitude, longitude,
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude)));
             }
             catch (Exception) { /* Keep the configured zone for ocean or unresolvable coordinates. */ }
+            if (requestVersion != _locationRequestVersion) return;
             _loadingSettings = true;
             try
             {
@@ -2497,7 +3712,7 @@ public partial class MainWindow : Window
 
     /// <summary>Fills the location form fields from a chosen suggestion.</summary>
     /// <param name="suggestion">The chosen suggestion.</param>
-    private void ApplyLocationSuggestion(OfflineLocationSuggestion suggestion)
+    private async void ApplyLocationSuggestion(OfflineLocationSuggestion suggestion)
     {
         if (!LocationSuggestionsList.Items.Contains(suggestion)) return;
         string timezone;
@@ -2510,17 +3725,19 @@ public partial class MainWindow : Window
         }
         else
         {
+            int suggestionVersion = _locationRequestVersion;
             try
             {
-                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                timezone = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(
                     suggestion.Latitude, suggestion.Longitude,
-                    OfflineReverseGeocoder.FindBundledTimeZoneId(suggestion.Latitude, suggestion.Longitude));
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(suggestion.Latitude, suggestion.Longitude)));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
             {
                 OfflineReverseGeocodeStatus.Text = "Zona waktu lokasi ini belum dapat dicocokkan. Koordinat dan nama belum diubah; isi secara manual.";
                 return;
             }
+            if (suggestionVersion != _locationRequestVersion) return;
         }
         _locationRequestVersion++;
         CloseLocationSuggestions();
@@ -2587,8 +3804,8 @@ public partial class MainWindow : Window
         string timezone;
         try
         {
-            timezone = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
-                OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
+            timezone = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
+                OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude)));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
         {
@@ -2712,12 +3929,12 @@ public partial class MainWindow : Window
             IReadOnlyList<PrayerEntry> entries = PrayerScheduleService.ForDate(scheduleDate, previewSettings);
             RenderScheduleEntries(SettingsSchedulePreviewGrid, entries, columns: 7, CreatePrayerCorrectionEditor);
 
-            SettingsScheduleDateLabel.Text = $"{calendarDate.ToString("dddd, d MMMM yyyy", IndonesianCulture)} ({previewSettings.TimeZoneId})";
+            SettingsScheduleDateLabel.Text = $"{calendarDate.ToString("dddd, d MMMM yyyy", CurrentUiCulture)} ({previewSettings.TimeZoneId})";
             NativeCalendarDate hijri = NativePrayerCore.HijriDate(calendarDate.AddDays(previewSettings.HijriDateCorrectionDays), previewSettings.UsesKhgtCalendar);
-            SettingsScheduleHijriDateLabel.Text = $"Hijriyah: {hijri.Day} {NativePrayerCore.HijriMonthName(hijri.Month)} {hijri.Year} H";
+            SettingsScheduleHijriDateLabel.Text = LocalizationService.Format("Hijriyah: {0} {1} {2} H", hijri.Day, LocalizedHijriMonth(hijri.Month), hijri.Year);
 
-            string methodName = (MethodBox.SelectedItem as CalculationMethod)?.Name ?? previewSettings.CalculationStandard;
-            SettingsSchedulePreviewStatus.Text = $"Metode {methodName}.";
+            string methodName = LocalizationService.T((MethodBox.SelectedItem as CalculationMethod)?.Name ?? previewSettings.CalculationStandard);
+            SettingsSchedulePreviewStatus.Text = LocalizationService.Format("Metode {0}.", methodName);
         }
         catch (Exception ex) when (IsScheduleFailure(ex))
         {
@@ -2811,6 +4028,7 @@ public partial class MainWindow : Window
     /// <summary>Restores a previously downloaded offline data pack without network access.</summary>
     private void TryRestoreOfflineDataCache()
     {
+        LogMemorySnapshot("offline-cache-before");
         try
         {
             if (_offlineDataDownloadService.TryLoadCached(out string snapshot, out bool hasPolygon))
@@ -2832,8 +4050,21 @@ public partial class MainWindow : Window
             DownloadFullDataStatus.Text = OfflinePackStatus.IncompleteCache;
             _logSettingsError("Membaca cache data offline", ex);
         }
+        finally
+        {
+            LogMemorySnapshot("offline-cache-after");
+        }
         UpdateOfflineDataControls();
         _ = CheckOfflineDataUpdateAsync();
+    }
+
+    /// <summary>Logs one memory snapshot with readable process and GC counters.</summary>
+    /// <param name="stage">Stable stage token.</param>
+    private static void LogMemorySnapshot(string stage)
+    {
+        TaskbarDiagnosticEvent diagnostic = TaskbarDiagnosticEvents.MemorySnapshot(
+            stage, TaskbarMemoryTelemetry.Read(), DateTimeOffset.UtcNow);
+        AppLogger.WriteInfo(diagnostic.Context, diagnostic.Message);
     }
 
     /// <summary>Enables the pack controls only when a download is needed or an update exists.</summary>
@@ -2900,16 +4131,16 @@ public partial class MainWindow : Window
             DoaPane.DataContext = doa;
             if (morning is null || evening is null || doa is null)
                 throw new InvalidDataException("Salah satu bagian dzikir atau doa tidak ditemukan.");
-            DzikirDoaStatus.Text =
-                $"{morning.Entries.Count} dzikir pagi · {evening.Entries.Count} dzikir petang · {doa.Entries.Count} doa. " +
-                "Teks Arab, transliterasi, dan arti dari Rumaysho.Com; tautan kredit tersedia tiap entri.";
+                        DzikirDoaStatus.Text = LocalizationService.Format(
+                "{0} dzikir pagi · {1} dzikir petang · {2} doa. Teks Arab, transliterasi, dan arti dari Rumaysho.Com; tautan kredit tersedia tiap entri.",
+                morning.Entries.Count, evening.Entries.Count, doa.Entries.Count);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             DzikirPagiPane.DataContext = null;
             DzikirPetangPane.DataContext = null;
             DoaPane.DataContext = null;
-            DzikirDoaStatus.Text = "Dzikir dan doa belum dapat dimuat: " + ex.Message;
+            DzikirDoaStatus.Text = LocalizationService.Format("Dzikir dan doa belum dapat dimuat: {0}", ex.Message);
             _logSettingsError("dzikir-doa.load", ex);
         }
     }
@@ -2945,8 +4176,8 @@ public partial class MainWindow : Window
     {
         bool enabled = OnlineGeocodingEnabledCheckBox.IsChecked == true;
         OfflineReverseGeocodeStatus.Text = enabled
-            ? "Pencarian offline dipakai dulu. Nominatim online opsional aktif; koordinat/nama pencarian dapat dikirim saat diperlukan."
-            : "Pencarian offline memakai koordinat form. Tidak ada data dikirim.";
+            ? LocalizationService.T("Pencarian offline dipakai dulu. Nominatim online opsional aktif; koordinat/nama pencarian dapat dikirim saat diperlukan.")
+            : LocalizationService.T("Pencarian offline memakai koordinat form; data tidak dikirim.");
     }
 
     private void DownloadFullDataCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -3086,9 +4317,9 @@ public partial class MainWindow : Window
             string? coordinateTimeZone = null;
             try
             {
-                coordinateTimeZone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                coordinateTimeZone = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(
                     latitude, longitude, result.IpApi.TimeZoneId ??
-                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
+                    OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude)));
             }
             catch (Exception) { /* Fall back to a provider or dataset hint below. */ }
             coordinateTimeZone ??= result.IpApi.TimeZoneId;
@@ -3198,10 +4429,10 @@ public partial class MainWindow : Window
             {
                 // Use the zone stored with the nearest place; never reuse the previous
                 // location's zone, which would be wrong after the device has moved.
-                timezone = LocationDefaults.ResolveTimeZoneForCoordinates(
+                timezone = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(
                     result.Latitude!.Value, result.Longitude!.Value,
                     OfflineReverseGeocoder.FindBundledTimeZoneId(
-                        result.Latitude!.Value, result.Longitude!.Value));
+                        result.Latitude!.Value, result.Longitude!.Value)));
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
             {
@@ -3273,6 +4504,16 @@ public partial class MainWindow : Window
         TaskbarWidgetEnabledCheckBox.IsEnabled = availability.CanEnable;
         TaskbarWidgetEnabledCheckBox.IsChecked = availability.CanEnable && _settings.TaskbarWidgetEnabled;
         TaskbarWidgetEnabledCheckBox.ToolTip = availability.Message;
+        UpdateTaskbarWidgetMonitorState();
+    }
+
+    /// <summary>Enables the taskbar screen selector only when its widget can be shown.</summary>
+    private void UpdateTaskbarWidgetMonitorState()
+    {
+        bool enabled = TaskbarWidgetSupport.Inspect().CanEnable &&
+            TaskbarWidgetEnabledCheckBox.IsChecked == true;
+        TaskbarWidgetAllScreensCheckBox.IsEnabled = enabled;
+        TaskbarWidgetHostModeBox.IsEnabled = enabled;
     }
 
     /// <summary>Formats a provider name, city/region/country for display.</summary>
@@ -3311,9 +4552,10 @@ public partial class MainWindow : Window
         if (!int.TryParse(ReminderMinutesBox.SelectedValue?.ToString(), out int minutes))
             minutes = _settings.ReminderMinutes;
         TimeSpan prayerTime = DateTime.Now.AddMinutes(minutes).TimeOfDay;
+        string previewLabel = LocalizationService.T("Dzuhur");
         string message = ReminderDeliveryLogic.FormatMessage(ReminderMessageBox.Text,
-            "Dhuhr", "Dzuhur", prayerTime, minutes, LocationNameBox.Text);
-        ReminderPopup.Show("Dzuhur", message,
+            "Dhuhr", previewLabel, prayerTime, minutes, LocationNameBox.Text);
+        ReminderPopup.Show(previewLabel, message,
             () => AppLogger.WriteInfo("reminder.preview", "key=Dhuhr"));
     }
 
@@ -3443,6 +4685,8 @@ public partial class MainWindow : Window
             return false;
         }
         string reminderMessage = ReminderMessageBox.Text.Trim();
+        if (reminderMessage == LocalizationService.T(AppSettings.DefaultReminderMessage).Trim())
+            reminderMessage = AppSettings.DefaultReminderMessage;
         if (reminderMessage.Length > AppSettings.MaxReminderMessageLength)
         {
             error = $"Pesan pengingat maksimal {AppSettings.MaxReminderMessageLength} karakter.";
@@ -3519,11 +4763,26 @@ public partial class MainWindow : Window
         candidate.ReminderRepeatSeconds = reminderRepeatSeconds;
         candidate.ReminderRepeatCount = reminderRepeatCount;
         candidate.WidgetEnabled = WidgetEnabledCheckBox.IsChecked == true;
+        candidate.WidgetShowOnAllScreens = WidgetAllScreensCheckBox.IsChecked == true;
         candidate.WidgetAlwaysOnTop = WidgetAlwaysOnTopCheckBox.IsChecked == true;
         candidate.WidgetClickThrough = WidgetClickThroughCheckBox.IsChecked == true;
         candidate.WidgetAutoHideOnHover = WidgetAutoHideCheckBox.IsChecked == true;
+        candidate.WidgetOpacityPercent = SelectedWidgetOpacityPercent;
+        candidate.TaskbarWidgetOpacityPercent = SelectedTaskbarWidgetOpacityPercent;
+        if (!TryValidateFormAppearance(out error)) return false;
+        candidate.WidgetTextMode = WidgetTextColorLogic.NormalizeMode(_formWidgetTextMode);
+        candidate.WidgetTextColor = WidgetTextColorLogic.NormalizeHexColor(_formWidgetTextColor);
+        candidate.TaskbarWidgetTextMode = WidgetTextColorLogic.NormalizeMode(_formTaskbarTextMode);
+        candidate.TaskbarWidgetTextColor = WidgetTextColorLogic.NormalizeHexColor(_formTaskbarTextColor);
+        candidate.WidgetBackgroundMode = WidgetTextColorLogic.NormalizeBackgroundMode(_formWidgetBackgroundMode);
+        candidate.WidgetBackgroundColor = WidgetTextColorLogic.NormalizeHexColor(_formWidgetBackgroundColor);
+        candidate.WidgetBackgroundEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(_formWidgetBackgroundEffect);
+        candidate.TaskbarWidgetBackgroundMode = WidgetTextColorLogic.NormalizeBackgroundMode(_formTaskbarBackgroundMode);
+        candidate.TaskbarWidgetBackgroundColor = WidgetTextColorLogic.NormalizeHexColor(_formTaskbarBackgroundColor);
+        candidate.TaskbarWidgetBackgroundEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(_formTaskbarBackgroundEffect);
         candidate.TaskbarWidgetEnabled = TaskbarWidgetEnabledCheckBox.IsChecked == true && TaskbarWidgetSupport.Inspect().CanEnable;
-        candidate.TaskbarWidgetMode = "popup";
+        candidate.TaskbarWidgetHostMode = SelectedTaskbarWidgetHostMode;
+        candidate.TaskbarWidgetMonitorMode = SelectedTaskbarWidgetMonitorMode;
         candidate.OnlineGeocodingEnabled = OnlineGeocodingEnabledCheckBox.IsChecked == true;
         if (WidgetModeBox.SelectedItem is not ComboBoxItem widgetModeItem ||
             widgetModeItem.Tag is not string widgetMode || widgetMode is not ("essential" or "minimalist" or "detail"))
@@ -3715,14 +4974,28 @@ public partial class MainWindow : Window
         destination.StartupEnabled = source.StartupEnabled;
         destination.StartHidden = source.StartHidden;
         destination.WidgetEnabled = source.WidgetEnabled;
+        destination.WidgetShowOnAllScreens = source.WidgetShowOnAllScreens;
         destination.TaskbarWidgetEnabled = source.TaskbarWidgetEnabled;
-        destination.TaskbarWidgetMode = source.TaskbarWidgetMode;
+        destination.TaskbarWidgetHostMode = source.TaskbarWidgetHostMode;
+        destination.TaskbarWidgetMonitorMode = source.TaskbarWidgetMonitorMode;
         destination.WidgetMode = source.WidgetMode;
         destination.WidgetMotion = source.WidgetMotion;
         destination.WidgetPosition = source.WidgetPosition;
         destination.WidgetAlwaysOnTop = source.WidgetAlwaysOnTop;
         destination.WidgetClickThrough = source.WidgetClickThrough;
         destination.WidgetAutoHideOnHover = source.WidgetAutoHideOnHover;
+        destination.WidgetOpacityPercent = source.WidgetOpacityPercent;
+        destination.TaskbarWidgetOpacityPercent = source.TaskbarWidgetOpacityPercent;
+        destination.WidgetTextMode = source.WidgetTextMode;
+        destination.WidgetTextColor = source.WidgetTextColor;
+        destination.WidgetBackgroundMode = source.WidgetBackgroundMode;
+        destination.WidgetBackgroundColor = source.WidgetBackgroundColor;
+        destination.WidgetBackgroundEffect = source.WidgetBackgroundEffect;
+        destination.TaskbarWidgetTextMode = source.TaskbarWidgetTextMode;
+        destination.TaskbarWidgetTextColor = source.TaskbarWidgetTextColor;
+        destination.TaskbarWidgetBackgroundMode = source.TaskbarWidgetBackgroundMode;
+        destination.TaskbarWidgetBackgroundColor = source.TaskbarWidgetBackgroundColor;
+        destination.TaskbarWidgetBackgroundEffect = source.TaskbarWidgetBackgroundEffect;
         destination.ThemeId = source.ThemeId;
         destination.ReminderMinutes = source.ReminderMinutes;
         destination.ReminderMessage = source.ReminderMessage;
@@ -3792,10 +5065,16 @@ public partial class MainWindow : Window
         MorningDzikirReminderCheckBox.IsChecked, TimePickerText(MorningDzikirTimeBox, MorningDzikirMinuteBox),
         EveningDzikirReminderCheckBox.IsChecked, TimePickerText(EveningDzikirTimeBox, EveningDzikirMinuteBox),
         ReminderRepeatSecondsBox.Text, ReminderRepeatCountBox.SelectedValue,
-        WidgetEnabledCheckBox.IsChecked, (WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag,
+        WidgetEnabledCheckBox.IsChecked, WidgetAllScreensCheckBox.IsChecked, (WidgetModeBox.SelectedItem as ComboBoxItem)?.Tag,
         (WidgetMotionBox.SelectedItem as ComboBoxItem)?.Tag, (WidgetPositionBox.SelectedItem as ComboBoxItem)?.Tag,
         WidgetAlwaysOnTopCheckBox.IsChecked, WidgetClickThroughCheckBox.IsChecked,
-        WidgetAutoHideCheckBox.IsChecked, TaskbarWidgetEnabledCheckBox.IsChecked,
+        WidgetAutoHideCheckBox.IsChecked, WidgetOpacitySlider.Value, TaskbarWidgetEnabledCheckBox.IsChecked,
+        TaskbarWidgetOpacitySlider.Value,
+        _formWidgetTextMode, _formWidgetTextColor, _formWidgetBackgroundMode, _formWidgetBackgroundColor,
+        _formWidgetBackgroundEffect, _formTaskbarTextMode, _formTaskbarTextColor,
+        _formTaskbarBackgroundMode, _formTaskbarBackgroundColor, _formTaskbarBackgroundEffect,
+        TaskbarWidgetAllScreensCheckBox.IsChecked,
+        (TaskbarWidgetHostModeBox.SelectedItem as ComboBoxItem)?.Tag,
         (ThemeBox.SelectedItem as ComboBoxItem)?.Tag,
         StartupEnabledCheckBox.IsChecked, StartHiddenCheckBox.IsChecked, AutoLockEnabledCheckBox.IsChecked,
         LockScreenCheckBox.IsChecked, LockScreenDurationBox.SelectedValue
@@ -3875,6 +5154,135 @@ public partial class MainWindow : Window
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
     private void Exit_Click(object sender, RoutedEventArgs e) => ((App)Application.Current).ShutdownApplication();
+
+    /// <summary>Updates the round title-bar flag to the currently active language.</summary>
+    internal void RefreshLanguageButton()
+    {
+        if (LanguageFlagImage is null) return;
+        LanguageOption? option = LocalizationService.FindOption(LocalizationService.CurrentLanguage);
+        if (option is null) return;
+        LanguageFlagImage.Source = LocalizationUi.GetFlagImage(option);
+        RefreshLanguageFlagShape();
+        LanguageButton.ToolTip = LocalizationService.Format("Ganti bahasa - {0}", option.NativeName);
+        AutomationProperties.SetName(LanguageButton,
+            LocalizationService.Format("Ganti bahasa — {0}", option.NativeName));
+    }
+
+    /// <summary>Refreshes the flag button after language packs change.</summary>
+    internal void RefreshLanguageMenuState() => RefreshLanguageButton();
+
+    private void RefreshLanguageOverrides()
+    {
+        if (OverviewMethodGroup is not null) OverviewMethodGroup.Header = LocalizationService.T("Standar perhitungan");
+        if (OverviewStatusGroup is not null) OverviewStatusGroup.Header = LocalizationService.T("Status aplikasi");
+        UpdateWidgetAppearanceSummaries();
+        RefreshColorOverlayLanguageState();
+    }
+
+    /// <summary>Handles a click on the title-bar language flag button.</summary>
+    private void LanguageButton_OnClick(object sender, RoutedEventArgs e) => ShowLanguageMenu();
+
+    /// <summary>Opens the language menu anchored to the title-bar flag button.</summary>
+    private void ShowLanguageMenu()
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = LanguageButton,
+            Placement = PlacementMode.Bottom
+        };
+        foreach (LanguageOption option in LocalizationService.AvailableLanguages)
+        {
+            LanguageOption captured = option;
+            bool active = string.Equals(captured.Code, LocalizationService.CurrentLanguage, StringComparison.OrdinalIgnoreCase);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ImageSource? flag = LocalizationUi.GetFlagImage(captured);
+            if (flag is not null)
+                row.Children.Add(new Border
+                {
+                    Width = 18, Height = 18, CornerRadius = new CornerRadius(9), ClipToBounds = true,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Child = new Image { Source = flag, Width = 18, Height = 18, Stretch = Stretch.UniformToFill }
+                });
+            row.Children.Add(new TextBlock
+            {
+                Text = captured.NativeName,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal
+            });
+            if (active)
+                row.Children.Add(new TextBlock { Text = "  ✓", VerticalAlignment = VerticalAlignment.Center });
+            var item = new MenuItem
+            {
+                Header = row,
+                ToolTip = captured.IsBuiltIn
+                    ? LocalizationService.T("Bawaan")
+                    : LocalizationService.Format("Penerjemah: {0}", captured.Translator)
+            };
+            item.Click += (_, _) => ChangeApplicationLanguage(captured.Code);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var download = new MenuItem { Header = LocalizationService.T("Unduh bahasa baru…") };
+        download.Click += (_, _) => OpenLanguageManager();
+        menu.Items.Add(download);
+        var manage = new MenuItem { Header = LocalizationService.T("Kelola bahasa terpasang…") };
+        manage.Click += (_, _) => OpenLanguageManager();
+        menu.Items.Add(manage);
+        menu.IsOpen = true;
+    }
+
+    private void ChangeApplicationLanguage(string code)
+    {
+        if (Application.Current is App app)
+        {
+            if (!app.ChangeLanguage(code)) return;
+        }
+        else
+        {
+            if (!LocalizationService.SetLanguage(code)) return;
+            _settings.Language = LocalizationService.CurrentLanguage;
+            _saveSettings(_settings);
+            OnApplicationLanguageChanged();
+        }
+        RefreshLanguageButton();
+    }
+
+    private void OpenLanguageManager()
+    {
+        var window = new LanguageManagerWindow { Owner = this };
+        window.ShowDialog();
+        RefreshLanguageButton();
+        OnApplicationLanguageChanged();
+    }
+
+    /// <summary>Reloads code-generated content after the active language changes.</summary>
+    internal void OnApplicationLanguageChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.InvokeAsync(OnApplicationLanguageChanged);
+            return;
+        }
+        RefreshLanguageButton();
+        RefreshLanguageOverrides();
+        LoadLockScreenPreview();
+        UpdateClock();
+        RefreshOverview();
+        if (_calendarViewsLoaded) RefreshCalendarViews();
+        LoadDzikirDoaContent();
+        RefreshStorageSummary();
+        RefreshThemeDependentViews();
+        RefreshSettingsSchedulePreview();
+        if (_displayedDefaultReminder is not null && ReminderMessageBox.Text == _displayedDefaultReminder &&
+            _settings.ReminderMessage == AppSettings.DefaultReminderMessage)
+        {
+            ApplyReminderMessageDisplay();
+        }
+        UpdateOnlineGeocodingStatus();
+        RefreshVisibleLockScreenMode(immediate: true);
+    }
+
+    private void CloseChromeButton_OnClick(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>Renders the selected Gregorian year as soon as the selector changes.</summary>
     /// <param name="sender">Event source.</param>

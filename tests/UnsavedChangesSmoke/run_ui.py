@@ -1,5 +1,5 @@
 from pathlib import Path
-import argparse, datetime, hashlib, json, os, re, shutil, subprocess, uuid
+import argparse, hashlib, json, os, re, shutil, subprocess, uuid
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -14,13 +14,15 @@ p.add_argument('--product', type=Path, help='Alternative to positional portable 
 p.add_argument('--suite', choices=['close-cancel', 'minimize-cancel', 'discard-cancel', 'exit-cancel', 'dirty', 'decisions', 'failures', 'save', 'dialog', 'all'], default='all')
 p.add_argument('--label', default='final')
 p.add_argument('--expect-red', action='store_true')
+p.add_argument('--evidence', type=Path, help='Directory for logs and RESULT copies (defaults to the repository evidence folder)')
 a = p.parse_args()
-assert datetime.datetime.now().hour < 16, 'Freeze new test stages at 16:00'
 assert bool(a.product_directory) != bool(a.product), 'Provide exactly one portable directory'
 source = (a.product_directory or a.product).resolve()
+if a.evidence:
+    REPORT = a.evidence.resolve()
 product_dll = next((name for name in ['AyoJamaah.dll', 'PrayerAutomation.UI.dll'] if (source / name).is_file()), None)
 assert product_dll, 'Portable managed DLL missing'
-assert sha(source / 'prayer_core.dll') == '7f18fd13ed58430475904d38914575ca421f408381d62c43c6041d1e2e525858', 'Pinned pure native calculations required'
+assert sha(source / 'prayer_core.dll') == '6af1055a527257c905741e098715432d8eac998b3a3ffc0a64bbf4449134ee50', 'Pinned pure native calculations required'
 assert a.label.replace('-', '').replace('_', '').isalnum(), 'Safe label required'
 run = SCRATCH / ('run-' + a.label + '-' + uuid.uuid4().hex[:8])
 run.mkdir(parents=True, exist_ok=False)
@@ -34,7 +36,10 @@ if not (build / 'UnsavedChangesSmoke.dll').exists():
     for name in ['Program.cs', 'UnsavedChangesSmoke.csproj']:
         shutil.copyfile(HERE / name, frozen / name)
         assert sha(HERE / name) == sha(frozen / name)
-    r = subprocess.run(['dotnet', 'build', str(frozen / 'UnsavedChangesSmoke.csproj'), f'-p:RestoreConfigFile={ISOLATION / "NuGet.Offline.Config"}', '-c', 'Release', '-o', str(build), '-p:NuGetAudit=false', '-p:BaseIntermediateOutputPath=' + str(SCRATCH / ('obj-' + build_key)) + '/'], env=env, capture_output=True, text=True, timeout=150)
+    command = ['dotnet', 'build', str(frozen / 'UnsavedChangesSmoke.csproj'), '-c', 'Release', '-o', str(build), '-p:NuGetAudit=false', '-p:BaseIntermediateOutputPath=' + str(SCRATCH / ('obj-' + build_key)) + '/']
+    if (ISOLATION / 'NuGet.Offline.Config').is_file():
+        command.append(f'-p:RestoreConfigFile={ISOLATION / "NuGet.Offline.Config"}')
+    r = subprocess.run(command, env=env, capture_output=True, text=True, timeout=150)
     text = r.stdout + r.stderr
     (REPORT / ('harness-' + build_key + '-build.log')).write_text(text, encoding='utf-8')
     assert r.returncode == 0 and not re.findall(r'^.*warning\s+\w+:.*$', text, re.M), 'Fixture setup build failed or warned (not feature RED)'

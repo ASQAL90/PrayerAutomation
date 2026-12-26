@@ -16,11 +16,16 @@
     <Compile Include="../../src/PrayerAutomation.UI/LocationDefaults.cs" Link="LocationDefaults.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/GeoTimeZoneDataService.cs" Link="GeoTimeZoneDataService.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetSettingsLogic.cs" Link="WidgetSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetColorSettingsLogic.cs" Link="WidgetColorSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetMarqueeContent.cs" Link="WidgetMarqueeContent.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/NativePrayerCore.cs" Link="NativePrayerCore.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/NativeLibraryPath.cs" Link="NativeLibraryPath.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/DeviceLocationLogic.cs" Link="DeviceLocationLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetGlassLogic.cs" Link="WidgetGlassLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarSmallWidgetLogic.cs" Link="TaskbarSmallWidgetLogic.cs" />
+    <None Include="../../src/PrayerAutomation.UI/WidgetGlassBackdrop.cs" Link="WidgetGlassBackdrop.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/App.xaml" Link="App.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml.cs" Link="MainWindow.xaml.cs" CopyToOutputDirectory="PreserveNewest" />
@@ -42,10 +47,16 @@
     <None Include="../../src/PrayerAutomation.UI/PrayerAutomation.UI.csproj" Link="PrayerAutomation.UI.csproj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/StartupRegistration.cs" Link="StartupRegistration.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/ScheduleWidgetWindow.cs" Link="ScheduleWidgetWindow.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/TaskbarPanelContentVisual.cs" Link="TaskbarPanelContentVisual.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/TaskbarEmbeddedHostRenderer.cs" Link="TaskbarEmbeddedHostRenderer.cs" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../target/x86_64-pc-windows-gnu/release/prayer_core.dll" Link="prayer_core.dll" CopyToOutputDirectory="Always" />
   </ItemGroup>
   <Target Name="BuildRustPrayerCoreForPrayerUiLogicSmoke" BeforeTargets="PrepareForBuild" Condition="'$(SkipRustBuild)' != 'true'">
     <Exec Command="cargo build --release --target x86_64-pc-windows-gnu --package prayer-core"
           WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
   </Target>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/LocalizationService.cs" Link="LocalizationService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LanguagePackService.cs" Link="LanguagePackService.cs" />
+  </ItemGroup>
 </Project>

@@ -207,13 +207,26 @@ internal sealed class WindowsLockScreenImageBackend : ILockScreenImageBackend
         catch (Exception ex) when (IsVerificationFailure(ex)) { return (path, null); }
     }
 
-    private bool IsKnownApplicationArtwork(string hash, string prayerHash) =>
-        hash == prayerHash || LockScreenBundledAssets.ReadKnownArtworkHashes().Contains(hash) ||
-        _ownedHistory?.IsKnownApplicationImage(hash) == true || IsLegacyTemporaryHash(hash) ||
-        Directory.EnumerateFiles(_directory, LockScreenStatePaths.TemporaryImagePrefix + "*")
-            .Any(file => FileMatches(file, hash)) ||
-        Directory.EnumerateFiles(_directory, LockScreenStatePaths.RepairImagePrefix + "*")
-            .Any(file => FileMatches(file, hash));
+    private bool IsKnownApplicationArtwork(string hash, string prayerHash)
+    {
+        if (hash == prayerHash || LockScreenBundledAssets.ReadKnownArtworkHashes().Contains(hash) ||
+            _ownedHistory?.IsKnownApplicationImage(hash) == true || IsLegacyTemporaryHash(hash) ||
+            Directory.EnumerateFiles(_directory, LockScreenStatePaths.TemporaryImagePrefix + "*")
+                .Any(file => FileMatches(file, hash)))
+            return true;
+        string[] matchingRepairCopies = Directory.EnumerateFiles(_directory, LockScreenStatePaths.RepairImagePrefix + "*")
+            .Where(file => FileMatches(file, hash)).ToArray();
+        if (matchingRepairCopies.Length == 0) return false;
+        // A repair copy named by valid user provenance is the user's own photo, not
+        // application artwork. Refusing it blocked restoring a previous Picture image
+        // that happened to share its bytes with an earlier user-selected repair copy.
+        LockScreenRepairImageProvenance? provenance = null;
+        try { provenance = new LockScreenRepairProvenanceStore(_directory).Load(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException) { }
+        return matchingRepairCopies.Any(file =>
+            !LockScreenRepairCopyPolicy.IsVerifiedUserCopy(file, hash, provenance));
+    }
 
     private bool IsLegacyTemporaryHash(string hash)
     {

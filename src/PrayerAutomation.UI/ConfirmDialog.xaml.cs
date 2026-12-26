@@ -57,4 +57,13 @@ internal partial class ConfirmDialog : Window
     /// <param name="sender">Event source.</param>
     /// <param name="e">Routed event arguments.</param>
     private void Confirm_Click(object sender, RoutedEventArgs e) => DialogResult = true;
+
+    /// <summary>Cancels the dialog from the themed header close button.</summary>
+    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    /// <summary>Lets the custom header drag the dialog.</summary>
+    private void OnHeaderMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed) DragMove();
+    }
 }

@@ -93,7 +93,9 @@ internal sealed class OfflineDataDownloadService
         if (!IsCacheComplete(CacheDirectory)) return false;
         try
         {
-            OfflineReverseGeocoder.UseDownloaded(OfflineReverseGeocoder.LoadFromDirectory(CacheDirectory));
+            // Inspect the cache without parsing the large reverse-geocoder and polygon
+            // datasets. Those load lazily on the first background lookup, keeping startup
+            // fast and idle memory low when location tools are not used.
             int datasetVersion = ReadInstalledDatasetVersion(CacheDirectory);
             string polygonPath = Path.Combine(CacheDirectory, GeoTimeZoneDataService.DataFileName);
             if (datasetVersion == 3 && !File.Exists(polygonPath))
@@ -102,15 +104,9 @@ internal sealed class OfflineDataDownloadService
                 snapshot = string.Empty;
                 return false;
             }
-            if (File.Exists(polygonPath) && !GeoTimeZoneDataService.TryInitializeFromDirectory(CacheDirectory) &&
-                datasetVersion == 3)
-            {
-                OfflineReverseGeocoder.ClearDownloaded();
-                snapshot = string.Empty;
-                return false;
-            }
-            hasPolygon = File.Exists(polygonPath) && GeoTimeZoneDataService.IsInitialized;
+            hasPolygon = GeoTimeZoneDataService.HasArchive(CacheDirectory);
             snapshot = ReadInstalledSnapshot(CacheDirectory);
+            OfflineReverseGeocoder.UseDownloadedLazy(CacheDirectory);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or JsonException)

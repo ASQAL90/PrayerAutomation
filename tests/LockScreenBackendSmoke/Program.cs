@@ -83,6 +83,8 @@ try
     LockScreenCacheRepairSmoke.VerifyOtherTransactionArtifactIgnored(root);
     LockScreenCacheRepairSmoke.VerifySameContentTransactionsHaveDifferentOwnerTokens(root);
     LockScreenCacheRepairSmoke.VerifyStaleVariantRules(root);
+    LockScreenCacheRepairSmoke.VerifyRemovedSlotDoesNotAbortRestore(root);
+    await LockScreenCacheRepairSmoke.VerifyPictureRestoreAcceptsProvenUserRepairCopyAsync(root);
     await LockScreenCacheRepairSmoke.VerifyPictureRestoreMasterGenerationAsync(root);
     LockScreenCacheRepairSmoke.VerifyPictureRestoreGenerationGuards(root);
     LockScreenCacheRepairSmoke.VerifyTargetScope(root);

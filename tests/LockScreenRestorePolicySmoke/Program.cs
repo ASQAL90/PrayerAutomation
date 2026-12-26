@@ -1021,6 +1021,35 @@ internal static class Program
                     .Elements(presentation + "RowDefinition").First().Attribute("Height")?.Value == "Auto",
             "The action buttons must stay in the last row of their own column container.");
 
+        Require(!main.Descendants(presentation + "Button").Any(button =>
+                    (string?)button.Attribute("Name") is "LockScreenCancelRecoveryButton" or "LockScreenOptOutButton") &&
+                !main.Descendants(presentation + "Button").Any(button =>
+                    (string?)button.Attribute("Content") is "Hentikan pemulihan otomatis" or "Matikan fitur ini di PC ini"),
+            "The risky cancel-recovery and opt-out buttons must stay out of the Settings page.");
+        Require(buttonGrid.Element(presentation + "Grid.ColumnDefinitions")?
+                    .Elements(presentation + "ColumnDefinition").Count() == 1 &&
+                buttonGrid.Element(presentation + "Grid.RowDefinitions")?
+                    .Elements(presentation + "RowDefinition").Count() == 2 &&
+                buttonGrid.Elements(presentation + "Button").Count() == 2,
+            "The two remaining lock-screen actions must share one column and two stacked rows.");
+        XElement testButton = buttonGrid.Elements(presentation + "Button").Single(button =>
+            (string?)button.Attribute("Name") == "LockScreenTestNowButton");
+        XElement restoreButton = buttonGrid.Elements(presentation + "Button").Single(button =>
+            (string?)button.Attribute("Name") == "LockScreenRestoreNowButton");
+        Require((string?)testButton.Attribute("Grid.Row") == "0" &&
+                ((string?)testButton.Attribute("Grid.Column") ?? "0") == "0" &&
+                testButton.Attribute("Grid.ColumnSpan") is null &&
+                (string?)testButton.Attribute("HorizontalAlignment") == "Stretch" &&
+                (string?)restoreButton.Attribute("Grid.Row") == "1" &&
+                ((string?)restoreButton.Attribute("Grid.Column") ?? "0") == "0" &&
+                restoreButton.Attribute("Grid.ColumnSpan") is null &&
+                (string?)restoreButton.Attribute("HorizontalAlignment") == "Stretch",
+            "The test action must sit above the restore action, and each must stretch across the column.");
+        string mainWindowSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "MainWindow.xaml.cs"));
+        Require(!mainWindowSource.Contains("LockScreenCancelRecovery", StringComparison.Ordinal) &&
+                !mainWindowSource.Contains("LockScreenOptOut", StringComparison.Ordinal),
+            "The Settings code-behind must not keep handlers or refresh logic for the removed buttons.");
+
         XElement previewBorder = main.Descendants(presentation + "Border")
             .Single(element => element.Descendants(presentation + "Image").Any(image =>
                 (string?)image.Attribute("Name") == "LockScreenPreviewImage"));

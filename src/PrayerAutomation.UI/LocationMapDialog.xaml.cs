@@ -725,6 +725,19 @@ internal partial class LocationMapDialog : Window
         Close();
     }
 
+    /// <summary>Closes the custom header close button like Cancel without applying a point.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Event arguments.</param>
+    private void CloseMap_Click(object sender, RoutedEventArgs e) => CancelMap_Click(sender, e);
+
+    /// <summary>Lets the custom header drag the dialog while the left mouse button is pressed.</summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="e">Mouse button event arguments.</param>
+    private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+    }
+
     /// <summary>Closes the dialog on Escape without applying a point.</summary>
     /// <param name="sender">Event source.</param>
     /// <param name="e">Key event arguments.</param>

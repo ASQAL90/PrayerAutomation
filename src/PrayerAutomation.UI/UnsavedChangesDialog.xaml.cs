@@ -41,4 +41,10 @@ internal partial class UnsavedChangesDialog : Window
     private void Discard_Click(object sender, RoutedEventArgs e) { Choice = UnsavedChangesChoice.Discard; Close(); }
     /// <summary>Records the Cancel choice and closes the dialog.</summary>
     private void Cancel_Click(object sender, RoutedEventArgs e) { Choice = UnsavedChangesChoice.Cancel; Close(); }
+
+    /// <summary>Lets the custom header drag the dialog.</summary>
+    private void OnHeaderMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed) DragMove();
+    }
 }

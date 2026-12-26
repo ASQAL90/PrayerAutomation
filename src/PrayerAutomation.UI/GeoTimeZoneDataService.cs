@@ -55,6 +55,22 @@ internal static class GeoTimeZoneDataService
     /// <summary>True after the verified polygon archive has been accepted by GeoTimeZone.</summary>
     internal static bool IsInitialized => _initialized;
 
+    /// <summary>Checks the archive file size without hashing or loading the polygon data.</summary>
+    /// <param name="directory">Directory that may contain the optional accuracy pack.</param>
+    /// <returns>True when the expected archive file is present with the official size.</returns>
+    internal static bool HasArchive(string directory)
+    {
+        try
+        {
+            var info = new FileInfo(Path.Combine(directory, DataFileName));
+            return info.Exists && info.Length == ExpectedDataSize;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>True when a smoke fixture redirected the data directory.</summary>
     internal static bool IsUsingTestDirectory => _dataDirectoryOverride is not null;
 
@@ -110,12 +126,12 @@ internal static class GeoTimeZoneDataService
             if (!File.Exists(path)) throw new GeoTimeZoneDataUnavailableException();
             var info = new FileInfo(path);
             if (info.Length != ExpectedDataSize)
-                throw new InvalidDataException("Ukuran arsip poligon GeoTimeZone tidak sesuai.");
+                throw new GeoTimeZoneDataUnavailableException();
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 string hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
                 if (!string.Equals(hash, ExpectedDataSha256, StringComparison.Ordinal))
-                    throw new InvalidDataException("Hash arsip poligon GeoTimeZone tidak sesuai.");
+                    throw new GeoTimeZoneDataUnavailableException();
             }
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
@@ -127,6 +143,10 @@ internal static class GeoTimeZoneDataService
                 {
                     // The same verified archive is already active process-wide. This is
                     // safe for test hosts that compile a second copy of this service.
+                }
+                catch (InvalidDataException)
+                {
+                    throw new GeoTimeZoneDataUnavailableException();
                 }
             }
             _initialized = true;

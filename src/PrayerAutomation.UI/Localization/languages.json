@@ -1,0 +1,8 @@
+﻿{
+  "schema": 1,
+  "default": "id",
+  "languages": [
+    {"code": "id", "nativeName": "Bahasa Indonesia", "englishName": "Indonesian", "culture": "id-ID", "flag": "id.png"},
+    {"code": "en", "nativeName": "English", "englishName": "English", "culture": "en-US", "flag": "en.png"}
+  ]
+}

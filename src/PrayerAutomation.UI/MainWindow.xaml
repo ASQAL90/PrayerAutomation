@@ -2,19 +2,134 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PrayerAutomation.UI"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="{x:Static local:AppBranding.WindowTitle}" Width="1180" Height="820"
         MinWidth="1180" MinHeight="820" WindowStartupLocation="CenterScreen"
-        ResizeMode="NoResize" UseLayoutRounding="True" SnapsToDevicePixels="True"
-        Background="{DynamicResource AppBackgroundBrush}" Foreground="{DynamicResource PrimaryTextBrush}">
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        local:ThemeWindowChrome.Enabled="True"
+        Background="Transparent" Foreground="{DynamicResource PrimaryTextBrush}"
+        FontFamily="{DynamicResource ControlFontFamily}">
     <Window.Resources>
+        <SolidColorBrush x:Key="ColorOverlayScrimBrush" Color="#99000000" />
+        <SolidColorBrush x:Key="ColorOverlayTaskbarStripBrush" Color="#CC1F2937" />
+        <SolidColorBrush x:Key="ColorOverlayTaskbarStripBorderBrush" Color="#55000000" />
+        <Style x:Key="ChromeCaptionButton" TargetType="Button">
+            <Setter Property="MinWidth" Value="34" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource CaptionButtonBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CaptionButtonBorderBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource CaptionButtonBorderThickness}" />
+            <Setter Property="Foreground" Value="{DynamicResource CaptionButtonForegroundBrush}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="ChromeBorder" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{DynamicResource CaptionButtonCornerRadius}"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                            </Border>
+                            <Border x:Name="Bevel" Margin="{DynamicResource ButtonBevelMargin}" IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource ButtonBevelBrush}"
+                                    BorderThickness="{DynamicResource ButtonBevelThickness}"
+                                    CornerRadius="{DynamicResource CaptionButtonCornerRadius}" />
+                            <Border x:Name="BevelShade" Margin="{DynamicResource ButtonBevelMargin}" IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource ButtonBevelDarkBrush}"
+                                    BorderThickness="{DynamicResource ButtonBevelDarkThickness}"
+                                    CornerRadius="{DynamicResource CaptionButtonCornerRadius}" />
+                            <Border x:Name="BevelInnerLight" Margin="{DynamicResource ButtonBevelInnerMargin}" IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource ButtonBevelInnerLightBrush}"
+                                    BorderThickness="{DynamicResource ButtonBevelInnerLightThickness}"
+                                    CornerRadius="{DynamicResource CaptionButtonCornerRadius}" />
+                            <Border x:Name="BevelInnerShade" Margin="{DynamicResource ButtonBevelInnerMargin}" IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource ButtonBevelInnerDarkBrush}"
+                                    BorderThickness="{DynamicResource ButtonBevelInnerDarkThickness}"
+                                    CornerRadius="{DynamicResource CaptionButtonCornerRadius}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CaptionButtonHoverBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CaptionButtonHoverForegroundBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CaptionButtonPressedBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CaptionButtonPressedForegroundBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ChromeCloseButton" TargetType="Button" BasedOn="{StaticResource ChromeCaptionButton}">
+            <Setter Property="Background" Value="{DynamicResource CaptionCloseBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource CaptionCloseForegroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CaptionCloseBorderBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource CaptionCloseBorderThickness}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CaptionCloseHoverBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CaptionCloseHoverForegroundBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CaptionClosePressedBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CaptionClosePressedForegroundBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="MacTrafficCloseButton" TargetType="Button">
+            <Setter Property="Width" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="MinHeight" Value="18" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="#FF5F57" />
+            <Setter Property="BorderBrush" Value="#D93B33" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#4D0000" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9">
+                            <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Opacity="0" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Glyph" Property="Opacity" Value="1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Glyph" Property="Opacity" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FC3C32" />
+                    <Setter Property="BorderBrush" Value="#C92F27" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#D70015" />
+                    <Setter Property="BorderBrush" Value="#A80010" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Margin" Value="4" />
             <Setter Property="Padding" Value="10,6" />
             <Setter Property="MinHeight" Value="30" />
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
         </Style>
         <Style x:Key="CorrectionHelperButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="25" />
@@ -41,7 +156,7 @@
             <Setter Property="Margin" Value="3" />
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="7,4" />
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -54,7 +169,7 @@
             <Setter Property="Margin" Value="3" />
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="7,4" />
-            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -87,8 +202,9 @@
                                 BorderBrush="{DynamicResource CardHeaderBorderBrush}"
                                 BorderThickness="{DynamicResource CardHeaderBorderThickness}"
                                 Padding="{DynamicResource CardHeaderPadding}"
-                                CornerRadius="2">
-                            <ContentPresenter Content="{Binding}" RecognizesAccessKey="True" />
+                                CornerRadius="{DynamicResource CardHeaderCornerRadius}">
+                            <ContentPresenter Content="{Binding}" RecognizesAccessKey="True"
+                                              TextElement.Foreground="{DynamicResource CardHeaderForegroundBrush}" />
                         </Border>
                     </DataTemplate>
                 </Setter.Value>
@@ -120,6 +236,79 @@
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="MinWidth" Value="180" />
             <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style x:Key="OverlayButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="OverlaySegmentButton" TargetType="Button" BasedOn="{StaticResource OverlayButton}">
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource ControlCornerRadius}" SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="local:OverlaySelection.IsSelected" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="OverlaySwatchButton" TargetType="Button" BasedOn="{StaticResource OverlayButton}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinWidth" Value="30" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </Trigger>
+                <Trigger Property="local:OverlaySelection.IsSelected" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="DzikirDoaLink" TargetType="Hyperlink">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
@@ -166,15 +355,91 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="0" GlassFrameThickness="0"
+                            CornerRadius="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Grid Background="{DynamicResource AppBackgroundBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- Title bar kustom: mengikuti gaya OS tema aktif. -->
+        <Border Grid.Row="0" Background="{DynamicResource TitleBarBackgroundBrush}"
+                BorderBrush="{DynamicResource TitleBarBorderBrush}"
+                BorderThickness="{DynamicResource TitleBarBorderThickness}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Name="MacCloseChromeButton" AutomationProperties.AutomationId="MacCloseChromeButton"
+                            Style="{StaticResource MacTrafficCloseButton}"
+                            Visibility="{DynamicResource MacCloseVisibility}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="CloseChromeButton_OnClick" ToolTip="Tutup jendela"
+                            AutomationProperties.Name="Tutup jendela">
+                        <Grid Width="8" Height="8">
+                            <Path Data="M 0.7,0.7 L 7.3,7.3 M 7.3,0.7 L 0.7,7.3"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
+                    <StackPanel x:Name="TitleBarLeftLanguageHost" Orientation="Horizontal" VerticalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                    <TextBlock x:Name="TitleBarTitle" Text="{x:Static local:AppBranding.WindowTitle}" FontSize="12"
+                               FontWeight="{DynamicResource TitleBarFontWeight}"
+                               Foreground="{DynamicResource TitleBarForegroundBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="TitleBarCenteredTitle" Grid.ColumnSpan="3"
+                           Text="{x:Static local:AppBranding.WindowTitle}" FontSize="13"
+                           FontWeight="{DynamicResource TitleBarFontWeight}"
+                           Foreground="{DynamicResource TitleBarForegroundBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Visibility="Collapsed" />
+                <StackPanel Grid.Column="2" x:Name="TitleBarRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Margin="0,0,6,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel x:Name="TitleBarRightLanguageHost" Orientation="Horizontal" VerticalAlignment="Center" />
+                    <Button Name="LanguageButton" AutomationProperties.AutomationId="LanguageButton"
+                            Style="{StaticResource ChromeCaptionButton}" MinWidth="52" Click="LanguageButton_OnClick"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Ganti bahasa" AutomationProperties.Name="Ganti bahasa">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" CornerRadius="{DynamicResource LanguageFlagCornerRadius}" ClipToBounds="True" Background="Transparent">
+                                <Image Name="LanguageFlagImage" Width="22" Height="22" Stretch="UniformToFill"
+                                       RenderTransformOrigin="0.5,0.5">
+                                    <Image.RenderTransform>
+                                        <ScaleTransform x:Name="LanguageFlagScale" ScaleX="1" ScaleY="1" />
+                                    </Image.RenderTransform>
+                                </Image>
+                            </Border>
+                            <Path Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  VerticalAlignment="Center" Margin="4,0,0,0" SnapsToDevicePixels="True" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="CloseChromeButton" AutomationProperties.AutomationId="CloseChromeButton"
+                            Style="{StaticResource ChromeCloseButton}"
+                            Visibility="{DynamicResource StandardCloseVisibility}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="CloseChromeButton_OnClick" ToolTip="Tutup jendela"
+                            AutomationProperties.Name="Tutup jendela">
+                        <Path Data="M 0,0 L 10,10 M 10,0 L 0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- Tekstur latar: siluet masjid besar di sudut kanan atas, di belakang konten. -->
-        <Viewbox Grid.RowSpan="3" Width="380" Height="380" Margin="0,-26,-44,0"
+        <Viewbox Grid.RowSpan="4" Width="380" Height="380" Margin="0,-26,-44,0"
                  HorizontalAlignment="Right" VerticalAlignment="Top"
                  IsHitTestVisible="False" Focusable="False">
             <Viewbox.OpacityMask>
@@ -188,7 +453,7 @@
             </Canvas>
         </Viewbox>
 
-        <Grid Grid.Row="0" Margin="18,14,18,6">
+        <Grid Grid.Row="1" Margin="18,8,18,6">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <local:AppLogo Width="42" Height="42" Margin="0,0,10,0" AutomationProperties.AutomationId="ApplicationLogo" />
@@ -203,7 +468,7 @@
             </StackPanel>
         </Grid>
 
-        <TabControl Name="MainTabs" Grid.Row="1" Margin="14,6,14,8" Background="Transparent" SelectionChanged="MainTabs_SelectionChanged">
+        <TabControl Name="MainTabs" Grid.Row="2" Margin="14,6,14,8" Background="Transparent" SelectionChanged="MainTabs_SelectionChanged">
             <TabItem Header="Ringkasan" AutomationProperties.AutomationId="OverviewTab">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="16">
@@ -221,25 +486,29 @@
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <StackPanel Margin="0,0,0,12">
+                        <StackPanel Margin="0,0,0,8">
                             <TextBlock Name="TodayLabel" AutomationProperties.AutomationId="TodayLabel" FontSize="22" FontWeight="SemiBold" />
                             <TextBlock Name="LocationSummary" AutomationProperties.AutomationId="LocationSummary" Foreground="{DynamicResource MutedTextBrush}" Margin="0,4,0,0" />
+                            <Border Name="TodayInfoCallout" AutomationProperties.AutomationId="TodayInfoCallout"
+                                    Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                    BorderThickness="3,1,1,1" CornerRadius="{DynamicResource CardCornerRadius}"
+                                    Padding="9,5" Margin="0,6,0,0">
+                                <TextBlock Name="TodayInfoText" AutomationProperties.AutomationId="TodayInfoText"
+                                           TextWrapping="Wrap" FontWeight="SemiBold" />
+                            </Border>
                         </StackPanel>
-                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="14" Margin="0,0,0,14">
-                            <StackPanel>
-                                <TextBlock Text="Jadwal hari ini" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                <Grid Name="ScheduleOverviewGrid" AutomationProperties.AutomationId="ScheduleOverviewGrid">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-                        <GroupBox Header="Standar perhitungan" Style="{StaticResource CardGroup}" Margin="0,0,0,12">
+                        <GroupBox Name="OverviewScheduleGroup" Header="Jadwal hari ini" Style="{StaticResource CardGroup}" Margin="0,0,0,10">
+                            <Grid Name="ScheduleOverviewGrid" AutomationProperties.AutomationId="ScheduleOverviewGrid">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            </Grid>
+                        </GroupBox>
+                        <GroupBox Name="OverviewMethodGroup" Header="Standar perhitungan" Style="{StaticResource CardGroup}" Margin="0,0,0,10">
                             <StackPanel>
                                 <TextBlock Name="OverviewMethodLabel" AutomationProperties.AutomationId="OverviewMethodLabel" FontWeight="SemiBold" />
                                 <TextBlock Style="{StaticResource FormHelpText}" Name="OverviewCalculationNote" Foreground="{DynamicResource MutedTextBrush}" />
                             </StackPanel>
                         </GroupBox>
-                        <GroupBox Header="Status aplikasi" Style="{StaticResource CardGroup}">
+                        <GroupBox Name="OverviewStatusGroup" Header="Status aplikasi" Style="{StaticResource CardGroup}" Margin="0">
                             <StackPanel>
                                 <TextBlock Name="OverviewReminderStatus" AutomationProperties.AutomationId="OverviewReminderStatus" />
                                 <TextBlock Style="{StaticResource FormHelpText}" Name="OverviewCalendarStatus" AutomationProperties.AutomationId="OverviewCalendarStatus" Foreground="{DynamicResource MutedTextBrush}" />
@@ -254,7 +523,7 @@
                     <TabControl Name="CalendarModeTabs">
                         <TabItem Header="Masehi / Gregorian" AutomationProperties.AutomationId="GregorianCalendarTab">
                             <Grid Margin="10">
-                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                 <Grid Grid.Row="0" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <StackPanel>
@@ -267,19 +536,27 @@
                                         <Button Name="NextCalendarYearButton" AutomationProperties.AutomationId="NextGregorianYearButton" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="Tahun Masehi berikutnya" Content="›" Width="34" Click="NextGregorianYear_Click" />
                                     </StackPanel>
                                 </Grid>
-                                <Border Grid.Row="1" Name="SelectedDatePanel" AutomationProperties.AutomationId="SelectedDatePanel" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="10" Margin="0,0,0,6" Height="92">
-                                    <TextBlock Style="{StaticResource FormHelpText}" Name="SelectedDateDetail" AutomationProperties.AutomationId="SelectedDateDetail" Text="Pilih tanggal untuk melihat detail." Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <Border Grid.Row="1" Name="SelectedDatePanel" AutomationProperties.AutomationId="SelectedDatePanel"
+                                        Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}"
+                                        BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="10"
+                                        Margin="0,0,0,6" MinHeight="92">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource FormHelpText}" Name="SelectedDateDetail"
+                                                   AutomationProperties.AutomationId="SelectedDateDetail"
+                                                   Text="Pilih tanggal untuk melihat detail." Margin="0,0,10,0" />
+                                            <WrapPanel Name="GregorianCalendarLegend" AutomationProperties.AutomationId="GregorianCalendarLegend">
+                                            <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource ErrorTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M8,2.6 L9.7,6 L13.4,6.4 L10.6,8.9 L11.4,12.5 L8,10.6 L4.6,12.5 L5.4,8.9 L2.6,6.4 L6.3,6 Z" Fill="#FFFFFF" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Hari libur / Id" FontSize="11" /></StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource SuccessTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Ellipse Width="6.5" Height="6.5" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Puasa sunnah" FontSize="11" /></StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource WarningTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M5.4,5.4 L10.6,10.6 M10.6,5.4 L5.4,10.6" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="6.5" Height="6.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Larangan puasa / Tasyrik" FontSize="11" /></StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource NoteTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M8,3.6 L12.4,8 L8,12.4 L3.6,8 Z" Fill="#FFFFFF" Width="8.8" Height="8.8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Peringatan Islam" FontSize="11" /></StackPanel>
+                                        </WrapPanel>
+                                        <TextBlock Style="{StaticResource FormHelpText}" Name="GregorianCalendarNote"
+                                                   AutomationProperties.AutomationId="GregorianCalendarNote"
+                                                   Text="Perkiraan kalender sipil, bukan penetapan resmi. Ikuti hasil rukyat atau otoritas setempat."
+                                                   Foreground="{DynamicResource MutedTextBrush}" Margin="2,4,0,0" />
+                                    </StackPanel>
                                 </Border>
-                                <StackPanel Grid.Row="2" Margin="2,0,2,6">
-                                    <WrapPanel Name="GregorianCalendarLegend" AutomationProperties.AutomationId="GregorianCalendarLegend">
-                                        <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource ErrorTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M8,2.6 L9.7,6 L13.4,6.4 L10.6,8.9 L11.4,12.5 L8,10.6 L4.6,12.5 L5.4,8.9 L2.6,6.4 L6.3,6 Z" Fill="#FFFFFF" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Hari libur / Id" FontSize="11" /></StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource SuccessTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Ellipse Width="6.5" Height="6.5" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Puasa sunnah" FontSize="11" /></StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource WarningTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M5.4,5.4 L10.6,10.6 M10.6,5.4 L5.4,10.6" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="6.5" Height="6.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Larangan puasa / Tasyrik" FontSize="11" /></StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="2,1,10,1"><Grid Width="16" Height="16" Margin="0,0,5,0"><Rectangle Width="16" Height="16" RadiusX="3" RadiusY="3" Fill="{DynamicResource NoteTextBrush}" Stroke="{DynamicResource AppBorderBrush}" /><Path Data="M8,3.6 L12.4,8 L8,12.4 L3.6,8 Z" Fill="#FFFFFF" Width="8.8" Height="8.8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" /></Grid><TextBlock Text="Peringatan Islam" FontSize="11" /></StackPanel>
-                                    </WrapPanel>
-                                    <TextBlock Style="{StaticResource FormHelpText}" Name="GregorianCalendarNote" AutomationProperties.AutomationId="GregorianCalendarNote" Text="Perkiraan kalender sipil, bukan penetapan resmi. Ikuti hasil rukyat atau otoritas setempat." Foreground="{DynamicResource MutedTextBrush}" />
-                                </StackPanel>
-                                <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <UniformGrid Name="CalendarGrid" AutomationProperties.AutomationId="CalendarGrid" Columns="3" />
                                 </ScrollViewer>
                             </Grid>
@@ -556,7 +833,7 @@
                                         <TextBlock Style="{StaticResource FormHelpText}" Name="NetworkLocationStatus" AutomationProperties.AutomationId="NetworkLocationStatus" Text="Lokasi diperkirakan dari alamat IP internet. Hasilnya bisa meleset, misalnya saat memakai VPN." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" MinHeight="40" />
                                         <Button Name="DetectGpsLocationButton" AutomationProperties.AutomationId="DetectGpsLocationButton" Content="Lokasi perangkat / GPS" Click="DetectGpsLocation_Click" HorizontalAlignment="Stretch" Margin="0,0,0,6" />
                                         <TextBlock Style="{StaticResource FormHelpText}" Name="GpsLocationStatus" AutomationProperties.AutomationId="GpsLocationStatus" Text="Windows memakai GPS, Wi-Fi, seluler, atau lokasi sistem." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" MinHeight="40" />
-                                        <TextBlock Style="{StaticResource FormHelpText}" Name="OfflineReverseGeocodeStatus" AutomationProperties.AutomationId="OfflineReverseGeocodeStatus" Text="Pencarian offline memakai koordinat form. Tidak ada data dikirim." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,8,0,0" MinHeight="40" />
+                                        <TextBlock Style="{StaticResource FormHelpText}" Name="OfflineReverseGeocodeStatus" AutomationProperties.AutomationId="OfflineReverseGeocodeStatus" Text="Pencarian offline memakai koordinat form; data tidak dikirim." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,8,0,0" MinHeight="40" />
                                         <CheckBox Name="OnlineGeocodingEnabledCheckBox" AutomationProperties.AutomationId="OnlineGeocodingEnabledCheckBox"
                                                   Margin="3,8,3,2" Checked="OnlineGeocodingEnabledCheckBox_Changed" Unchecked="OnlineGeocodingEnabledCheckBox_Changed"
                                                   ToolTip="Untuk melengkapi hasil, nama tempat atau koordinat bisa dikirim ke layanan Nominatim. Opsi ini terpisah dari peta OpenStreetMap.">
@@ -613,12 +890,13 @@
                             </Grid>
 
                             <GroupBox x:Name="ThemeWidgetGroup" Header="Tema dan widget" Style="{StaticResource CardGroup}">
+                                <StackPanel>
                                 <Grid x:Name="ThemeWidgetColumns">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <Grid x:Name="ThemeColumn" Grid.Column="0">
-                                        <StackPanel Margin="0,0,8,0">
+                                        <StackPanel Margin="8,0,8,0" VerticalAlignment="Top">
                                             <TextBlock Text="Tema warna" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Name="ThemeBox" AutomationProperties.AutomationId="ThemeBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="ThemeBox_SelectionChanged">
+                                            <ComboBox Name="ThemeBox" AutomationProperties.AutomationId="ThemeBox" Margin="3,6,3,2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="ThemeBox_SelectionChanged" ToolTip="Tema langsung terlihat. Pilih Simpan pengaturan untuk memakainya, atau Batalkan perubahan untuk kembali ke tema sebelumnya.">
                                                 <ComboBoxItem Content="Light" Tag="light" />
                                                 <ComboBoxItem Content="Dark" Tag="dark" />
                                                 <ComboBoxItem Content="Windows Classic" Tag="classic" />
@@ -628,56 +906,90 @@
                                                 <ComboBoxItem Content="Nord" Tag="nord" />
                                                 <ComboBoxItem Content="Dracula" Tag="dracula" />
                                             </ComboBox>
-                                            <TextBlock Style="{StaticResource FormHelpText}" Name="ThemeApplyHint" Text="Tema langsung terlihat. Pilih Simpan pengaturan untuk memakainya, atau Batalkan perubahan untuk kembali ke tema sebelumnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                            <TextBlock Text="Widget desktop" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
+                                            <CheckBox Name="WidgetEnabledCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan widget jadwal di desktop" />
+                                            </CheckBox>
+                                            <CheckBox Name="WidgetAllScreensCheckBox" AutomationProperties.AutomationId="WidgetAllScreensCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Widget desktop muncul di semua monitor yang tersambung. Tanpa opsi ini, widget hanya tampil di layar utama.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan di semua layar" />
+                                            </CheckBox>
+                                            <Grid Margin="3,2,3,0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Kepekatan widget desktop" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Name="WidgetOpacityValueLabel" AutomationProperties.AutomationId="WidgetOpacityValueLabel" Text="100%" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <Slider Name="WidgetOpacitySlider" AutomationProperties.AutomationId="WidgetOpacitySlider" AutomationProperties.Name="Kepekatan widget desktop" Margin="3,2,3,2" Minimum="30" Maximum="100" Value="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Stretch" ValueChanged="WidgetOpacitySlider_ValueChanged" ToolTip="Atur kepekatan latar widget desktop." />
+                                            <TextBlock Name="WidgetAppearanceSummary" AutomationProperties.AutomationId="WidgetAppearanceSummary" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Warna teks &amp; latar: Otomatis" Margin="3,4,3,0" TextWrapping="Wrap" />
+                                            <TextBlock Name="WidgetEffectSummary" AutomationProperties.AutomationId="WidgetEffectSummary" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Efek latar: Otomatis" Margin="3,0,3,0" TextWrapping="Wrap" />
+                                            <Button Name="WidgetColorSettingsButton" AutomationProperties.AutomationId="WidgetColorSettingsButton" Content="Atur warna..." Click="WidgetColorSettings_Click" HorizontalAlignment="Left" Margin="3,4,3,2" ToolTip="Atur warna teks, warna latar, kepekatan, dan efek widget desktop dengan pratinjau langsung." />
                                         </StackPanel>
                                     </Grid>
                                     <Grid x:Name="DesktopWidgetColumn" Grid.Column="1">
                                         <StackPanel Margin="8,0,8,0" VerticalAlignment="Top">
-                                            <TextBlock Text="Widget desktop" Style="{StaticResource FieldLabel}" />
-                                            <CheckBox Name="WidgetEnabledCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,2">
-                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan widget jadwal di desktop" />
-                                            </CheckBox>
                                             <TextBlock Text="Mode widget" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Name="WidgetModeBox" AutomationProperties.AutomationId="WidgetModeBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetModeBox_SelectionChanged">
+                                            <ComboBox Name="WidgetModeBox" AutomationProperties.AutomationId="WidgetModeBox" Margin="3,6,3,2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetModeBox_SelectionChanged">
                                                 <ComboBoxItem Content="Lengkap — lima waktu, satu baris" Tag="essential" />
                                                 <ComboBoxItem Content="Ringkas — sholat berikutnya" Tag="minimalist" />
                                                 <ComboBoxItem Content="Rinci — jadwal lengkap" Tag="detail" />
                                             </ComboBox>
-                                            <TextBlock Name="WidgetMotionLabel" Text="Gerakan tampilan Lengkap" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Name="WidgetMotionBox" AutomationProperties.AutomationId="WidgetMotionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
+                                            <TextBlock Name="WidgetMotionLabel" Text="Gerakan tampilan Lengkap" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
+                                            <ComboBox Name="WidgetMotionBox" AutomationProperties.AutomationId="WidgetMotionBox" Margin="3,6,3,2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
                                                 <ComboBoxItem Content="Diam — lima waktu tetap" Tag="static" />
                                                 <ComboBoxItem Content="Berjalan — bergerak halus" Tag="marquee" />
                                             </ComboBox>
-                                            <TextBlock Name="WidgetPositionLabel" Text="Posisi widget (semua tampilan)" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox Name="WidgetPositionBox" AutomationProperties.AutomationId="WidgetPositionBox" Margin="3,4,3,4" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
+                                            <TextBlock Name="WidgetPositionLabel" Text="Posisi widget (semua tampilan)" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
+                                            <ComboBox Name="WidgetPositionBox" AutomationProperties.AutomationId="WidgetPositionBox" Margin="3,6,3,2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="WidgetPreviewOptions_Changed">
                                                 <ComboBoxItem Content="Tengah atas" Tag="tc" />
                                                 <ComboBoxItem Content="Sudut kiri atas" Tag="tl" />
                                                 <ComboBoxItem Content="Sudut kanan atas" Tag="tr" />
                                                 <ComboBoxItem Content="Sudut kiri bawah" Tag="bl" />
                                                 <ComboBoxItem Content="Sudut kanan bawah" Tag="br" />
                                             </ComboBox>
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Posisi yang dipilih berlaku untuk semua tampilan widget desktop." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Posisi yang dipilih berlaku untuk semua tampilan widget desktop." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,2" />
+                                            <TextBlock Text="Opsi widget" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
+                                            <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Berlaku untuk Lengkap dan Ringkas. Tampilan Rinci tidak selalu di atas karena ukurannya besar.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Selalu di atas jendela lain" />
+                                            </CheckBox>
+                                            <CheckBox Name="WidgetClickThroughCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Widget tetap terlihat saat Anda mengeklik jendela di belakangnya. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Izinkan klik pada jendela di belakang widget" />
+                                            </CheckBox>
+                                            <CheckBox Name="WidgetAutoHideCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Widget Lengkap dan Ringkas muncul lagi saat penunjuk menjauh. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Sembunyikan saat kursor mendekat" />
+                                            </CheckBox>
                                         </StackPanel>
                                     </Grid>
                                     <Grid x:Name="WidgetOptionsColumn" Grid.Column="2">
-                                        <StackPanel Margin="8,0,0,0" VerticalAlignment="Top">
-                                            <TextBlock Text="Opsi widget" Style="{StaticResource FieldLabel}" Margin="3,0,3,2" />
-                                            <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Berlaku untuk Lengkap dan Ringkas. Tampilan Rinci tidak selalu di atas karena ukurannya besar.">
-                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Selalu di atas jendela lain" />
-                                            </CheckBox>
-                                            <CheckBox Name="WidgetClickThroughCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget tetap terlihat saat Anda mengeklik jendela di belakangnya. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
-                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Izinkan klik pada jendela di belakang widget" />
-                                            </CheckBox>
-                                            <CheckBox Name="WidgetAutoHideCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,4,3,4" ToolTip="Widget Lengkap dan Ringkas muncul lagi saat penunjuk menjauh. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
-                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Sembunyikan saat kursor mendekat" />
-                                            </CheckBox>
-                                            <CheckBox Name="TaskbarWidgetEnabledCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" AutomationProperties.AutomationId="TaskbarWidgetEnabledCheckBox" AutomationProperties.Name="Tampilkan jadwal di taskbar" IsChecked="False" Margin="3,8,3,3">
+                                        <StackPanel Margin="8,0,8,0" VerticalAlignment="Top">
+                                            <TextBlock Text="Widget taskbar" Style="{StaticResource FieldLabel}" />
+                                            <CheckBox Name="TaskbarWidgetEnabledCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" AutomationProperties.AutomationId="TaskbarWidgetEnabledCheckBox" AutomationProperties.Name="Tampilkan jadwal di taskbar" IsChecked="False" Margin="3,2,3,3">
                                                 <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan jadwal di taskbar" />
                                             </CheckBox>
-                                            <TextBlock Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap. Tersedia di Windows 11 dan Windows 10 versi 2004 atau yang lebih baru." Foreground="{DynamicResource MutedTextBrush}" Margin="3,0,3,4" TextWrapping="Wrap" />
+                                            <CheckBox Name="TaskbarWidgetAllScreensCheckBox" AutomationProperties.AutomationId="TaskbarWidgetAllScreensCheckBox" Checked="TaskbarPreviewOptions_Changed" Unchecked="TaskbarPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Widget taskbar muncul di semua layar yang memakai taskbar. Tanpa opsi ini, widget hanya tampil di layar utama.">
+                                                <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Tampilkan di semua layar" />
+                                            </CheckBox>
+                                            <StackPanel>
+                                                <TextBlock Text="Mode panel taskbar" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
+                                                <ComboBox Name="TaskbarWidgetHostModeBox" AutomationProperties.AutomationId="TaskbarWidgetHostModeBox" Margin="3,6,3,2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="TaskbarPreviewOptions_Changed" ToolTip="Otomatis memakai panel di dalam taskbar bila didukung, lalu hamparan sementara bila tidak.">
+                                                    <ComboBoxItem Content="Otomatis" Tag="auto" />
+                                                    <ComboBoxItem Content="Di dalam taskbar" Tag="embedded" />
+                                                    <ComboBoxItem Content="Hamparan sementara" Tag="overlay" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <Grid Margin="3,2,3,0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Kepekatan widget taskbar" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Name="TaskbarWidgetOpacityValueLabel" AutomationProperties.AutomationId="TaskbarWidgetOpacityValueLabel" Text="100%" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <Slider Name="TaskbarWidgetOpacitySlider" AutomationProperties.AutomationId="TaskbarWidgetOpacitySlider" AutomationProperties.Name="Kepekatan widget taskbar" Margin="3,2,3,2" Minimum="30" Maximum="100" Value="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Stretch" ValueChanged="TaskbarWidgetOpacitySlider_ValueChanged" ToolTip="Atur kepekatan latar widget taskbar." />
+                                            <TextBlock Name="TaskbarWidgetAppearanceSummary" AutomationProperties.AutomationId="TaskbarWidgetAppearanceSummary" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Warna teks &amp; latar: Otomatis" Margin="3,4,3,0" TextWrapping="Wrap" />
+                                            <TextBlock Name="TaskbarWidgetEffectSummary" AutomationProperties.AutomationId="TaskbarWidgetEffectSummary" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Efek latar: Otomatis" Margin="3,0,3,0" TextWrapping="Wrap" />
+                                            <Button Name="TaskbarWidgetColorSettingsButton" AutomationProperties.AutomationId="TaskbarWidgetColorSettingsButton" Content="Atur warna..." Click="TaskbarWidgetColorSettings_Click" HorizontalAlignment="Left" Margin="3,4,3,2" ToolTip="Atur warna teks, warna latar, kepekatan, dan efek panel taskbar dengan pratinjau langsung." />
+                                            <TextBlock Name="TaskbarWidgetMonitorHelp" Style="{StaticResource FormHelpText}" Text="Jadwal singkat muncul di taskbar, bar tempat ikon aplikasi berada. Klik untuk melihat jadwal lengkap." Foreground="{DynamicResource MutedTextBrush}" Margin="3,8,3,0" TextWrapping="Wrap" />
+                                            <TextBlock Name="TaskbarWidgetStatus" AutomationProperties.AutomationId="TaskbarWidgetStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" Margin="3,4,3,0" />
                                         </StackPanel>
                                     </Grid>
                                 </Grid>
+                                </StackPanel>
                             </GroupBox>
 
                             <GroupBox x:Name="ReminderSettingsGroup" Header="Pengingat waktu sholat" Style="{StaticResource CardGroup}">
@@ -784,16 +1096,15 @@
                                     <CheckBox Name="StartupEnabledCheckBox" AutomationProperties.AutomationId="StartupEnabledCheckBox" Checked="StartupEnabled_Changed" Unchecked="StartupEnabled_Changed" >
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Jalankan saat masuk Windows" />
                                     </CheckBox>
-                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Dicentang pada pemasangan baru. Windows membuka aplikasi setiap kali Anda masuk ke akun ini." Foreground="{DynamicResource MutedTextBrush}" />
+                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Buka aplikasi otomatis saat Anda masuk ke Windows." Foreground="{DynamicResource MutedTextBrush}" />
                                     <CheckBox Name="StartHiddenCheckBox" AutomationProperties.AutomationId="StartHiddenCheckBox" AutomationProperties.Name="Mulai tersembunyi di area notifikasi" >
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Mulai tersembunyi di area notifikasi" />
                                     </CheckBox>
-                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Dicentang pada pemasangan baru. Setelah pembukaan pertama, aplikasi bisa mulai tanpa jendela, baik saat dibuka sendiri maupun saat dijalankan oleh Windows. Ikonnya tetap ada di dekat jam." Foreground="{DynamicResource MutedTextBrush}" />
-                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Menutup atau meminimalkan jendela akan menyembunyikannya ke area notifikasi. Jika ada perubahan yang belum disimpan, aplikasi menanyakan apakah perubahan itu disimpan atau dibuang. Pilih Keluar dari menu ikon aplikasi untuk berhenti." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Mulai tanpa jendela; ikon tetap di area notifikasi. Menutup jendela juga menyembunyikannya. Pilih Keluar dari menu ikon untuk berhenti." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                     <CheckBox Name="UpdateAutoCheckCheckBox" AutomationProperties.AutomationId="UpdateAutoCheckCheckBox" AutomationProperties.Name="Periksa pembaruan otomatis dari GitHub" Margin="3,8,3,3" >
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Periksa pembaruan otomatis" />
                                     </CheckBox>
-                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Dicentang pada pemasangan baru. Aplikasi memeriksa versi baru di GitHub saat dibuka. Anda juga bisa memilih Periksa sekarang." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Periksa versi baru di GitHub saat aplikasi dibuka." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Margin="3,4,3,2">
                                         <TextBlock Style="{StaticResource FormHelpText}" Text="Versi terpasang:" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                         <TextBlock Style="{StaticResource FormHelpText}" Name="InstalledVersionText" AutomationProperties.AutomationId="InstalledVersionText" Margin="5,0,0,0" VerticalAlignment="Center" />
@@ -802,11 +1113,11 @@
                                     <CheckBox Name="AutoLockEnabledCheckBox" AutomationProperties.AutomationId="AutoLockEnabledCheckBox" >
                                         <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Kunci Windows saat lima waktu sholat" />
                                     </CheckBox>
-                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Dicentang pada pemasangan baru. Mengunci sesi Windows saat Subuh, Dzuhur, Ashar, Maghrib, dan Isya. Pilihan ini tidak mengubah gambar layar kunci dan tidak memerlukan izin administrator." Foreground="{DynamicResource MutedTextBrush}" />
+                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Kunci sesi Windows pada lima waktu sholat tanpa mengubah gambar layar kunci." Foreground="{DynamicResource MutedTextBrush}" />
                                     <CheckBox Name="LockScreenCheckBox" AutomationProperties.AutomationId="LockScreenCheckBox" IsEnabled="False" Click="LockScreenConsent_Click">
                                          <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Izinkan aplikasi mengganti sementara gambar layar kunci" />
                                      </CheckBox>
-                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Pilih Simpan pengaturan agar izin berlaku. Windows mungkin meminta izin administrator untuk memperbarui salinan gambar layar kunci." Foreground="{DynamicResource MutedTextBrush}" />
+                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Berlaku setelah Simpan pengaturan; Windows dapat meminta izin administrator." Foreground="{DynamicResource MutedTextBrush}" />
                                     <TextBlock Style="{StaticResource FormHelpText}" Text="Gambar layar kunci sementara" Foreground="{DynamicResource MutedTextBrush}" FontWeight="SemiBold" Margin="3,10,3,2" />
                                     <Grid Margin="0,4,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -817,20 +1128,18 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Style="{StaticResource FormHelpText}" Text="Pratinjau gambar saat waktu sholat (klik untuk memperbesar):" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="0" Style="{StaticResource FormHelpText}" Text="Pratinjau gambar saat waktu sholat:" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
                                             <Border Grid.Row="1" BorderBrush="{DynamicResource MutedTextBrush}" BorderThickness="1" CornerRadius="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="2">
                                                 <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                                     <Image Name="LockScreenPreviewImage" AutomationProperties.AutomationId="LockScreenPreviewImage" AutomationProperties.Name="Pratinjau gambar lock screen sementara" AutomationProperties.HelpText="Klik untuk memperbesar gambar" Stretch="Uniform" Cursor="Hand" ToolTip="Klik untuk memperbesar gambar" MouseLeftButtonUp="LockScreenPreviewImage_MouseLeftButtonUp" />
                                                 </Viewbox>
                                             </Border>
-                                            <TextBlock Grid.Row="2" Style="{StaticResource FormHelpText}" Text="Gambar 16:9, diperkecil. Klik untuk melihat ukuran penuh." Foreground="{DynamicResource MutedTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="2" Style="{StaticResource FormHelpText}" Text="Gambar 16:9. Klik untuk memperbesar." Foreground="{DynamicResource MutedTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
                                             <Grid Grid.Row="3" Margin="0,10,0,0">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                                <Button Grid.Row="0" Grid.Column="0" Name="LockScreenTestNowButton" Content="Coba gambar sholat (1 menit)" AutomationProperties.AutomationId="LockScreenTestNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,0,3,0" IsEnabled="False" Click="LockScreenTestNow_Click" ToolTipService.ShowOnDisabled="True" ToolTip="Uji ini memasang gambar sholat selama satu menit dan mengunci layar. Simpan izin gambar terlebih dahulu." />
-                                                <Button Grid.Row="0" Grid.Column="1" Name="LockScreenRestoreNowButton" Content="Kembalikan gambar semula" AutomationProperties.AutomationId="LockScreenRestoreNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,0,0,0" Click="LockScreenRestoreNow_Click" ToolTip="Coba pulihkan gambar dan mode layar kunci sebelumnya, tanpa menunggu durasi habis." />
-                                                <Button Grid.Row="1" Grid.Column="0" Name="LockScreenCancelRecoveryButton" Content="Hentikan pemulihan otomatis" AutomationProperties.AutomationId="LockScreenCancelRecoveryButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,3,3,0" Visibility="Visible" IsEnabled="False" Click="LockScreenCancelRecovery_Click" ToolTip="Tombol darurat: hapus catatan pemulihan aplikasi dan biarkan gambar saat ini. Jangan dipakai bila gambar masih salah. Tidak menghapus foto atau riwayat Windows." />
-                                                <Button Grid.Row="1" Grid.Column="1" Name="LockScreenOptOutButton" Content="Matikan fitur ini di PC ini" AutomationProperties.AutomationId="LockScreenOptOutButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="3,3,0,0" Visibility="Collapsed" Click="LockScreenOptOut_Click" ToolTip="Tombol darurat: aplikasi berhenti memasang gambar lock screen. Tidak mengubah kebijakan perangkat atau pengaturan Windows lain." />
+                                                <Button Grid.Row="0" Grid.Column="0" Name="LockScreenTestNowButton" Content="Coba gambar sholat (1 menit)" AutomationProperties.AutomationId="LockScreenTestNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0" IsEnabled="False" Click="LockScreenTestNow_Click" ToolTipService.ShowOnDisabled="True" ToolTip="Uji ini memasang gambar sholat selama satu menit dan mengunci layar. Simpan izin gambar terlebih dahulu." />
+                                                <Button Grid.Row="1" Grid.Column="0" Name="LockScreenRestoreNowButton" Content="Kembalikan gambar semula" AutomationProperties.AutomationId="LockScreenRestoreNowButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,4,0,0" Click="LockScreenRestoreNow_Click" ToolTip="Coba pulihkan gambar dan mode layar kunci sebelumnya, tanpa menunggu durasi habis." />
                                             </Grid>
                                         </Grid>
                                         <Grid x:Name="LockScreenCalloutColumn" Grid.Column="1">
@@ -846,14 +1155,14 @@
                                             <Grid Grid.Row="0" Margin="3,0,3,3" HorizontalAlignment="Left">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Name="LockScreenDurationLabel" Text="Lama tampil gambar (menit)" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
-                                                <ComboBox Grid.Column="1" Name="LockScreenDurationBox" AutomationProperties.AutomationId="LockScreenDurationBox" AutomationProperties.Name="Lama tampil gambar lock screen dalam menit" MinWidth="96" SelectedValuePath="Tag">
+                                                <ComboBox Grid.Column="1" Name="LockScreenDurationBox" AutomationProperties.AutomationId="LockScreenDurationBox" AutomationProperties.Name="Lama tampil gambar lock screen dalam menit" MinWidth="96" SelectedValuePath="Tag" ToolTip="Pilihan 1-60 menit, nilai awal 15 menit. Perubahan berlaku untuk gambar berikutnya.">
                                                     <ComboBoxItem Content="1 menit" Tag="1" /><ComboBoxItem Content="5 menit" Tag="5" />
                                                     <ComboBoxItem Content="10 menit" Tag="10" /><ComboBoxItem Content="15 menit" Tag="15" />
                                                     <ComboBoxItem Content="30 menit" Tag="30" /><ComboBoxItem Content="45 menit" Tag="45" />
                                                     <ComboBoxItem Content="60 menit" Tag="60" />
                                                 </ComboBox>
                                             </Grid>
-                                            <TextBlock Grid.Row="1" Style="{StaticResource FormHelpText}" Text="Pilihan 1–60 menit, dengan nilai awal 15 menit. Durasi dibatasi oleh waktu sholat berikutnya. Perubahan berlaku untuk gambar berikutnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="1" Style="{StaticResource FormHelpText}" Text="Durasi dibatasi oleh waktu sholat berikutnya." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                                             <Border Grid.Row="2" x:Name="LockScreenModePill" Style="{StaticResource StatusCallout}" CornerRadius="4" Padding="9,6" Margin="0,8,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="Mode Windows saat ini:" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
@@ -873,7 +1182,7 @@
                                             <Border Grid.Row="6" x:Name="LockScreenRepairCallout" Style="{StaticResource StatusCallout}" Margin="0,10,0,0" Padding="10,8" VerticalAlignment="Bottom" CornerRadius="4">
                                                 <StackPanel>
                                                     <TextBlock Text="Layar kunci tidak sesuai mode?" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
-                                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Windows kadang bertahan di mode lama: Picture tidak memakai foto Anda, Slideshow berhenti, atau Spotlight tidak berganti. Perbaiki dari sini." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
+                                                    <TextBlock Style="{StaticResource FormHelpText}" Text="Perbaiki Picture, Slideshow, atau Spotlight yang tidak berganti." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
                                                     <Button Name="LockScreenModeRepairButton" Content="Perbaiki mode layar kunci…" AutomationProperties.AutomationId="LockScreenModeRepairButton" Style="{StaticResource SettingsActionButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="LockScreenModeRepair_Click" ToolTip="Alat terpandu untuk Picture, Slideshow, dan Spotlight. Memeriksa status lebih dulu; tidak menghapus seluruh cache dan tidak mengganti mode diam-diam." />
                                                 </StackPanel>
                                             </Border>
@@ -912,12 +1221,169 @@
                     <TextBlock Style="{StaticResource FormHelpText}" Grid.Row="1" Name="SettingsStatusLabel" AutomationProperties.AutomationId="SettingsStatusLabel" Foreground="{DynamicResource MutedTextBrush}" />
                     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="Batalkan perubahan" Click="CancelSettings_Click" />
-                        <Button Name="SaveSettingsButton" Content="Simpan pengaturan" AutomationProperties.AutomationId="SaveSettingsButton" Click="SaveSettings_Click" IsDefault="True" />
+                        <Button Name="SaveSettingsButton" Content="Simpan pengaturan" Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="SaveSettingsButton" Click="SaveSettings_Click" IsDefault="True" Margin="4" Padding="10,6" MinHeight="30" />
                     </StackPanel>
                 </Grid>
             </TabItem>
         </TabControl>
 
-        <TextBlock Grid.Row="2" Name="FooterStatus" AutomationProperties.AutomationId="FooterStatus" Text="Aktif di area notifikasi sistem." Foreground="{DynamicResource MutedTextBrush}" Margin="18,0,18,8" />
+        <TextBlock Grid.Row="3" Name="FooterStatus" AutomationProperties.AutomationId="FooterStatus" Text="Aktif di area notifikasi sistem." Foreground="{DynamicResource MutedTextBrush}" Margin="18,0,18,8" />
+
+        <Grid x:Name="WidgetColorOverlay" Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="80"
+              Background="{StaticResource ColorOverlayScrimBrush}" Visibility="Collapsed" PreviewKeyDown="WidgetColorOverlay_PreviewKeyDown">
+            <Border x:Name="WidgetColorOverlayCard" Width="1040" Height="732" Margin="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource CardCornerRadius}" Padding="18">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Name="OverlayTitleText" AutomationProperties.AutomationId="ColorOverlayTitle" FontSize="19" FontWeight="SemiBold" Text="Atur warna widget desktop" />
+                            <TextBlock Name="OverlaySubtitleText" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Perubahan langsung terlihat di pratinjau dan widget. Pilih Pakai warna untuk memasukkannya ke form, lalu Simpan pengaturan untuk menyimpan permanen." Margin="0,2,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Name="OverlayCloseButton" AutomationProperties.AutomationId="ColorOverlayCloseButton" Content="Tutup" Style="{StaticResource OverlayButton}" Margin="12,0,0,0" VerticalAlignment="Top" Click="OverlayCloseButton_Click" ToolTip="Tutup pengaturan warna dan batalkan perubahan." AutomationProperties.Name="Tutup pengaturan warna" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+                        <StackPanel>
+                            <Grid Margin="0,2,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock Name="OverlayPreviewCaption" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Text="Pratinjau widget desktop" Margin="3,0,3,0" />
+                                <TextBlock Grid.Column="1" Name="OverlayPreviewMotionLabel" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Berjalan (marquee)" VerticalAlignment="Center" Visibility="Collapsed" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,4">
+                                <TabControl Name="OverlayPreviewModeTabs" AutomationProperties.AutomationId="ColorOverlayPreviewTabs" SelectionChanged="OverlayPreviewModeTabs_SelectionChanged">
+                                    <TabItem x:Name="OverlayPreviewEssentialTab" Header="Lengkap" Tag="essential" AutomationProperties.AutomationId="ColorOverlayPreviewEssential" />
+                                    <TabItem x:Name="OverlayPreviewMinimalistTab" Header="Ringkas" Tag="minimalist" AutomationProperties.AutomationId="ColorOverlayPreviewMinimalist" />
+                                    <TabItem x:Name="OverlayPreviewDetailTab" Header="Rinci" Tag="detail" AutomationProperties.AutomationId="ColorOverlayPreviewDetail" />
+                                </TabControl>
+
+                                <Border Name="OverlayTaskbarPreviewArea" Height="150" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                                    <Grid>
+                                        <Border Name="OverlayTaskbarStrip" VerticalAlignment="Bottom" Height="52" Background="{StaticResource ColorOverlayTaskbarStripBrush}" BorderBrush="{StaticResource ColorOverlayTaskbarStripBorderBrush}" BorderThickness="0,1,0,0">
+                                            <ContentControl Name="OverlayTaskbarWidgetHost" HorizontalAlignment="Center" VerticalAlignment="Center" Height="44" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <StackPanel Margin="0,4,0,6">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Latar uji" Style="{StaticResource FieldLabel}" Margin="3,0,6,0" VerticalAlignment="Center" />
+                                    <Button Name="OverlayBackdropWallpaperButton" Tag="wallpaper" Content="Wallpaper" Click="OverlayBackdropButton_Click" Style="{StaticResource OverlaySegmentButton}" />
+                                    <Button Name="OverlayBackdropLightButton" Tag="light" Content="Terang" Click="OverlayBackdropButton_Click" Style="{StaticResource OverlaySegmentButton}" />
+                                    <Button Name="OverlayBackdropDarkButton" Tag="dark" Content="Gelap" Click="OverlayBackdropButton_Click" Style="{StaticResource OverlaySegmentButton}" />
+                                    <Button Name="OverlayBackdropCheckerButton" Tag="checker" Content="Checker" Click="OverlayBackdropButton_Click" Style="{StaticResource OverlaySegmentButton}" Margin="0" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="3,3,0,0">
+                                    <TextBlock Name="OverlayEffectStatusText" AutomationProperties.AutomationId="ColorOverlayEffectStatus" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource PrimaryTextBrush}" Text="Acrylic aktif" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Margin="6,0" VerticalAlignment="Center" />
+                                    <TextBlock Name="OverlayOpacityStatusText" AutomationProperties.AutomationId="ColorOverlayOpacityStatus" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Kepekatan 100%" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Margin="6,0" VerticalAlignment="Center" />
+                                    <TextBlock Name="OverlayContrastStatusText" AutomationProperties.AutomationId="ColorOverlayContrastStatus" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource MutedTextBrush}" Text="Kontras teks 4.8:1" Margin="0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Style="{StaticResource InfoCallout}" CornerRadius="6" Padding="9">
+                                    <StackPanel>
+                                        <TextBlock Text="Warna teks" FontWeight="SemiBold" />
+                                        <TextBlock Text="Mode warna teks" Style="{StaticResource FieldLabel}" Margin="3,4,3,2" />
+                                        <ComboBox Name="OverlayTextModeBox" AutomationProperties.AutomationId="ColorOverlayTextModeBox" Margin="3,3,3,2" HorizontalAlignment="Stretch" SelectionChanged="OverlayTextModeBox_SelectionChanged">
+                                            <ComboBoxItem Content="Otomatis (kontras)" Tag="auto" />
+                                            <ComboBoxItem Content="Ikuti tema" Tag="theme" />
+                                            <ComboBoxItem Content="Kustom" Tag="custom" />
+                                        </ComboBox>
+                                        <TextBlock Text="Palet" Style="{StaticResource FieldLabel}" Margin="3,4,3,2" />
+                                        <WrapPanel Name="OverlayTextPalettePanel" Margin="1,0,1,1" />
+                                        <Grid Margin="3,3,3,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Kecerahan" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0" />
+                                            <TextBlock Grid.Column="1" Name="OverlayTextBrightnessValueLabel" AutomationProperties.AutomationId="ColorOverlayTextBrightnessValue" Text="100%" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <Slider Name="OverlayTextBrightnessSlider" AutomationProperties.AutomationId="ColorOverlayTextBrightness" AutomationProperties.Name="Kecerahan warna teks" Margin="0,1,0,1" Minimum="20" Maximum="100" Value="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Stretch" ValueChanged="OverlayTextBrightnessSlider_ValueChanged" />
+                                        <Grid Margin="3,2,3,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <Border Name="OverlayTextColorSwatch" Grid.Column="0" Width="30" Height="30" CornerRadius="2" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" Background="#FFFFFF" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <Button Name="OverlayTextEyedropperButton" Grid.Column="1" Style="{StaticResource OverlayButton}" AutomationProperties.AutomationId="ColorOverlayTextEyedropper" AutomationProperties.Name="Pipet warna teks" Tag="text" Click="OverlayEyedropperButton_Click" MinWidth="34" Padding="7,3" Margin="0,0,6,0" ToolTip="Ambil warna teks langsung dari layar dengan pipet.">
+                                                <Path Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" Data="M17.66 5.41l.92.92-2.69 2.69-.92-.92 2.69-2.69M17.67 3c-.26 0-.51.1-.71.29l-3.12 3.12-1.93-1.91-1.41 1.41 1.42 1.42L3 16.25V21h4.75l8.92-8.92 1.42 1.42 1.41-1.41-1.92-1.92 3.12-3.12c.4-.4.4-1.03.01-1.42l-2.34-2.34c-.2-.19-.45-.29-.7-.29zM6.92 19L5 17.08l8.06-8.06 1.92 1.92L6.92 19z" />
+                                            </Button>
+                                            <TextBox Name="OverlayTextColorBox" Grid.Column="2" AutomationProperties.AutomationId="ColorOverlayTextColorBox" Text="#FFFFFF" MinHeight="30" Margin="0" MaxLength="7" VerticalAlignment="Center" TextChanged="OverlayColorBox_TextChanged" ToolTip="Kode warna heksadesimal, misalnya #FFFFFF atau #111827." />
+                                        </Grid>
+                                        <TextBlock Name="OverlayTextColorError" AutomationProperties.AutomationId="ColorOverlayTextColorError" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource ErrorTextBrush}" Visibility="Collapsed" Text="Kode warna harus berbentuk #RRGGBB." Margin="3,2,3,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource InfoCallout}" CornerRadius="6" Padding="9">
+                                    <StackPanel>
+                                        <TextBlock Text="Warna latar" FontWeight="SemiBold" />
+                                        <TextBlock Text="Mode warna latar" Style="{StaticResource FieldLabel}" Margin="3,4,3,2" />
+                                        <ComboBox Name="OverlayBackgroundModeBox" AutomationProperties.AutomationId="ColorOverlayBackgroundModeBox" Margin="3,3,3,2" HorizontalAlignment="Stretch" SelectionChanged="OverlayBackgroundModeBox_SelectionChanged">
+                                            <ComboBoxItem Content="Ikuti tema" Tag="theme" />
+                                            <ComboBoxItem Content="Kustom" Tag="custom" />
+                                        </ComboBox>
+                                        <TextBlock Text="Palet" Style="{StaticResource FieldLabel}" Margin="3,4,3,2" />
+                                        <WrapPanel Name="OverlayBackgroundPalettePanel" Margin="1,0,1,1" />
+                                        <Grid Margin="3,3,3,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Kecerahan" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0" />
+                                            <TextBlock Grid.Column="1" Name="OverlayBackgroundBrightnessValueLabel" AutomationProperties.AutomationId="ColorOverlayBackgroundBrightnessValue" Text="100%" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <Slider Name="OverlayBackgroundBrightnessSlider" AutomationProperties.AutomationId="ColorOverlayBackgroundBrightness" AutomationProperties.Name="Kecerahan warna latar" Margin="0,1,0,1" Minimum="20" Maximum="100" Value="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Stretch" ValueChanged="OverlayBackgroundBrightnessSlider_ValueChanged" />
+                                        <Grid Margin="3,2,3,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <Border Name="OverlayBackgroundColorSwatch" Grid.Column="0" Width="30" Height="30" CornerRadius="2" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" Background="#111827" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <Button Name="OverlayBackgroundEyedropperButton" Grid.Column="1" Style="{StaticResource OverlayButton}" AutomationProperties.AutomationId="ColorOverlayBackgroundEyedropper" AutomationProperties.Name="Pipet warna latar" Tag="background" Click="OverlayEyedropperButton_Click" MinWidth="34" Padding="7,3" Margin="0,0,6,0" ToolTip="Ambil warna latar langsung dari layar dengan pipet.">
+                                                <Path Width="16" Height="16" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" Data="M17.66 5.41l.92.92-2.69 2.69-.92-.92 2.69-2.69M17.67 3c-.26 0-.51.1-.71.29l-3.12 3.12-1.93-1.91-1.41 1.41 1.42 1.42L3 16.25V21h4.75l8.92-8.92 1.42 1.42 1.41-1.41-1.92-1.92 3.12-3.12c.4-.4.4-1.03.01-1.42l-2.34-2.34c-.2-.19-.45-.29-.7-.29zM6.92 19L5 17.08l8.06-8.06 1.92 1.92L6.92 19z" />
+                                            </Button>
+                                            <TextBox Name="OverlayBackgroundColorBox" Grid.Column="2" AutomationProperties.AutomationId="ColorOverlayBackgroundColorBox" Text="#111827" MinHeight="30" Margin="0" MaxLength="7" VerticalAlignment="Center" TextChanged="OverlayColorBox_TextChanged" ToolTip="Kode warna heksadesimal, misalnya #FFFFFF atau #111827." />
+                                        </Grid>
+                                        <TextBlock Name="OverlayBackgroundColorError" AutomationProperties.AutomationId="ColorOverlayBackgroundColorError" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource ErrorTextBrush}" Visibility="Collapsed" Text="Kode warna harus berbentuk #RRGGBB." Margin="3,2,3,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="16" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <Grid Margin="3,0,3,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Kepekatan" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0" />
+                                        <TextBlock Grid.Column="1" Name="OverlayOpacityValueLabel" AutomationProperties.AutomationId="ColorOverlayOpacityValue" Text="100%" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <Slider Name="OverlayOpacitySlider" AutomationProperties.AutomationId="ColorOverlayOpacitySlider" AutomationProperties.Name="Kepekatan widget" Margin="0,3,0,0" Minimum="30" Maximum="100" Value="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" HorizontalAlignment="Stretch" ValueChanged="OverlayOpacitySlider_ValueChanged" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Efek latar" Style="{StaticResource FieldLabel}" Margin="3,0,3,2" />
+                                    <ComboBox Name="OverlayEffectBox" AutomationProperties.AutomationId="ColorOverlayEffectBox" Margin="3,2,3,2" HorizontalAlignment="Stretch" SelectionChanged="OverlayEffectBox_SelectionChanged">
+                                        <ComboBoxItem Content="Otomatis (Acrylic bila didukung)" Tag="auto" />
+                                        <ComboBoxItem Content="Acrylic / blur" Tag="acrylic" />
+                                        <ComboBoxItem Content="Transparan biasa (tanpa blur)" Tag="plain" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock Name="OverlayEyedropperError" Grid.Column="0" AutomationProperties.AutomationId="ColorOverlayEyedropperError" Style="{StaticResource FormHelpText}" Foreground="{DynamicResource ErrorTextBrush}" Visibility="Collapsed" TextWrapping="Wrap" VerticalAlignment="Center" Margin="3,0,10,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Name="OverlayApplyButton" Style="{StaticResource OverlayButton}" AutomationProperties.AutomationId="ColorOverlayApplyButton" Content="Pakai warna" Click="OverlayApplyButton_Click" Margin="0,0,8,0" />
+                            <Button Name="OverlayCancelButton" Style="{StaticResource OverlayButton}" AutomationProperties.AutomationId="ColorOverlayCancelButton" Content="Batal" Click="OverlayCancelButton_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

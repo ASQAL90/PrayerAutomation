@@ -47,6 +47,9 @@ internal static class AutoHideScrollBar
             _scrollBar.MouseLeave += (_, _) => ScheduleHide();
         }
 
+        /// <summary>True for thin overlay scrollbars; Classic/XP native-style scrollbars stay fully opaque.</summary>
+        private bool IsOverlay => _scrollBar.TryFindResource("ScrollBarOverlayMode") is true;
+
         /// <summary>Finds the PART_Thumb part of the template and sets the resting opacity.</summary>
         private void AttachTemplate()
         {
@@ -55,6 +58,11 @@ internal static class AutoHideScrollBar
             _scrollBar.ApplyTemplate();
             _thumb = _scrollBar.Template.FindName("PART_Thumb", _scrollBar) as Thumb;
             if (_thumb is null) return;
+            if (!IsOverlay)
+            {
+                _thumb.Opacity = 1;
+                return;
+            }
             _thumb.DragStarted += (_, _) => Reveal();
             _thumb.DragCompleted += (_, _) => ScheduleHide();
             _thumb.Opacity = RestOpacity;
@@ -63,6 +71,11 @@ internal static class AutoHideScrollBar
         /// <summary>Shows the thumb at full opacity and cancels the pending fade.</summary>
         private void Reveal()
         {
+            if (!IsOverlay)
+            {
+                if (_thumb is not null) _thumb.Opacity = 1;
+                return;
+            }
             _hideTimer.Stop();
             FadeThumb(ActiveOpacity);
         }
@@ -70,6 +83,7 @@ internal static class AutoHideScrollBar
         /// <summary>Returns the thumb to its resting opacity after the idle delay.</summary>
         private void ScheduleHide()
         {
+            if (!IsOverlay) return;
             _hideTimer.Stop();
             _hideTimer.Start();
         }
@@ -79,6 +93,12 @@ internal static class AutoHideScrollBar
         private void FadeThumb(double opacity)
         {
             if (_thumb is null) return;
+            if (!IsOverlay)
+            {
+                _thumb.BeginAnimation(UIElement.OpacityProperty, null);
+                _thumb.Opacity = 1;
+                return;
+            }
             _thumb.BeginAnimation(UIElement.OpacityProperty,
                 new DoubleAnimation(opacity, FadeDuration)
                 { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });

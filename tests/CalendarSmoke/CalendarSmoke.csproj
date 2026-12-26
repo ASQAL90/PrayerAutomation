@@ -16,6 +16,8 @@
     <Compile Include="../../src/PrayerAutomation.UI/AppSettings.cs" Link="AppSettings.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/AppDateTimeFormat.cs" Link="AppDateTimeFormat.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/WidgetSettingsLogic.cs" Link="WidgetSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetColorSettingsLogic.cs" Link="WidgetColorSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/PrayerScheduleService.cs" Link="PrayerScheduleService.cs" />
     <Compile Include="../../src/PrayerAutomation.UI/PrayerUiLogic.cs" Link="PrayerUiLogic.cs" />
@@ -27,4 +29,8 @@
     <Exec Command="cargo build --release --target x86_64-pc-windows-gnu --package prayer-core"
           WorkingDirectory="$(MSBuildProjectDirectory)/../.." />
   </Target>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/LocalizationService.cs" Link="LocalizationService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LanguagePackService.cs" Link="LanguagePackService.cs" />
+  </ItemGroup>
 </Project>

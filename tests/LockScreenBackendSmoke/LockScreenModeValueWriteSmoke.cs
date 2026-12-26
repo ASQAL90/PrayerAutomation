@@ -104,6 +104,7 @@ internal static class LockScreenModeValueWriteSmoke
         var native = new IsolatedLockScreenPlatform { ModeFlags = (1, 0) };
         native.CurrentImagePath = Path.Combine(directory, "slideshow-original.jpg");
         File.WriteAllBytes(native.CurrentImagePath, native.CaptureStreamBytes);
+        string originalImage = native.CurrentImagePath!;
         var store = new FileLockScreenRestoreStore(directory);
         var backend = new WindowsLockScreenImageBackend(directory: directory, native: native,
             persistSnapshot: store.Save);
@@ -136,14 +137,16 @@ internal static class LockScreenModeValueWriteSmoke
         native.BeforeModeWrite = null;
         native.AfterFirstModeValueWrite = null;
         LockScreenRestoreSnapshot? pending = store.Load();
-        Console.WriteLine($"LOCKSCREEN_PARTIAL_MODE_EXPIRY result={result}; error_type={failure?.GetType().Name}; mode={native.ModeFlags}; first_flags={firstFlags}; last_value_writes={native.LastModeValueWriteCalls}; guards={native.ModeGuardCalls - guards}; journal_present={pending is not null}; real_native_writes=0.");
+        Console.WriteLine($"LOCKSCREEN_PARTIAL_MODE_EXPIRY result={result}; error_type={failure?.GetType().Name}; mode={native.ModeFlags}; first_flags={firstFlags}; last_value_writes={native.LastModeValueWriteCalls}; guards={native.ModeGuardCalls - guards}; image_writes={native.ImageWriteCalls}; journal_present={pending is not null}; real_native_writes=0.");
+        bool restoredOriginalBytes = native.CurrentImagePath is { } restoredImage &&
+            File.Exists(restoredImage) && File.ReadAllBytes(restoredImage).SequenceEqual(File.ReadAllBytes(originalImage));
         Require(result == LockScreenTransactionResult.Restored && failure is null && native.ModeFlags == (1, 0) &&
                 firstFlags == (0, 0) && persistedIntentBeforeWrite && persistedIntentAfterFirstWrite &&
                 captured.RestoreAtUtc == deadline && pending is null && transaction.RestoreAtUtc is null &&
                 native.ModeWriteCalls == modeWrites + 1 && native.ModeValueWriteCalls == valueWrites + 2 &&
                 native.LastModeValueWriteCalls == 2 && native.ModeGuardCalls == guards + 2 &&
-                native.ImageWriteCalls == imageWrites,
-            "Unlocked Slideshow expiry must restore mode directly with the two-value writer without extending or retaining its journal.");
+                native.ImageWriteCalls == imageWrites + 1 && restoredOriginalBytes,
+            "Unlocked Slideshow expiry must replace the prayer source with a verified user image, restore mode with the two-value writer, and clear its journal.");
         Console.WriteLine("LOCKSCREEN_PARTIAL_MODE_EXPIRY PASS: restored=1; persisted_restore_intent=1; deadline_extended=0; own_journal_cleared=1; compiled_production_helper=1.");
     }
 

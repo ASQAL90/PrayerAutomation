@@ -1,4 +1,4 @@
-// System tray icon and menu for the application, implemented with the native
+﻿// System tray icon and menu for the application, implemented with the native
 // Shell_NotifyIcon API so the build does not need the WinForms runtime.
 using System.IO;
 using System.Runtime.InteropServices;
@@ -36,7 +36,8 @@ internal sealed class TrayService : IDisposable
     private readonly Dispatcher _uiDispatcher;
     private readonly AboutPopupController _about = new();
     private readonly ContextMenu _menu = new();
-    private readonly MenuItem _widgetItem = new() { Header = "Tampilkan widget jadwal" };
+    private readonly MenuItem _widgetItem = new() { Header = LocalizationService.T("Tampilkan widget jadwal") };
+    private readonly List<(MenuItem Item, string SourceHeader)> _menuEntries = [];
     private HwndSource? _source;
     private IntPtr _icon;
     private NotifyIconData _data;
@@ -99,9 +100,21 @@ internal sealed class TrayService : IDisposable
 
     private void AddMenuItem(string header, Action action)
     {
-        var item = new MenuItem { Header = header };
+        var item = new MenuItem { Header = LocalizationService.T(header) };
         item.Click += (_, _) => Dispatch(action);
         _menu.Items.Add(item);
+        _menuEntries.Add((item, header));
+    }
+
+    /// <summary>Re-applies the active language to every tray context-menu entry.</summary>
+    internal void RefreshLanguage()
+    {
+        Dispatch(() =>
+        {
+            foreach ((MenuItem item, string sourceHeader) in _menuEntries)
+                item.Header = LocalizationService.T(sourceHeader);
+            RefreshWidgetItem();
+        });
     }
 
     private void AddIcon()
@@ -135,16 +148,10 @@ internal sealed class TrayService : IDisposable
     private void SyncTheme()
     {
         if (Application.Current?.Resources is not { } appRes) return;
-        foreach (var key in new[]
-        {
-            "AppBackgroundBrush", "SurfaceBrush", "SurfaceAltBrush", "PrimaryTextBrush",
-            "MutedTextBrush", "AppBorderBrush", "AccentBrush", "AccentTextBrush",
-            "ErrorTextBrush", "SuccessTextBrush", "WarningTextBrush", "NoteTextBrush",
-            "CardCornerRadius"
-        })
-        {
-            if (appRes.Contains(key)) _menu.Resources[key] = appRes[key];
-        }
+        foreach (System.Collections.DictionaryEntry entry in appRes)
+            _menu.Resources[entry.Key] = entry.Value;
+        if (appRes[typeof(ContextMenu)] is Style menuStyle)
+            _menu.Style = menuStyle;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -192,15 +199,15 @@ internal sealed class TrayService : IDisposable
         return LoadIconW(IntPtr.Zero, (IntPtr)32512);
     }
 
-    private static string TruncateTip(string text) => text.Length <= 127 ? text : text[..126] + "…";
+    private static string TruncateTip(string text) => text.Length <= 127 ? text : text[..126] + "â€¦";
 
     /// <summary>Shows the widget entry only when the feature is on, and labels it by current visibility.</summary>
     private void RefreshWidgetItem()
     {
         _widgetItem.Visibility = _app.IsWidgetMenuAvailable ? Visibility.Visible : Visibility.Collapsed;
-        _widgetItem.Header = _app.IsScheduleWidgetVisible
+        _widgetItem.Header = LocalizationService.T(_app.IsScheduleWidgetVisible
             ? "Sembunyikan widget jadwal"
-            : "Tampilkan widget jadwal";
+            : "Tampilkan widget jadwal");
     }
 
     /// <summary>Runs an action on the WPF dispatcher, marshaling to it when called off the UI thread.</summary>

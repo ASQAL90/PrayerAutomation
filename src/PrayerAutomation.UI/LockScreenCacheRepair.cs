@@ -593,9 +593,26 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
         ValidateBackup(backup);
         if (!string.Equals(ComputeSha256(backup.BackupPath), backup.OriginalSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A derived-cache original backup failed its hash validation.");
-        if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
-        if (!IsMasterTarget(backup.TargetPath) && !IsFallbackSlot(Path.GetDirectoryName(backup.TargetPath)) &&
-            TryHandleStaleVariant(snapshot, backup)) return;
+        string directory = Path.GetDirectoryName(backup.TargetPath)!;
+        if (!Directory.Exists(directory))
+        {
+            // Windows recycles LockScreen_* cache slots between apply and restore. A slot
+            // it already removed has no derived file to restore and must not abort the
+            // remaining backups or keep the lock screen on the temporary transaction.
+            Trace("restore-skip-missing-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
+            return;
+        }
+        try
+        {
+            if (TryRestoreDisplacedGeneration(backup, cancellationToken)) return;
+            if (!IsMasterTarget(backup.TargetPath) && !IsFallbackSlot(directory) &&
+                TryHandleStaleVariant(snapshot, backup)) return;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            Trace("restore-skip-missing-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
+            return;
+        }
 
         string expectedReplacedHash = "";
         if (File.Exists(backup.TargetPath))
@@ -611,7 +628,7 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
             expectedReplacedHash = currentHash;
         }
 
-        string staged = Path.Combine(Path.GetDirectoryName(backup.TargetPath)!,
+        string staged = Path.Combine(directory,
             "." + Path.GetFileName(backup.TargetPath) + "." + Guid.NewGuid().ToString("N") + ".ayojamaah-restore.tmp");
         try
         {
@@ -634,6 +651,11 @@ internal sealed class WindowsLockScreenCacheRepair : ILockScreenCacheRepair
                 File.Move(staged, backup.TargetPath);
                 File.SetAttributes(backup.TargetPath, (FileAttributes)backup.OriginalAttributes);
             }
+        }
+        catch (DirectoryNotFoundException)
+        {
+            Trace("restore-skip-missing-slot", $"slot={Path.GetFileName(directory)} visual=unverified");
+            return;
         }
         finally
         {

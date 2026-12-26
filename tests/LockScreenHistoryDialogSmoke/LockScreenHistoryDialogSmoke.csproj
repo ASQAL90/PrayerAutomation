@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/PrayerAutomation.UI/PrayerAutomation.UI.csproj" Aliases="ProductUi" />
     <None Include="../../target/x86_64-pc-windows-gnu/release/prayer_core.dll" Link="prayer_core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/App.xaml" Link="App.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/LockScreenModeRepairWindow.xaml" Link="LockScreenModeRepairWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/MainWindow.xaml" Link="MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

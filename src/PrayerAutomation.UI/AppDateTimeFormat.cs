@@ -5,7 +5,7 @@ namespace PrayerAutomation.UI;
 /// <summary>User-facing date and time formatting used by reminders and status text.</summary>
 internal static class AppDateTimeFormat
 {
-    private static readonly CultureInfo Indonesian = CultureInfo.GetCultureInfo("id-ID");
+    private static CultureInfo Indonesian => LocalizationService.CurrentCulture;
 
     /// <summary>Formats an ISO date (yyyy-MM-dd) as a short Indonesian date.</summary>
     /// <param name="isoDate">Date in yyyy-MM-dd form.</param>

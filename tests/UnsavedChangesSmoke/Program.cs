@@ -84,6 +84,11 @@ internal static class Program
     /// <summary>Serializes the current settings snapshot.</summary>
     /// <returns>The serialized settings JSON.</returns>
     static string Json() => JsonSerializer.Serialize(Settings,SettingsType);
+    /// <summary>Normalizes UI-only tab-position fields: switching tabs records the last tab in memory without saving.</summary>
+    /// <param name="json">Serialized settings JSON.</param>
+    /// <returns>The JSON with tab positions normalized.</returns>
+    static string WithoutTabState(string json) => System.Text.RegularExpressions.Regex.Replace(
+        json,"\"(last_main_tab|last_dzikir_tab)\":\\s*\\d+","\"$1\":0");
     /// <summary>Verifies no consequential startup objects exist and no synthetic flag or timer was restarted.</summary>
     static void Verify()
     {
@@ -173,8 +178,11 @@ internal static class Program
         ParameterExpression candidate = Expression.Parameter(SettingsType,"candidate");
         Delegate saver = Expression.Lambda(saverType,Expression.Call(typeof(Program).GetMethod(nameof(Capture),S)!,Expression.Convert(candidate,typeof(object))),candidate).Compile();
         Type safetyType = Product.GetType("PrayerAutomation.UI.LockScreenSafetyInfo",true)!;
-        var safetyCtor = safetyType.GetConstructors(I).Single(c => c.GetParameters().Length == 6);
-        object safety = safetyCtor.Invoke(safetyCtor.GetParameters().Select(p => p.ParameterType == typeof(bool) ? (object)false : p.ParameterType == typeof(string) ? "Inert fixture: no personalization probe" : Activator.CreateInstance(p.ParameterType)).ToArray());
+        var safetyCtor = safetyType.GetConstructors(I).OrderByDescending(c => c.GetParameters().Length).First();
+        object safety = safetyCtor.Invoke(safetyCtor.GetParameters().Select(p =>
+            p.ParameterType == typeof(bool) ? (object)false :
+            p.ParameterType == typeof(string) ? "Inert fixture: no personalization probe" :
+            p.HasDefaultValue ? p.DefaultValue : Activator.CreateInstance(p.ParameterType)).ToArray());
         Type inspectType = typeof(Func<>).MakeGenericType(safetyType);
         Delegate inspect = Expression.Lambda(inspectType,Expression.Block(Expression.PostIncrementAssign(Expression.Field(null,typeof(Program).GetField(nameof(SafetyReads),S)!)),Expression.Constant(safety,safetyType))).Compile();
         Type windowType = Product.GetType("PrayerAutomation.UI.MainWindow",true)!;
@@ -192,8 +200,8 @@ internal static class Program
         ((DispatcherTimer)Field("_locationSearchTimer").GetValue(Window)!).Stop();
         foreach (string n in new[]{"_refreshDependentViews","_restoreWidgetAppearancePreview","_restoreTaskbarAppearancePreview"}) Field(n).SetValue(Window,(Action)(()=>{}));
         Field("_applyThemePreview").SetValue(Window,(Action<string>)(id => AppType.GetMethod("ApplyThemePreview",I)!.Invoke(App,[id])));
-        Field("_applyWidgetAppearancePreview").SetValue(Window,(Action<bool,string,string,string,bool,bool,bool>)((a,b,c,d,e,f,g)=>{}));
-        Field("_applyTaskbarAppearancePreview").SetValue(Window,(Action<bool,string>)((a,b)=>{}));
+        Field("_applyWidgetAppearancePreview").SetValue(Window,(Action<bool,string,string,string,bool,bool,bool,bool,int>)((a,b,c,d,e,f,g,h,i)=>{}));
+        Field("_applyTaskbarAppearancePreview").SetValue(Window,(Action<bool,string,string,int>)((a,b,c,d)=>{}));
         FieldInfo? logger = Window.GetType().GetField("_logSettingsError",I);
         if (!ConstructorLoggerInjected) logger?.SetValue(Window,loggerCounter);
         foreach (string n in new[]{"_locationDetectionService","_deviceLocationService"}) Field(n).SetValue(Window,null);
@@ -220,7 +228,7 @@ internal static class Program
         Closing();
         Check("X_cancel_preserves_unsaved_draft",Control<TextBox>("ReminderMessageBox").Text == "Draft preserved on X");
         Check("X_cancel_prompts_once",Prompts == 1);
-        Check("X_cancel_does_not_validate_save_or_startup",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && Json() == saved);
+        Check("X_cancel_does_not_validate_save_or_startup",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && WithoutTabState(Json()) == WithoutTabState(saved));
     }
     /// <summary>Invokes the window's OnStateChanged handler.</summary>
     static void StateEvent() => typeof(Window).GetMethod("OnStateChanged",I)!.Invoke(Window,[EventArgs.Empty]);
@@ -231,7 +239,7 @@ internal static class Program
         string saved = Json();
         Window.WindowState = WindowState.Maximized; StateEvent();
         Control<TextBox>("ReminderMessageBox").Text = "Invalid draft retained when minimized";
-        Control<ComboBox>("ReminderMinutesBox").SelectedValue = "not a number";
+        Control<ComboBox>("ReminderMinutesBox").SelectedIndex = -1;
         Choice = "Cancel"; Prompts = 0;
         bool restoredBeforePrompt = false;
         DuringPrompt = () => restoredBeforePrompt = Window.WindowState == WindowState.Maximized;
@@ -240,8 +248,8 @@ internal static class Program
         DuringPrompt = null;
         Check("minimize_prompt_after_restore_previous_maximized",Prompts == 1 && restoredBeforePrompt);
         Check("minimize_cancel_keeps_previous_state",Window.WindowState == WindowState.Maximized);
-        Check("minimize_cancel_preserves_invalid_entire_draft",Control<TextBox>("ReminderMessageBox").Text == "Invalid draft retained when minimized" && Control<ComboBox>("ReminderMinutesBox").SelectedValue?.ToString() == "not a number");
-        Check("minimize_dirty_check_never_validates_or_saves",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && Json() == saved);
+        Check("minimize_cancel_preserves_invalid_entire_draft",Control<TextBox>("ReminderMessageBox").Text == "Invalid draft retained when minimized" && Control<ComboBox>("ReminderMinutesBox").SelectedIndex == -1);
+        Check("minimize_dirty_check_never_validates_or_saves",SafetyReads == before && SaveWrites == 0 && StartupWrites == 0 && WithoutTabState(Json()) == WithoutTabState(saved));
     }
     /// <summary>Verifies minimize with a valid dirty draft prompts before saving anything and honors Cancel.</summary>
     static void MinimizePromptCase()
@@ -261,7 +269,7 @@ internal static class Program
             Window.WindowState == WindowState.Normal &&
             Control<TextBox>("ReminderMessageBox").Text == "Valid draft must prompt when minimized");
         Check("minimize_valid_draft_cancel_never_persists",
-            SaveWrites == writes && SaveAttempts == attempts && StartupWrites == startups && Json() == saved);
+            SaveWrites == writes && SaveAttempts == attempts && StartupWrites == startups && WithoutTabState(Json()) == WithoutTabState(saved));
     }
     /// <summary>Verifies the Batal (discard) path prompts once and keeps the draft on Cancel.</summary>
     static void DiscardCancelCase()
@@ -341,7 +349,7 @@ internal static class Program
         Control<ComboBox>("HijriYearBox").SelectedIndex++;
         Invoke("SelectGregorianDate",new DateTime(2026,12,7));
         Check("calendar_tabs_years_dates_do_not_dirty_settings",!Dirty() && Confirm() && Prompts == 0);
-        Check("raw_snapshot_covers_29_values",Draft().Length == 29);
+        Check("raw_snapshot_covers_63_values",Draft().Length == 63);
         foreach (string n in new[]{"LocationNameBox","LatitudeBox","LongitudeBox","CorrectionFajrBox","CorrectionSunriseBox","CorrectionDhuhaBox","CorrectionDhuhrBox","CorrectionAsrBox","CorrectionMaghribBox","CorrectionIshaBox","DhuhaAfterSunriseBox","HijriDateCorrectionBox","ReminderMessageBox"})
         {
             TextBox box = Control<TextBox>(n); string old = box.Text;
@@ -362,7 +370,7 @@ internal static class Program
         ComboBox method = Control<ComboBox>("MethodBox"); int oldMethod = method.SelectedIndex;
         Quiet(()=>method.SelectedIndex = (oldMethod + 1) % method.Items.Count); bool methodDirty = Dirty(); Quiet(()=>method.SelectedIndex = oldMethod);
         Check("calculation_method_dirty_and_revert",methodDirty && !Dirty());
-        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox"})
+        foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetHostModeBox"})
         {
             ComboBox combo = Control<ComboBox>(n); object oldItem = combo.SelectedItem;
             Quiet(()=>combo.SelectedIndex = (combo.SelectedIndex + 1) % combo.Items.Count); bool changed = Dirty();
@@ -371,14 +379,26 @@ internal static class Program
             Quiet(()=>selected.Tag = "unsupported RAW tag"); bool raw = Dirty(); Quiet(()=>selected.Tag = tag);
             Check("selection_and_raw_tag_dirty_" + n,changed && raw && !Dirty());
         }
-        foreach (string n in new[]{"ReminderEnabledCheckBox","AutoLockEnabledCheckBox","LockScreenCheckBox","StartupEnabledCheckBox","StartHiddenCheckBox","WidgetEnabledCheckBox","TaskbarWidgetEnabledCheckBox"})
+        foreach (string n in new[]{"ReminderEnabledCheckBox","AutoLockEnabledCheckBox","LockScreenCheckBox","StartupEnabledCheckBox","StartHiddenCheckBox","WidgetEnabledCheckBox","TaskbarWidgetEnabledCheckBox","TaskbarWidgetAllScreensCheckBox"})
         {
             CheckBox box = Control<CheckBox>(n); bool enabled = box.IsEnabled; bool? old = box.IsChecked;
             Quiet(()=>{ box.IsEnabled = false; box.IsChecked = true; }); bool disabledDirty = Dirty();
             Quiet(()=>{ box.IsChecked = old; box.IsEnabled = enabled; });
             Check("disabled_flag_detected_without_persistence_" + n,disabledDirty && !Dirty());
         }
-        Check("dirty_detection_is_read_only_no_validation_or_callbacks",Json() == saved && SaveWrites == writes && StartupWrites == startups && SafetyReads == reads);
+        Slider desktopOpacity = Control<Slider>("WidgetOpacitySlider");
+        double desktopOpacityValue = desktopOpacity.Value;
+        double changedOpacity = desktopOpacityValue > 30 ? desktopOpacityValue - 1 : desktopOpacityValue + 1;
+        Quiet(()=>desktopOpacity.Value = changedOpacity); bool opacityDirty = Dirty();
+        Quiet(()=>desktopOpacity.Value = desktopOpacityValue);
+        Check("raw_desktop_opacity_dirty_and_revert",opacityDirty && !Dirty());
+        Slider taskbarOpacity = Control<Slider>("TaskbarWidgetOpacitySlider");
+        double taskbarOpacityValue = taskbarOpacity.Value;
+        double changedTaskbarOpacity = taskbarOpacityValue > 30 ? taskbarOpacityValue - 1 : taskbarOpacityValue + 1;
+        Quiet(()=>taskbarOpacity.Value = changedTaskbarOpacity); bool taskbarOpacityDirty = Dirty();
+        Quiet(()=>taskbarOpacity.Value = taskbarOpacityValue);
+        Check("raw_taskbar_opacity_dirty_and_revert",taskbarOpacityDirty && !Dirty());
+        Check("dirty_detection_is_read_only_no_validation_or_callbacks",WithoutTabState(Json()) == WithoutTabState(saved) && SaveWrites == writes && StartupWrites == startups && SafetyReads == reads);
     }
     /// <summary>Fills the form with a synthetic full-draft valid or invalid payload and asserts it is dirty.</summary>
     /// <param name="invalid">When true the reminder-minutes field is set to non-numeric text.</param>
@@ -390,16 +410,17 @@ internal static class Program
             Control<TextBox>("LatitudeBox").Text = "-6.21";
             Control<TextBox>("LongitudeBox").Text = "106.81";
             Control<TextBox>("ReminderMessageBox").Text = "Entire draft must survive failure";
-            Control<ComboBox>("ReminderMinutesBox").SelectedValue = invalid ? "not a number " : "17";
+            Control<ComboBox>("ReminderMinutesBox").SelectedValue = invalid ? null : "15";
             Control<TextBox>("CorrectionFajrBox").Text = "+3";
             Control<TextBox>("CorrectionIshaBox").Text = "-4";
             Control<TextBox>("HijriDateCorrectionBox").Text = "-1";
-            Control<ComboBox>("LockScreenDurationBox").SelectedValue = "19";
+            Control<ComboBox>("LockScreenDurationBox").SelectedValue = "15";
             Control<TextBox>("DhuhaAfterSunriseBox").Text = "27";
-            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox"})
+            foreach (string n in new[]{"ThemeBox","WidgetModeBox","WidgetMotionBox","WidgetPositionBox","TaskbarWidgetHostModeBox"})
             {
                 ComboBox c = Control<ComboBox>(n); c.SelectedIndex = (c.SelectedIndex + 1) % c.Items.Count;
             }
+            Control<CheckBox>("TaskbarWidgetAllScreensCheckBox").IsChecked = true;
         });
         Require(Dirty(),"draft setup must be dirty");
     }
@@ -424,7 +445,7 @@ internal static class Program
         MakeDraft(); draft = Draft(); Choice = "Save";
         Invoke("CancelSettings_Click",Window,new RoutedEventArgs());
         Check("Batal_discard_only_rejects_save_choice",LastDiscardOnly && Draft().SequenceEqual(draft) && Dirty());
-        Check("cancel_discard_never_persist_or_update_startup",Json() == saved && SaveWrites == writes && StartupWrites == starts && Running());
+        Check("cancel_discard_never_persist_or_update_startup",WithoutTabState(Json()) == WithoutTabState(saved) && SaveWrites == writes && StartupWrites == starts && Running());
     }
     /// <summary>Verifies validation and persistence failure handling keeps the draft and blocks exit paths.</summary>
     static void FailuresCase()
@@ -435,18 +456,18 @@ internal static class Program
         MakeDraft(true); object?[] draft = Draft(); Choice = "Save";
         Quiet(()=>
         {
-            foreach (string n in new[]{"ReminderEnabledCheckBox","AutoLockEnabledCheckBox","LockScreenCheckBox","StartupEnabledCheckBox","StartHiddenCheckBox","WidgetEnabledCheckBox","TaskbarWidgetEnabledCheckBox"})
+            foreach (string n in new[]{"ReminderEnabledCheckBox","AutoLockEnabledCheckBox","LockScreenCheckBox","StartupEnabledCheckBox","StartHiddenCheckBox","WidgetEnabledCheckBox","TaskbarWidgetEnabledCheckBox","TaskbarWidgetAllScreensCheckBox"})
                 Control<CheckBox>(n).IsChecked = true;
         });
         draft = Draft();
         AppInvoke("ShutdownApplication");
         Check("invalid_save_blocks_central_exit_and_keeps_all_draft",Running() && Draft().SequenceEqual(draft) && Dirty() && Control<TabControl>("MainTabs").SelectedIndex == 3);
-        Check("invalid_save_never_calls_persistence_startup_or_logger",Json() == saved && SaveAttempts == attempts && SaveWrites == writes && StartupWrites == starts && LoggedErrors == logs);
+        Check("invalid_save_never_calls_persistence_startup_or_logger",WithoutTabState(Json()) == WithoutTabState(saved) && SaveAttempts == attempts && SaveWrites == writes && StartupWrites == starts && LoggedErrors == logs);
         Check("invalid_save_has_validation_feedback",Control<TextBlock>("SettingsStatusLabel").Text.Contains("Waktu pengingat"));
         Reset(); MakeDraft(); draft = Draft(); Choice = "Save"; FailSave = true;
         AppInvoke("ShutdownApplication");
         Check("persistence_failure_blocks_central_exit_and_keeps_all_draft",Running() && Draft().SequenceEqual(draft) && Dirty() && Control<TabControl>("MainTabs").SelectedIndex == 3);
-        Check("failed_persistence_attempts_once_no_startup_active_mutation",SaveAttempts == attempts + 1 && SaveWrites == writes && StartupWrites == starts && Json() == saved && LoggedErrors == logs + 1);
+        Check("failed_persistence_attempts_once_no_startup_active_mutation",SaveAttempts == attempts + 1 && SaveWrites == writes && StartupWrites == starts && WithoutTabState(Json()) == WithoutTabState(saved) && LoggedErrors == logs + 1);
         Check("save_failure_has_feedback_and_releases_guards",Control<TextBlock>("SettingsStatusLabel").Text.Contains("tidak berhasil disimpan") && Field("_savingSettings").GetValue(Window) is false && Field("_resolvingUnsavedChanges").GetValue(Window) is false);
         FailSave = false;
         Choice = "Cancel"; int p = Prompts; AppInvoke("ShutdownApplication");
@@ -509,7 +530,7 @@ internal static class Program
         Type type = Product.GetType("PrayerAutomation.UI.UnsavedChangesDialog",true)!;
         foreach (bool discardOnly in new[]{false,true})
         {
-            Window dialog = (Window)Activator.CreateInstance(type,I,null,[discardOnly],null)!;
+            Window dialog = (Window)Activator.CreateInstance(type,I,null,[discardOnly,null,null,null,null],null)!;
             Check("dialog_defaults_cancel_" + discardOnly,type.GetProperty("Choice",I)!.GetValue(dialog)!.ToString() == "Cancel");
             Button[] buttons = Descendants(dialog).OfType<Button>().ToArray();
             Check("dialog_cancel_is_default_and_escape_" + discardOnly,buttons.Single(b=>b.Content?.ToString() == "Kembali mengedit") is { IsDefault:true, IsCancel:true });
@@ -523,7 +544,7 @@ internal static class Program
         }
         foreach (var pair in new[]{("Save_Click","Save"),("Discard_Click","Discard"),("Cancel_Click","Cancel")})
         {
-            Window dialog = (Window)Activator.CreateInstance(type,I,null,[false],null)!;
+            Window dialog = (Window)Activator.CreateInstance(type,I,null,[false,null,null,null,null],null)!;
             type.GetMethod(pair.Item1,I)!.Invoke(dialog,[dialog,new RoutedEventArgs()]);
             Check("dialog_handler_choice_" + pair.Item2,type.GetProperty("Choice",I)!.GetValue(dialog)!.ToString() == pair.Item2);
         }

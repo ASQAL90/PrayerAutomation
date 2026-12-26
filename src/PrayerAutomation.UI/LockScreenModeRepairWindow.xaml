@@ -1,18 +1,19 @@
-<Window x:Class="PrayerAutomation.UI.LockScreenModeRepairWindow" x:ClassModifier="internal"
+﻿<Window x:Class="PrayerAutomation.UI.LockScreenModeRepairWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PrayerAutomation.UI"
         Title="Perbaiki mode layar kunci" Width="1080" Height="680"
-        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource AppBackgroundBrush}"
-        Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="Segoe UI"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" ShowInTaskbar="False"
+        local:ThemeWindowChrome.Enabled="True"
+        WindowStartupLocation="CenterOwner" Background="Transparent"
+        Foreground="{DynamicResource PrimaryTextBrush}" FontFamily="{DynamicResource ControlFontFamily}"
         UseLayoutRounding="True" PreviewKeyDown="OnPreviewKeyDown">
     <Window.Resources>
         <Style x:Key="RepairPanel" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
             <Setter Property="Padding" Value="10" />
         </Style>
         <Style x:Key="RepairSectionTitle" TargetType="TextBlock">
@@ -86,7 +87,7 @@
         </Style>
         <!-- The done state changes only the border and weight. Background and foreground stay
              with the theme triggers so hover and pressed states keep visible text. -->
-        <Style x:Key="RepairCloseButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Style x:Key="RepairCloseButton" TargetType="Button" BasedOn="{StaticResource WindowCloseButton}">
             <Setter Property="Padding" Value="12,4" />
             <Style.Triggers>
                 <Trigger Property="Tag" Value="done">
@@ -106,6 +107,7 @@
     </Window.Resources>
 
     <Border BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
+            CornerRadius="{DynamicResource WindowCornerRadius}"
             Background="{DynamicResource AppBackgroundBrush}">
         <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
             <Grid Width="1050" Height="650">
@@ -116,19 +118,19 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0" Margin="0,0,0,8" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+                <Grid Grid.Row="0" Background="{DynamicResource WindowHeaderBackgroundBrush}" Margin="0,0,0,8" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,10,12,10">
                         <local:AppLogo Width="28" Height="28" Margin="0,0,9,0" />
-                        <TextBlock Text="Perbaiki mode layar kunci" FontSize="19" FontWeight="SemiBold"
+                        <TextBlock Text="Perbaiki mode layar kunci" Style="{StaticResource WindowHeaderTitle}" FontSize="19"
                                    VerticalAlignment="Center" />
                     </StackPanel>
                     <Button Grid.Column="1" x:Name="CloseButton" Content="Tutup"
                             Style="{StaticResource RepairCloseButton}"
-                            IsCancel="True" Click="Close_Click"
+                            IsCancel="True" Click="Close_Click" Margin="0,8,14,8" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LockScreenModeRepairClose"
                             AutomationProperties.Name="Tutup jendela perbaikan mode layar kunci" />
                 </Grid>
@@ -173,7 +175,7 @@
                         <Border Style="{StaticResource RepairPanel}" Grid.Row="0">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource RepairSectionTitle}" Text="Gambar layar kunci aktif" />
-                                <Border x:Name="PreviewBox" Height="128" CornerRadius="6" ClipToBounds="True"
+                                <Border x:Name="PreviewBox" Height="128" CornerRadius="{DynamicResource ControlCornerRadius}" ClipToBounds="True"
                                         Background="{DynamicResource SurfaceBrush}"
                                         BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
                                         ToolTip="Membaca gambar aktif…">
@@ -271,7 +273,7 @@
                             </Border>
                         </Grid>
 
-                        <Border Grid.Row="1" x:Name="DoneBanner" CornerRadius="7" Padding="10,8"
+                        <Border Grid.Row="1" x:Name="DoneBanner" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="10,8"
                                 Margin="0,0,0,8" Visibility="Collapsed"
                                 Background="{DynamicResource CalloutBackgroundBrush}" BorderBrush="{DynamicResource SuccessTextBrush}" BorderThickness="1">
                             <StackPanel>

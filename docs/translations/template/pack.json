@@ -1,0 +1,11 @@
+﻿{
+  "schema": 1,
+  "code": "xx",
+  "native_name": "Your Language",
+  "english_name": "Your Language",
+  "culture": "xx-XX",
+  "version": "1.0.0",
+  "min_app_version": "3.0.0",
+  "translator": "Your Name",
+  "flag": "flag.png"
+}

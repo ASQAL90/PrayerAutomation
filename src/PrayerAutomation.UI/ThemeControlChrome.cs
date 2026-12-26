@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Binding = System.Windows.Data.Binding;
 using Control = System.Windows.Controls.Control;
 using ComboBox = System.Windows.Controls.ComboBox;
@@ -37,9 +38,11 @@ internal static class ThemeControlChrome
     {
         if (target is not Control control) return;
         control.Loaded -= OnLoaded;
+        control.IsVisibleChanged -= OnIsVisibleChanged;
         if (control is ComboBox comboBox) comboBox.DropDownOpened -= OnDropDownOpened;
         if (e.NewValue is not true) return;
         control.Loaded += OnLoaded;
+        control.IsVisibleChanged += OnIsVisibleChanged;
         if (control is ComboBox combo) combo.DropDownOpened += OnDropDownOpened;
         if (control.IsLoaded) Apply(control);
     }
@@ -50,6 +53,20 @@ internal static class ThemeControlChrome
     private static void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is Control control) Apply(control);
+    }
+
+    /// <summary>Re-applies themed chrome after a control hidden at load time becomes visible and realizes its content.</summary>
+    /// <param name="sender">The control whose visibility changed.</param>
+    /// <param name="e">Visibility change arguments.</param>
+    private static void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not Control control || e.NewValue is not true || !control.IsLoaded) return;
+        // Measure/content generation runs before Loaded-priority callbacks, so the
+        // generated content elements exist by the time Apply binds their foreground.
+        control.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (control.IsLoaded && control.IsVisible) Apply(control);
+        }));
     }
 
     /// <summary>DropDownOpened handler; re-applies chrome when a ComboBox popup opens.</summary>
@@ -84,7 +101,7 @@ internal static class ThemeControlChrome
                     .Where(border => ReferenceEquals(border.TemplatedParent, toggle)))
                     BindSurface(border, comboBox);
                 foreach (Path arrow in Descendants(toggle).OfType<Path>())
-                    Bind(arrow, Shape.FillProperty, comboBox, nameof(Control.Foreground));
+                    arrow.SetResourceReference(Shape.FillProperty, "ComboBoxArrowBrush");
             }
             if (comboBox.Template.FindName("PART_Popup", comboBox) is Popup popup && popup.Child is DependencyObject root)
             {
@@ -109,6 +126,13 @@ internal static class ThemeControlChrome
             foreach (Border border in Descendants(control).OfType<Border>()
                 .Where(border => ReferenceEquals(border.TemplatedParent, control)))
                 BindSurface(border, control);
+        }
+        if (control is TextBox or ComboBox)
+        {
+            // Keep the native template but shape its outer border with the theme input radius.
+            foreach (Border border in Descendants(control).OfType<Border>()
+                .Where(border => border.Name is "border" or "templateRoot"))
+                border.SetResourceReference(Border.CornerRadiusProperty, "InputCornerRadius");
         }
         // A generated header/content TextBlock otherwise picks up the global
         // TextBlock style rather than the selected/pressed control foreground.
@@ -136,8 +160,13 @@ internal static class ThemeControlChrome
     /// <param name="owner">The owner control providing the source values.</param>
     private static void BindSurface(Border border, Control owner)
     {
-        Bind(border, Border.BackgroundProperty, owner, nameof(Control.Background));
-        Bind(border, Border.BorderBrushProperty, owner, nameof(Control.BorderBrush));
+        if (border.Name is "Bevel" or "BevelShade" or "BevelInnerLight" or "BevelInnerShade"
+            or "PressedBevelDark" or "PressedBevelLight" or "TopAccent" or "TabBevelLight" or "TabBevelDark"
+            or "TabBevelInnerLight" or "TabBevelInnerShade" or "SelectedSeam") return;
+        if (BindingOperations.GetBindingExpression(border, Border.BackgroundProperty) is null)
+            Bind(border, Border.BackgroundProperty, owner, nameof(Control.Background));
+        if (BindingOperations.GetBindingExpression(border, Border.BorderBrushProperty) is null)
+            Bind(border, Border.BorderBrushProperty, owner, nameof(Control.BorderBrush));
     }
 
     /// <summary>Sets a one-way binding on a target property from an owner control property.</summary>
