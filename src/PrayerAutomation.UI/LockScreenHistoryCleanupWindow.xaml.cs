@@ -157,7 +157,7 @@ internal partial class LockScreenHistoryCleanupWindow : Window
         }
         else
         {
-            StatusText.Text = view.StatusMessage;
+            StatusText.Text = LocalizationService.T(view.StatusMessage);
             // Track the theme resources instead of caching brush instances, so the
             // banner also follows a theme change while the dialog is open.
             StatusBanner.SetResourceReference(Border.BackgroundProperty, "SurfaceAltBrush");
@@ -167,11 +167,11 @@ internal partial class LockScreenHistoryCleanupWindow : Window
 
         LockScreenHistoryCell? active = view.History.FirstOrDefault(cell => cell.IsActive);
         if (active is not null)
-            StatusText.Text = Append(StatusText.Text, "Slot " + active.Letter + " berisi gambar yang sedang tampil.");
+            StatusText.Text = Append(StatusText.Text, LocalizationService.Format("Slot {0} berisi gambar yang sedang tampil.", active.Letter));
         else if (view.ActiveImageKnown)
-            StatusText.Text = Append(StatusText.Text, "Gambar yang sedang tampil tidak cocok dengan slot A–G mana pun.");
+            StatusText.Text = Append(StatusText.Text, LocalizationService.T("Gambar yang sedang tampil tidak cocok dengan slot A–G mana pun."));
         else
-            StatusText.Text = Append(StatusText.Text, "Gambar yang sedang tampil belum bisa dipastikan dari sini.");
+            StatusText.Text = Append(StatusText.Text, LocalizationService.T("Gambar yang sedang tampil belum bisa dipastikan dari sini."));
     }
 
     private void ApplyUnknownSlots(LockScreenHistoryView view)
@@ -345,19 +345,22 @@ internal sealed class LockScreenHistoryCellViewModel : INotifyPropertyChanged
     public string Letter => Cell.Letter;
 
     /// <summary>File summary shown below the letter.</summary>
-    public string StatusText => Cell.StatusText;
+    public string StatusText => LocalizationService.T(Cell.StatusText);
 
     /// <summary>Badge for an active image, the PIN page, or a policy image.</summary>
-    public string BadgeText => Cell.BadgeText;
+    public string BadgeText => LocalizationService.T(Cell.BadgeText);
 
     /// <summary>True when the user may remove this cell.</summary>
     public bool CanDelete => Cell.CanDelete;
+
+    /// <summary>Localized label shown for an empty slot.</summary>
+    public string EmptyText => LocalizationService.T("Kosong");
 
     /// <summary>True when Windows has no supported image in this cell.</summary>
     public bool IsEmpty => Cell.IsEmpty;
 
     /// <summary>Per-file summary shown in the detail panel.</summary>
-    public string DetailText => Cell.DetailText;
+    public string DetailText => LocalizationService.T(Cell.DetailText);
 
     /// <summary>Decoded preview, or null when the file cannot be read.</summary>
     public BitmapImage? Preview { get; }

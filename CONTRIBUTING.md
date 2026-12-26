@@ -62,3 +62,7 @@ dihasilkan oleh `generate_nsis_payload.py`.
 Dengan mengirim pull request, Anda menyatakan bahwa kontribusi tersebut adalah
 karya Anda sendiri dan boleh didistribusikan dengan lisensi yang sama seperti
 repositori ini.
+
+## Terjemahan bahasa
+
+Ingin menambah bahasa aplikasi atau installer? Ikuti [panduan terjemahan](docs/TRANSLATION_ID.md) (English: [TRANSLATION_EN.md](docs/TRANSLATION_EN.md)). Template paket ada di `docs/translations/template/` (termasuk `installer.json` untuk teks installer); kirim hasil terverifikasi ke madinalani@gmail.com untuk ditinjau sebelum diterbitkan. Pengembang mendaftarkan teks installer lewat `python installer/apply_installer_language.py --pack <folder>` lalu membangun ulang installer.

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -32,20 +33,72 @@ public partial class App : Application
     private LockScreenImageScheduler? _lockScreenScheduler;
     private LockScreenOwnedHistoryCleanup? _ownedLockScreenHistory;
     private ScheduleWidgetWindow? _widget;
+    private readonly List<ScheduleWidgetWindow> _widgetMirrors = [];
     private ScheduleWidgetWindow? _taskbarWidget;
     private TaskbarCountdownPanel? _taskbarPanel;
-    private (bool Enabled, string Mode)? _taskbarAppearancePreview;
+    private (bool Enabled, string Mode, string Motion, string Position, bool AlwaysOnTop, bool ClickThrough,
+        bool AutoHideOnHover, bool AllScreens, int OpacityPercent)? _widgetAppearancePreviewOptions;
+    private (bool Enabled, string Mode, string MonitorMode, int OpacityPercent)? _taskbarAppearancePreview;
+    private (string Mode, string Color)? _widgetTextColorPreview;
+    private (string Mode, string Color)? _taskbarTextColorPreview;
+    private (string Mode, string Color)? _widgetBackgroundColorPreview;
+    private (string Mode, string Color)? _taskbarBackgroundColorPreview;
+    private string? _widgetBackgroundEffectPreview;
+    private string? _taskbarBackgroundEffectPreview;
+    private string _taskbarStatus = string.Empty;
+    /// <summary>Gets the desktop widget text mode, honoring an active preview.</summary>
+    private string EffectiveWidgetTextMode =>
+        _widgetTextColorPreview?.Mode ?? WidgetTextColorLogic.NormalizeMode(Settings.WidgetTextMode);
+    /// <summary>Gets the desktop widget custom text color, honoring an active preview.</summary>
+    private string EffectiveWidgetTextColor =>
+        _widgetTextColorPreview?.Color ?? WidgetTextColorLogic.NormalizeHexColor(Settings.WidgetTextColor);
+    /// <summary>Gets the taskbar widget text mode, honoring an active preview.</summary>
+    private string EffectiveTaskbarTextMode =>
+        _taskbarTextColorPreview?.Mode ?? WidgetTextColorLogic.NormalizeMode(Settings.TaskbarWidgetTextMode);
+    /// <summary>Gets the taskbar widget custom text color, honoring an active preview.</summary>
+    private string EffectiveTaskbarTextColor =>
+        _taskbarTextColorPreview?.Color ?? WidgetTextColorLogic.NormalizeHexColor(Settings.TaskbarWidgetTextColor);
+    /// <summary>Gets the desktop widget background mode, honoring an active preview.</summary>
+    private string EffectiveWidgetBackgroundMode =>
+        _widgetBackgroundColorPreview?.Mode ?? WidgetTextColorLogic.NormalizeBackgroundMode(Settings.WidgetBackgroundMode);
+    /// <summary>Gets the desktop widget custom background color, honoring an active preview.</summary>
+    private string EffectiveWidgetBackgroundColor =>
+        _widgetBackgroundColorPreview?.Color ?? WidgetTextColorLogic.NormalizeHexColor(Settings.WidgetBackgroundColor);
+    /// <summary>Gets the taskbar widget background mode, honoring an active preview.</summary>
+    private string EffectiveTaskbarBackgroundMode =>
+        _taskbarBackgroundColorPreview?.Mode ?? WidgetTextColorLogic.NormalizeBackgroundMode(Settings.TaskbarWidgetBackgroundMode);
+    /// <summary>Gets the taskbar widget custom background color, honoring an active preview.</summary>
+    private string EffectiveTaskbarBackgroundColor =>
+        _taskbarBackgroundColorPreview?.Color ?? WidgetTextColorLogic.NormalizeHexColor(Settings.TaskbarWidgetBackgroundColor);
+    /// <summary>Gets the desktop widget background effect, honoring an active preview.</summary>
+    private string EffectiveWidgetBackgroundEffect =>
+        _widgetBackgroundEffectPreview ?? WidgetTextColorLogic.NormalizeBackgroundEffect(Settings.WidgetBackgroundEffect);
+    /// <summary>Gets the taskbar widget background effect, honoring an active preview.</summary>
+    private string EffectiveTaskbarBackgroundEffect =>
+        _taskbarBackgroundEffectPreview ?? WidgetTextColorLogic.NormalizeBackgroundEffect(Settings.TaskbarWidgetBackgroundEffect);
     /// <summary>Gets the taskbar widget enabled state, honoring an active preview over saved settings.</summary>
     private bool EffectiveTaskbarWidgetEnabled => _taskbarAppearancePreview?.Enabled ?? Settings.TaskbarWidgetEnabled;
-    /// <summary>Gets the taskbar widget mode, honoring an active preview over saved settings.</summary>
-    private string EffectiveTaskbarWidgetMode => _taskbarAppearancePreview?.Mode ?? Settings.TaskbarWidgetMode;
+    /// <summary>Gets the taskbar panel host mode, honoring an active preview over saved settings.</summary>
+    private string EffectiveTaskbarWidgetMode =>
+        _taskbarAppearancePreview?.Mode ?? TaskbarPanelPolicy.NormalizeHostModeToken(Settings.TaskbarWidgetHostMode);
+    /// <summary>Gets the taskbar screen selection, honoring an active preview over saved settings.</summary>
+    private string EffectiveTaskbarWidgetMonitorMode =>
+        _taskbarAppearancePreview?.MonitorMode ?? Settings.TaskbarWidgetMonitorMode;
+    /// <summary>Gets the taskbar widget opacity, honoring an active preview over saved settings.</summary>
+    private int EffectiveTaskbarWidgetOpacityPercent =>
+        _taskbarAppearancePreview?.OpacityPercent ??
+        WidgetSettingsLogic.NormalizeOpacityPercent(Settings.TaskbarWidgetOpacityPercent);
     private MainWindow? _mainWindow;
     private Mutex? _singleInstanceMutex;
+    private readonly TaskbarTimeZoneCache _taskbarTimeZoneCache = new();
+    private readonly TaskbarDiagnosticRateLimiter _memoryLimiter = new(TimeSpan.FromSeconds(25));
+    private DispatcherTimer? _memoryTimer;
     private bool _widgetSettingEnabled;
     private bool _widgetAppearancePreviewActive;
     private bool _widgetVisibleBeforePreview;
     private bool _widgetExistedBeforePreview;
     private bool _isShuttingDown;
+    private System.Threading.Timer? _shutdownWatchdog;
 
     /// <summary>Raised after a theme palette has been applied to the application resources.</summary>
     internal event Action? ThemeChanged;
@@ -112,16 +165,29 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         bool firstRun = !File.Exists(SettingsStore.ConfigPath);
         Settings = SettingsStore.Load();
-        ApplyInitialLockScreenConsent(firstRun);
+        string? installerLanguage = ReadInitialInstallerLanguage(firstRun);
+        ApplyInitialLockScreenConsent(firstRun, installerLanguage);
+        if (firstRun && installerLanguage is not null && !string.Equals(Settings.Language, installerLanguage, StringComparison.Ordinal))
+        {
+            Settings.Language = installerLanguage;
+            SettingsStore.Save(Settings);
+        }
+        LocalizationUi.Initialize();
+        LocalizationService.Initialize(Settings.Language);
+        if (!string.Equals(Settings.Language, LocalizationService.CurrentLanguage, StringComparison.OrdinalIgnoreCase))
+            Settings.Language = LocalizationService.CurrentLanguage;
+        SyncUninstallerLanguage(Settings.Language);
         StartupRegistration.SelfHeal(Settings.StartupEnabled, Environment.ProcessPath);
         StartupRegistration.SyncInstalledVersion(
             Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory,
             AppBranding.Version);
         StorageMaintenance.DeleteFinishedUpdateJobs();
+        WriteMemorySnapshot("startup");
         ThemeManager.Apply(this, Settings.ThemeId);
         _widgetSettingEnabled = Settings.WidgetEnabled;
         _tray = new TrayService(this);
         _mainWindow = CreateMainWindow();
+        WriteMemorySnapshot("main-window-created");
         if (firstRun || !StartupRegistration.ShouldStartHidden(e.Args, Settings.StartHidden))
             _mainWindow.Show();
         _reminders = new ReminderScheduler(Settings);
@@ -165,6 +231,7 @@ public partial class App : Application
         // outside a transaction they would flood the log on every lock/unlock.
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         await PrepareLockScreenPermissionAsync();
         _ = Task.Run(() => WindowsLockScreenHistoryCleanup.PruneQuarantine(
             LockScreenStatePaths.DefaultDirectory, WindowsLockScreenHistoryCleanup.QuarantineMaxAge,
@@ -180,6 +247,7 @@ public partial class App : Application
         }
         _ = RetryOwnedLockScreenHistoryAsync();
         CompleteWidgetStartup();
+        StartMemoryTelemetryTimer();
         _ = Task.Run(() =>
         {
             int removed = StorageMaintenance.DeleteOldInstallers();
@@ -203,9 +271,37 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Reads and consumes the one-time installer language choice. The value is honoured only on a
+    /// fresh install (no config.json yet) and only when written for this executable; upgrades keep
+    /// the language already stored in config.json.
+    /// </summary>
+    private static string? ReadInitialInstallerLanguage(bool firstRun)
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\AyoJamaah", writable: true);
+            if (key is null) return null;
+            string? code = key.GetValue("InitialLanguage") as string;
+            string? installedExecutable = key.GetValue("InitialLanguageExe") as string;
+            key.DeleteValue("InitialLanguage", throwOnMissingValue: false);
+            key.DeleteValue("InitialLanguageExe", throwOnMissingValue: false);
+            if (!firstRun || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(installedExecutable)) return null;
+            if (!string.Equals(installedExecutable, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) return null;
+            string normalized = AppSettings.NormalizeLanguageCode(code);
+            return normalized is "id" or "en" ? normalized : normalized;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException)
+        {
+            AppLogger.Write("settings.installer-language", ex);
+            return null;
+        }
+    }
+
     // The installer leaves a one-time choice for this executable. It does not create
     // config.json, which would suppress first-run setup and location detection.
-    private void ApplyInitialLockScreenConsent(bool firstRun)
+    private void ApplyInitialLockScreenConsent(bool firstRun, string? initialLanguage = null)
     {
         const string consentValue = "InitialLockScreenConsent";
         try
@@ -218,6 +314,7 @@ public partial class App : Application
             {
                 AppSettings candidate = AppSettings.CreateFreshInstall();
                 candidate.LockScreenEnabled = candidate.LockScreenOptIn = true;
+                if (initialLanguage is not null) candidate.Language = initialLanguage;
                 SettingsStore.Save(candidate);
                 Settings = candidate;
             }
@@ -228,6 +325,65 @@ public partial class App : Application
         {
             AppLogger.Write("settings.installer-consent", ex);
         }
+    }
+
+    /// <summary>
+    /// Switches the application language immediately and persists it in config.json.
+    /// Saving here is independent from unsaved settings-form edits.
+    /// </summary>
+    /// <param name="languageCode">Language code from the title-bar menu or language manager.</param>
+    /// <returns>True when the language exists and was activated.</returns>
+    internal bool ChangeLanguage(string? languageCode)
+    {
+        LanguageOption? option = LocalizationService.FindOption(languageCode);
+        if (option is null) return false;
+        bool changed = !string.Equals(Settings.Language, option.Code, StringComparison.OrdinalIgnoreCase);
+        if (changed)
+        {
+            Settings.Language = option.Code;
+            try { SettingsStore.Save(Settings); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                AppLogger.Write("settings.language-save", ex);
+            }
+            LocalizationService.SetLanguage(option.Code);
+            _tray?.RefreshLanguage();
+            _mainWindow?.OnApplicationLanguageChanged();
+            _widget?.RefreshSchedule();
+            RefreshWidgetMirrors();
+            _taskbarWidget?.RefreshSchedule();
+            _taskbarPanel?.RefreshSchedule();
+        }
+        else
+        {
+            LocalizationService.SetLanguage(option.Code);
+        }
+        SyncUninstallerLanguage(option.Code);
+        return true;
+    }
+
+    /// <summary>
+    /// Mirrors the active language into the installer registry when the installed installer
+    /// supports it, so the uninstaller follows the last in-app choice.
+    /// </summary>
+    private static void SyncUninstallerLanguage(string? languageCode)
+    {
+        try
+        {
+            InstallerLanguageRegistry.Sync(languageCode);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            AppLogger.Write("settings.installer-language-sync", ex);
+        }
+    }
+
+    /// <summary>Re-raises the language change event after installing/removing a language pack.</summary>
+    internal void NotifyLanguagePacksChanged()
+    {
+        LocalizationService.RefreshInstalledLanguages();
+        _mainWindow?.RefreshLanguageButton();
+        _mainWindow?.RefreshLanguageMenuState();
     }
 
     /// <summary>Completes widget startup after the main window is shown, respecting any active appearance preview.</summary>
@@ -246,7 +402,11 @@ public partial class App : Application
             }
             return;
         }
-        if (Settings.WidgetEnabled && _widget is null) ShowWidget();
+        if (Settings.WidgetEnabled)
+        {
+            if (_widget is null) ShowWidget();
+            else if (Settings.WidgetShowOnAllScreens) SynchronizeWidgetMirrors(true);
+        }
     }
 
     /// <summary>Creates the main window and tracks its closure so a tray action can recreate it.</summary>
@@ -254,6 +414,7 @@ public partial class App : Application
     private MainWindow CreateMainWindow()
     {
         var window = new MainWindow(Settings);
+        window.SetTaskbarWidgetStatus(_taskbarStatus);
         string? updateFailure = UpdateApplier.FindLastFailure();
         if (updateFailure is not null)
             window.SetStorageStatus("Pembaruan terakhir gagal dan sudah dikembalikan: " + updateFailure + ".");
@@ -313,12 +474,16 @@ public partial class App : Application
         _mainWindow?.SelectDzikirTab(target);
     }
 
-    /// <summary>Toggles the schedule widget visibility.</summary>
+    /// <summary>Gets whether the desktop widget should appear on every connected monitor.</summary>
+    private bool EffectiveWidgetAllScreens =>
+        _widgetAppearancePreviewOptions?.AllScreens ?? Settings.WidgetShowOnAllScreens;
+
+    /// <summary>Toggles the schedule widget visibility on every desktop monitor.</summary>
     internal void ToggleWidget()
     {
-        if (_widget is not null && _widget.IsVisible)
+        if ((_widget is not null && _widget.IsVisible) || _widgetMirrors.Any(mirror => mirror.IsVisible))
         {
-            _widget.Hide();
+            HideDesktopWidgets();
             return;
         }
 
@@ -328,8 +493,9 @@ public partial class App : Application
     /// <summary>True when the widget is enabled in settings, so the tray entry makes sense.</summary>
     internal bool IsWidgetMenuAvailable => Settings.WidgetEnabled;
 
-    /// <summary>True when the schedule widget currently exists and is visible.</summary>
-    internal bool IsScheduleWidgetVisible => _widget is not null && _widget.IsVisible;
+    /// <summary>True when the schedule widget currently exists and is visible on any monitor.</summary>
+    internal bool IsScheduleWidgetVisible =>
+        (_widget is not null && _widget.IsVisible) || _widgetMirrors.Any(mirror => mirror.IsVisible);
 
     /// <summary>Returns the schedule widget, creating it if it does not exist.</summary>
     /// <returns>The schedule widget instance.</returns>
@@ -338,6 +504,7 @@ public partial class App : Application
         if (_widget is null)
         {
             _widget = new ScheduleWidgetWindow(Settings);
+            _widget.HideRequested += HideDesktopWidgets;
             _widget.Closed += (_, _) => _widget = null;
         }
         return _widget;
@@ -350,6 +517,106 @@ public partial class App : Application
         widget.RestoreFixedPlacement();
         if (!widget.IsVisible) widget.Show();
         widget.Activate();
+        if (EffectiveWidgetAllScreens)
+            SynchronizeWidgetMirrors(true);
+        else
+            CloseWidgetMirrors();
+    }
+
+    /// <summary>Hides the desktop widget on the primary monitor and every mirrored monitor.</summary>
+    private void HideDesktopWidgets()
+    {
+        _widget?.Hide();
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.Hide();
+    }
+
+    /// <summary>Closes and forgets every mirrored desktop widget window.</summary>
+    private void CloseWidgetMirrors()
+    {
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+        {
+            mirror.HideRequested -= HideDesktopWidgets;
+            mirror.ClosePermanently();
+        }
+        _widgetMirrors.Clear();
+    }
+
+    /// <summary>Refreshes the schedule content of every mirrored desktop widget window.</summary>
+    private void RefreshWidgetMirrors()
+    {
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.RefreshSchedule();
+    }
+
+    /// <summary>Applies the active appearance preview to a widget window, or clears it between previews.</summary>
+    /// <param name="window">Primary or mirrored widget window.</param>
+    private void ApplyWidgetPreviewOptions(ScheduleWidgetWindow window)
+    {
+        if (_widgetAppearancePreviewOptions is { } preview)
+        {
+            window.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
+            window.SetBackgroundColorPreviewState(EffectiveWidgetBackgroundMode, EffectiveWidgetBackgroundColor);
+            window.SetBackgroundEffectPreviewState(EffectiveWidgetBackgroundEffect);
+            window.ApplyAppearancePreview(preview.Mode, preview.Motion, preview.Position,
+                preview.AlwaysOnTop, preview.ClickThrough, preview.AutoHideOnHover, preview.OpacityPercent);
+        }
+        else
+            window.ClearAppearancePreview();
+    }
+
+    /// <summary>Creates, updates, or removes one desktop widget window for each secondary monitor.</summary>
+    /// <param name="showMirrors">True to keep all secondary-monitor widgets visible.</param>
+    private void SynchronizeWidgetMirrors(bool showMirrors)
+    {
+        if (_isShuttingDown || !showMirrors)
+        {
+            CloseWidgetMirrors();
+            return;
+        }
+        IReadOnlyList<DesktopWidgetMonitor> monitors = DesktopWidgetMonitors.Enumerate();
+        DesktopWidgetMonitor? primary = null;
+        foreach (DesktopWidgetMonitor monitor in monitors)
+        {
+            if (!monitor.IsPrimary) continue;
+            primary = monitor;
+            break;
+        }
+        if (primary is null)
+        {
+            CloseWidgetMirrors();
+            return;
+        }
+        DesktopWidgetMonitor[] targets = monitors
+            .Where(monitor => !string.Equals(monitor.DeviceName, primary.Value.DeviceName,
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+        {
+            if (targets.Any(target => string.Equals(target.DeviceName, mirror.TargetMonitorDeviceName,
+                    StringComparison.OrdinalIgnoreCase))) continue;
+            mirror.HideRequested -= HideDesktopWidgets;
+            mirror.ClosePermanently();
+            _widgetMirrors.Remove(mirror);
+        }
+        foreach (DesktopWidgetMonitor target in targets)
+        {
+            ScheduleWidgetWindow? mirror = _widgetMirrors.FirstOrDefault(candidate =>
+                string.Equals(candidate.TargetMonitorDeviceName, target.DeviceName, StringComparison.OrdinalIgnoreCase));
+            if (mirror is null)
+            {
+                var created = new ScheduleWidgetWindow(Settings, target) { ShowActivated = false };
+                created.HideRequested += HideDesktopWidgets;
+                created.Closed += (_, _) => _widgetMirrors.Remove(created);
+                _widgetMirrors.Add(created);
+                ApplyWidgetPreviewOptions(created);
+                created.Show();
+                continue;
+            }
+            mirror.UpdateTargetMonitor(target);
+            ApplyWidgetPreviewOptions(mirror);
+            if (!mirror.IsVisible) mirror.Show();
+        }
     }
 
     /// <summary>Applies a transient widget appearance preview without saving settings.</summary>
@@ -360,24 +627,63 @@ public partial class App : Application
     /// <param name="alwaysOnTop">Whether the previewed widget stays above other windows.</param>
     /// <param name="clickThrough">Whether clicks pass through the previewed widget.</param>
     /// <param name="autoHideOnHover">Whether the previewed widget hides while the cursor is near it.</param>
+    /// <param name="allScreens">Whether the previewed widget appears on secondary monitors too.</param>
+    /// <param name="opacityPercent">Widget background opacity percentage (30..100).</param>
     internal void ApplyWidgetAppearancePreview(bool enabled, string mode, string motion, string position, bool alwaysOnTop,
-        bool clickThrough, bool autoHideOnHover)
+        bool clickThrough, bool autoHideOnHover, bool allScreens, int opacityPercent, bool forceRefresh = false)
     {
         if (!_widgetAppearancePreviewActive)
         {
             _widgetAppearancePreviewActive = true;
-            _widgetVisibleBeforePreview = _widget?.IsVisible == true;
+            _widgetVisibleBeforePreview = (_widget?.IsVisible == true) || _widgetMirrors.Any(mirror => mirror.IsVisible);
             _widgetExistedBeforePreview = _widget is not null;
         }
+        string normalizedMode = WidgetSettingsLogic.NormalizeMode(mode);
+        string normalizedMotion = WidgetSettingsLogic.NormalizeMotion(motion, legacyMinimalMode: false);
+        string normalizedPosition = WidgetSettingsLogic.NormalizePosition(position);
+        int normalizedOpacity = WidgetSettingsLogic.NormalizeOpacityPercent(opacityPercent);
+        bool onlyOpacityChanged = !forceRefresh && _widgetAppearancePreviewOptions is { } previous &&
+            previous.Enabled == enabled &&
+            previous.Mode == normalizedMode &&
+            previous.Motion == normalizedMotion &&
+            previous.Position == normalizedPosition &&
+            previous.AlwaysOnTop == alwaysOnTop &&
+            previous.ClickThrough == clickThrough &&
+            previous.AutoHideOnHover == autoHideOnHover &&
+            previous.AllScreens == allScreens &&
+            previous.OpacityPercent != normalizedOpacity;
+        _widgetAppearancePreviewOptions = (enabled, normalizedMode, normalizedMotion, normalizedPosition,
+            alwaysOnTop, clickThrough, autoHideOnHover, allScreens, normalizedOpacity);
 
         if (!enabled)
         {
-            _widget?.Hide();
+            HideDesktopWidgets();
+            return;
+        }
+        if (onlyOpacityChanged && _widget is not null)
+        {
+            _widget.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
+            _widget.SetBackgroundColorPreviewState(EffectiveWidgetBackgroundMode, EffectiveWidgetBackgroundColor);
+            _widget.SetBackgroundEffectPreviewState(EffectiveWidgetBackgroundEffect);
+            _widget.ApplyAppearancePreview(normalizedMode, normalizedMotion, normalizedPosition,
+                alwaysOnTop, clickThrough, autoHideOnHover, normalizedOpacity, forceRefresh);
+            foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            {
+                mirror.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
+                mirror.SetBackgroundColorPreviewState(EffectiveWidgetBackgroundMode, EffectiveWidgetBackgroundColor);
+                mirror.SetBackgroundEffectPreviewState(EffectiveWidgetBackgroundEffect);
+                mirror.ApplyAppearancePreview(normalizedMode, normalizedMotion, normalizedPosition,
+                    alwaysOnTop, clickThrough, autoHideOnHover, normalizedOpacity, forceRefresh);
+            }
             return;
         }
 
         ScheduleWidgetWindow widget = EnsureWidget();
-        widget.ApplyAppearancePreview(mode, motion, position, alwaysOnTop, clickThrough, autoHideOnHover);
+        widget.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
+        widget.SetBackgroundColorPreviewState(EffectiveWidgetBackgroundMode, EffectiveWidgetBackgroundColor);
+        widget.SetBackgroundEffectPreviewState(EffectiveWidgetBackgroundEffect);
+        widget.ApplyAppearancePreview(normalizedMode, normalizedMotion, normalizedPosition,
+            alwaysOnTop, clickThrough, autoHideOnHover, normalizedOpacity, forceRefresh);
         if (!widget.IsVisible)
         {
             bool showActivated = widget.ShowActivated;
@@ -385,23 +691,176 @@ public partial class App : Application
             try { widget.Show(); }
             finally { widget.ShowActivated = showActivated; }
         }
+        if (allScreens)
+        {
+            SynchronizeWidgetMirrors(true);
+            foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            {
+                mirror.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
+                mirror.SetBackgroundColorPreviewState(EffectiveWidgetBackgroundMode, EffectiveWidgetBackgroundColor);
+                mirror.SetBackgroundEffectPreviewState(EffectiveWidgetBackgroundEffect);
+                mirror.ApplyAppearancePreview(normalizedMode, normalizedMotion, normalizedPosition,
+                    alwaysOnTop, clickThrough, autoHideOnHover, normalizedOpacity, forceRefresh);
+                if (mirror.IsVisible) continue;
+                bool showActivated = mirror.ShowActivated;
+                mirror.ShowActivated = false;
+                try { mirror.Show(); }
+                finally { mirror.ShowActivated = showActivated; }
+            }
+        }
+        else
+        {
+            CloseWidgetMirrors();
+        }
+    }
+
+    /// <summary>Applies text color, background color, effect, and appearance in one widget refresh pass.</summary>
+    /// <param name="textMode">Text color mode to preview.</param>
+    /// <param name="textColor">Custom text color to preview.</param>
+    /// <param name="backgroundMode">Background color mode to preview.</param>
+    /// <param name="backgroundColor">Custom background color to preview.</param>
+    /// <param name="effect">Background effect to preview.</param>
+    internal void ApplyWidgetOverlayAppearancePreview(string textMode, string? textColor, string backgroundMode,
+        string? backgroundColor, string effect, bool enabled, string mode, string motion, string position,
+        bool alwaysOnTop, bool clickThrough, bool autoHideOnHover, bool allScreens, int opacityPercent)
+    {
+        var nextText = (WidgetTextColorLogic.NormalizeMode(textMode), WidgetTextColorLogic.NormalizeHexColor(textColor));
+        var nextBackground = (WidgetTextColorLogic.NormalizeBackgroundMode(backgroundMode),
+            WidgetTextColorLogic.NormalizeHexColor(backgroundColor));
+        string nextEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+        bool colorsChanged = _widgetTextColorPreview != nextText ||
+            _widgetBackgroundColorPreview != nextBackground ||
+            !string.Equals(_widgetBackgroundEffectPreview, nextEffect, StringComparison.Ordinal);
+        _widgetTextColorPreview = nextText;
+        _widgetBackgroundColorPreview = nextBackground;
+        _widgetBackgroundEffectPreview = nextEffect;
+        ApplyWidgetAppearancePreview(enabled, mode, motion, position, alwaysOnTop, clickThrough,
+            autoHideOnHover, allScreens, opacityPercent, forceRefresh: colorsChanged);
+    }
+
+    /// <summary>Applies a transient desktop widget text color preview without saving settings.</summary>
+    internal void ApplyWidgetTextColorPreview(string mode, string? color)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(color);
+        _widgetTextColorPreview = (normalizedMode, normalizedColor);
+        _widget?.ApplyTextColorAppearance(normalizedMode, normalizedColor);
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.ApplyTextColorAppearance(normalizedMode, normalizedColor);
+    }
+
+    /// <summary>Applies a transient taskbar widget text color preview without saving settings.</summary>
+    internal void ApplyTaskbarTextColorPreview(string mode, string? color)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(color);
+        _taskbarTextColorPreview = (normalizedMode, normalizedColor);
+        _taskbarPanel?.SetTextColor(normalizedMode, normalizedColor);
+        _taskbarWidget?.ApplyTextColorAppearance(normalizedMode, normalizedColor);
+    }
+
+    /// <summary>Applies a transient desktop widget background color preview without saving settings.</summary>
+    internal void ApplyWidgetBackgroundColorPreview(string mode, string? color)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeBackgroundMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(color);
+        _widgetBackgroundColorPreview = (normalizedMode, normalizedColor);
+        _widget?.ApplyBackgroundColorAppearance(normalizedMode, normalizedColor);
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.ApplyBackgroundColorAppearance(normalizedMode, normalizedColor);
+    }
+
+    /// <summary>Applies a transient taskbar widget background color preview without saving settings.</summary>
+    internal void ApplyTaskbarBackgroundColorPreview(string mode, string? color)
+    {
+        string normalizedMode = WidgetTextColorLogic.NormalizeBackgroundMode(mode);
+        string normalizedColor = WidgetTextColorLogic.NormalizeHexColor(color);
+        _taskbarBackgroundColorPreview = (normalizedMode, normalizedColor);
+        _taskbarPanel?.SetBackgroundColor(normalizedMode, normalizedColor);
+        _taskbarWidget?.ApplyBackgroundColorAppearance(normalizedMode, normalizedColor);
+    }
+
+    /// <summary>Applies a transient desktop widget background effect preview without saving settings.</summary>
+    internal void ApplyWidgetBackgroundEffectPreview(string effect)
+    {
+        string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+        _widgetBackgroundEffectPreview = normalized;
+        _widget?.ApplyBackgroundEffectAppearance(normalized);
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.ApplyBackgroundEffectAppearance(normalized);
+    }
+
+    /// <summary>Applies a transient taskbar widget background effect preview without saving settings.</summary>
+    internal void ApplyTaskbarBackgroundEffectPreview(string effect)
+    {
+        string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+        _taskbarBackgroundEffectPreview = normalized;
+        _taskbarPanel?.SetBackgroundEffect(normalized);
+        _taskbarWidget?.ApplyBackgroundEffectAppearance(normalized);
+    }
+
+    /// <summary>Applies taskbar text color, background color, effect, and appearance with one panel sync.</summary>
+    /// <param name="textMode">Text color mode to preview.</param>
+    /// <param name="textColor">Custom text color to preview.</param>
+    /// <param name="backgroundMode">Background color mode to preview.</param>
+    /// <param name="backgroundColor">Custom background color to preview.</param>
+    /// <param name="effect">Background effect to preview.</param>
+    internal void ApplyTaskbarOverlayAppearancePreview(string textMode, string? textColor, string backgroundMode,
+        string? backgroundColor, string effect, bool enabled, string mode, string monitorMode, int opacityPercent)
+    {
+        var nextText = (WidgetTextColorLogic.NormalizeMode(textMode), WidgetTextColorLogic.NormalizeHexColor(textColor));
+        var nextBackground = (WidgetTextColorLogic.NormalizeBackgroundMode(backgroundMode),
+            WidgetTextColorLogic.NormalizeHexColor(backgroundColor));
+        string nextEffect = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
+        bool colorsChanged = _taskbarTextColorPreview != nextText ||
+            _taskbarBackgroundColorPreview != nextBackground ||
+            !string.Equals(_taskbarBackgroundEffectPreview, nextEffect, StringComparison.Ordinal);
+        _taskbarTextColorPreview = nextText;
+        _taskbarBackgroundColorPreview = nextBackground;
+        _taskbarBackgroundEffectPreview = nextEffect;
+        ApplyTaskbarAppearancePreview(enabled, mode, monitorMode, opacityPercent, forceRefresh: colorsChanged);
     }
 
     /// <summary>Restores the widget state captured before the appearance preview began.</summary>
     internal void RestoreWidgetAppearancePreview()
     {
-        if (!_widgetAppearancePreviewActive) return;
+        if (!_widgetAppearancePreviewActive && _widgetTextColorPreview is null &&
+            _widgetBackgroundColorPreview is null && _widgetBackgroundEffectPreview is null) return;
+        bool wasActive = _widgetAppearancePreviewActive;
         _widgetAppearancePreviewActive = false;
+        _widgetAppearancePreviewOptions = null;
+        _widgetTextColorPreview = null;
+        _widgetBackgroundColorPreview = null;
+        _widgetBackgroundEffectPreview = null;
+        if (!wasActive)
+        {
+            _widget?.ClearAppearancePreview();
+            foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+                mirror.ClearAppearancePreview();
+            return;
+        }
         if (!_widgetExistedBeforePreview)
         {
             _widget?.Close();
+            CloseWidgetMirrors();
             return;
         }
         _widget?.ClearAppearancePreview();
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.ClearAppearancePreview();
         if (_widgetVisibleBeforePreview)
+        {
             _widget?.Show();
+            if (Settings.WidgetEnabled && Settings.WidgetShowOnAllScreens)
+                SynchronizeWidgetMirrors(true);
+            else
+                CloseWidgetMirrors();
+        }
         else
-            _widget?.Hide();
+        {
+            HideDesktopWidgets();
+            CloseWidgetMirrors();
+        }
     }
 
     /// <summary>Applies a theme and refreshes theme-dependent views.</summary>
@@ -410,6 +869,7 @@ public partial class App : Application
     {
         ThemeManager.Apply(this, themeId);
         _widget?.RefreshSchedule();
+        RefreshWidgetMirrors();
         _taskbarWidget?.RefreshSchedule();
         _mainWindow?.RefreshThemeDependentViews();
         _taskbarPanel?.RefreshSchedule();
@@ -421,7 +881,16 @@ public partial class App : Application
     {
         _taskbarAppearancePreview = null;
         _widgetAppearancePreviewActive = false;
+        _widgetAppearancePreviewOptions = null;
+        _widgetTextColorPreview = null;
+        _taskbarTextColorPreview = null;
+        _widgetBackgroundColorPreview = null;
+        _taskbarBackgroundColorPreview = null;
+        _widgetBackgroundEffectPreview = null;
+        _taskbarBackgroundEffectPreview = null;
         _widget?.ClearAppearancePreview();
+        foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
+            mirror.ClearAppearancePreview();
         ThemeManager.Apply(this, Settings.ThemeId);
         ThemeChanged?.Invoke();
         _reminders?.Refresh();
@@ -432,9 +901,17 @@ public partial class App : Application
         if (action == WidgetVisibilityAction.Show)
             ShowWidget();
         else if (action == WidgetVisibilityAction.Hide)
-            _widget?.Hide();
+        {
+            HideDesktopWidgets();
+            CloseWidgetMirrors();
+        }
         _widgetSettingEnabled = Settings.WidgetEnabled;
         _widget?.RefreshSchedule();
+        if (Settings.WidgetEnabled && Settings.WidgetShowOnAllScreens && _widget?.IsVisible == true)
+            SynchronizeWidgetMirrors(true);
+        else
+            CloseWidgetMirrors();
+        RefreshWidgetMirrors();
         // Sync handles enable/disable/mode changes and refresh; avoid hard
         // recreate on every refresh because first-run/background refreshes can
         // tear down a healthy panel.
@@ -444,19 +921,43 @@ public partial class App : Application
 
     /// <summary>Applies a transient taskbar widget appearance preview without saving settings.</summary>
     /// <param name="enabled">Whether the preview shows the taskbar widget.</param>
-    /// <param name="mode">Taskbar widget mode ("popup" or "native").</param>
-    internal void ApplyTaskbarAppearancePreview(bool enabled, string mode)
+    /// <param name="mode">Taskbar panel host mode ("auto", "embedded", or "overlay").</param>
+    /// <param name="monitorMode">Taskbar screen selection ("primary" or "all").</param>
+    /// <param name="opacityPercent">Taskbar widget background opacity percentage (30..100).</param>
+    internal void ApplyTaskbarAppearancePreview(bool enabled, string mode, string monitorMode, int opacityPercent,
+        bool forceRefresh = false)
     {
-        if (_isShuttingDown || mode is not ("popup" or "native")) return;
-        _taskbarAppearancePreview = (enabled, mode);
+        if (_isShuttingDown) return;
+        string normalizedHostMode = TaskbarPanelPolicy.NormalizeHostModeToken(mode);
+        string normalizedMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(monitorMode) == TaskbarScreenMode.All
+            ? AppSettings.TaskbarWidgetMonitorModeAll
+            : AppSettings.TaskbarWidgetMonitorModePrimary;
+        int normalizedOpacity = WidgetSettingsLogic.NormalizeOpacityPercent(opacityPercent);
+        bool onlyOpacityChanged = !forceRefresh && _taskbarAppearancePreview is { } previous &&
+            previous.Enabled == enabled &&
+            previous.Mode == normalizedHostMode &&
+            previous.MonitorMode == normalizedMonitorMode &&
+            previous.OpacityPercent != normalizedOpacity;
+        _taskbarAppearancePreview = (enabled, normalizedHostMode, normalizedMonitorMode, normalizedOpacity);
+        if (onlyOpacityChanged && enabled && _taskbarPanel is not null &&
+            _taskbarPanel.HostModeToken == normalizedHostMode)
+        {
+            _taskbarPanel.SetOpacityPercent(normalizedOpacity);
+            _taskbarWidget?.ApplyTaskbarOpacityPreview(normalizedOpacity);
+            return;
+        }
         SynchronizeTaskbarWidget();
     }
 
     /// <summary>Restores the taskbar widget state captured before the appearance preview began.</summary>
     internal void RestoreTaskbarAppearancePreview()
     {
-        if (_taskbarAppearancePreview is null) return;
+        if (_taskbarAppearancePreview is null && _taskbarTextColorPreview is null &&
+            _taskbarBackgroundColorPreview is null && _taskbarBackgroundEffectPreview is null) return;
         _taskbarAppearancePreview = null;
+        _taskbarTextColorPreview = null;
+        _taskbarBackgroundColorPreview = null;
+        _taskbarBackgroundEffectPreview = null;
         SynchronizeTaskbarWidget();
     }
 
@@ -466,24 +967,52 @@ public partial class App : Application
         try
         {
             string mode = EffectiveTaskbarWidgetMode;
-            if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && TaskbarWidgetSupport.Inspect().CanEnable)
+            string monitorMode = EffectiveTaskbarWidgetMonitorMode;
+            TaskbarWidgetAvailability availability = TaskbarWidgetSupport.Inspect();
+            if (!_isShuttingDown && EffectiveTaskbarWidgetEnabled && availability.CanEnable)
             {
-                if (_taskbarPanel is not null && _taskbarPanel.RendererMode != mode)
+                if (_taskbarPanel is not null && _taskbarPanel.HostModeToken != mode)
                 {
                     _taskbarPanel.Dispose();
                     _taskbarPanel = null;
                 }
                 if (_taskbarPanel is null)
+                {
                     // Only renderer choice is transient. Clock and schedules always use
                     // the shared saved settings, including later successful Save updates.
-                    _taskbarPanel = new TaskbarCountdownPanel(new AppSettings { TaskbarWidgetMode = mode },
-                        ShowTaskbarDetail, null,
+                    _taskbarPanel = new TaskbarCountdownPanel(new AppSettings
+                    {
+                        TaskbarWidgetHostMode = mode,
+                        TaskbarWidgetMonitorMode = monitorMode,
+                        TaskbarWidgetOpacityPercent = EffectiveTaskbarWidgetOpacityPercent,
+                        TaskbarWidgetTextMode = EffectiveTaskbarTextMode,
+                        TaskbarWidgetTextColor = EffectiveTaskbarTextColor,
+                        TaskbarWidgetBackgroundMode = EffectiveTaskbarBackgroundMode,
+                        TaskbarWidgetBackgroundColor = EffectiveTaskbarBackgroundColor,
+                        TaskbarWidgetBackgroundEffect = EffectiveTaskbarBackgroundEffect
+                    },
+                        ShowTaskbarDetail, PublishTaskbarStatus,
                         null, () => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
-                            PrayerScheduleService.ResolveTimeZone(Settings.TimeZoneId)).DateTime,
-                        date => PrayerScheduleService.ForDate(date, Settings), true);
+                            _taskbarTimeZoneCache.Resolve(Settings.TimeZoneId,
+                                id => PrayerScheduleService.ResolveTimeZone(id ?? string.Empty))).DateTime,
+                        date => PrayerScheduleService.ForDate(date, Settings), true,
+                        publishDiagnostic: PublishTaskbarDiagnostic);
+                    WriteMemorySnapshot("taskbar-panel-created");
+                }
                 else
+                {
+                    _taskbarPanel.SetScreenMode(TaskbarPanelPolicy.NormalizeScreenMode(monitorMode));
+                    _taskbarPanel.SetOpacityPercent(EffectiveTaskbarWidgetOpacityPercent);
+                    _taskbarPanel.SetTextColor(EffectiveTaskbarTextMode, EffectiveTaskbarTextColor);
+                    _taskbarPanel.SetBackgroundColor(EffectiveTaskbarBackgroundMode, EffectiveTaskbarBackgroundColor);
+                    _taskbarPanel.SetBackgroundEffect(EffectiveTaskbarBackgroundEffect);
                     _taskbarPanel.RefreshSchedule();
+                }
                 _taskbarWidget?.RefreshSchedule();
+                _taskbarWidget?.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);
+                _taskbarWidget?.ApplyTextColorAppearance(EffectiveTaskbarTextMode, EffectiveTaskbarTextColor);
+                _taskbarWidget?.ApplyBackgroundColorAppearance(EffectiveTaskbarBackgroundMode, EffectiveTaskbarBackgroundColor);
+                _taskbarWidget?.ApplyBackgroundEffectAppearance(EffectiveTaskbarBackgroundEffect);
             }
             else
             {
@@ -491,6 +1020,10 @@ public partial class App : Application
                 _taskbarPanel = null;
                 _taskbarWidget?.ClosePermanently();
                 _taskbarWidget = null;
+                if (!_isShuttingDown)
+                    PublishTaskbarStatus(EffectiveTaskbarWidgetEnabled && !availability.CanEnable
+                        ? availability.Message
+                        : string.Empty);
             }
         }
         catch (Exception ex)
@@ -502,11 +1035,50 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Publishes the taskbar widget status to the Settings window.</summary>
+    /// <param name="status">User-facing status text.</param>
+    private void PublishTaskbarStatus(string status)
+    {
+        _taskbarStatus = status;
+        _mainWindow?.SetTaskbarWidgetStatus(status);
+    }
+
+    /// <summary>Writes one privacy-safe technical taskbar diagnostic.</summary>
+    /// <param name="diagnostic">Diagnostic event.</param>
+    private static void PublishTaskbarDiagnostic(TaskbarDiagnosticEvent diagnostic) =>
+        AppLogger.WriteInfo(diagnostic.Context, diagnostic.Message);
+
+    /// <summary>Logs one rate-limited memory snapshot without forcing garbage collection.</summary>
+    /// <param name="stage">Startup or periodic stage token.</param>
+    private void WriteMemorySnapshot(string stage)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        if (!_memoryLimiter.ShouldWrite("memory.snapshot:" + stage, now)) return;
+        PublishTaskbarDiagnostic(TaskbarDiagnosticEvents.MemorySnapshot(
+            stage, TaskbarMemoryTelemetry.Read(), now));
+    }
+
+    /// <summary>Starts the periodic 30-second memory telemetry timer.</summary>
+    private void StartMemoryTelemetryTimer()
+    {
+        if (_memoryTimer is not null) return;
+        _memoryTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(30)
+        };
+        _memoryTimer.Tick += (_, _) => WriteMemorySnapshot("periodic");
+        _memoryTimer.Start();
+    }
+
     /// <summary>Shows the taskbar dashboard detail window, creating it if needed.</summary>
     private void ShowTaskbarDetail()
     {
         if (_isShuttingDown || !EffectiveTaskbarWidgetEnabled) return;
         _taskbarWidget ??= new ScheduleWidgetWindow(Settings, taskbarDashboard: true);
+        _taskbarWidget.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);
+        _taskbarWidget.ApplyTextColorAppearance(EffectiveTaskbarTextMode, EffectiveTaskbarTextColor);
+        _taskbarWidget.ApplyBackgroundColorAppearance(EffectiveTaskbarBackgroundMode, EffectiveTaskbarBackgroundColor);
+        _taskbarWidget.ApplyBackgroundEffectAppearance(EffectiveTaskbarBackgroundEffect);
         _taskbarWidget.WindowState = WindowState.Normal;
         if (!_taskbarWidget.IsVisible) _taskbarWidget.Show();
         _taskbarWidget.Activate();
@@ -542,57 +1114,104 @@ public partial class App : Application
         ReleaseAndShutdown();
     }
 
+    /// <summary>Runs one named shutdown cleanup step and logs its begin, end, and failure.</summary>
+    /// <param name="step">Short stable step name.</param>
+    /// <param name="action">Cleanup action.</param>
+    private static void RunShutdownStep(string step, Action action)
+    {
+        long started = Stopwatch.GetTimestamp();
+        AppLogger.WriteInfo($"app.shutdown-{step}", "phase=begin");
+        try { action(); }
+        catch (Exception ex) { AppLogger.Write($"app.shutdown-{step}", ex); }
+        finally
+        {
+            long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            AppLogger.WriteInfo($"app.shutdown-{step}", $"phase=end elapsedMs={elapsed}");
+        }
+    }
+
     /// <summary>Releases windows, tray, schedulers, and the single-instance mutex, then exits.</summary>
     private void ReleaseAndShutdown()
     {
+        long shutdownStarted = Stopwatch.GetTimestamp();
+        // Emergency guard: if any UI-thread cleanup blocks on Explorer or a COM call past the
+        // budget, end the process instead of leaving a ghost in Task Manager.
+        _shutdownWatchdog ??= new System.Threading.Timer(_ =>
+        {
+            AppLogger.WriteInfo("app.shutdown-watchdog",
+                $"step=force-exit timeoutMs={(int)TaskbarPanelPolicy.ShutdownWatchdogTimeout.TotalMilliseconds}");
+            Environment.Exit(0);
+        }, null, TaskbarPanelPolicy.ShutdownWatchdogTimeout, Timeout.InfiniteTimeSpan);
         try
         {
             // Allow the real close first: Shutdown() must not be blocked by a
             // later cleanup failure leaving the window in hide-to-tray mode.
             _mainWindow?.AllowClose();
-            SystemEvents.SessionSwitch -= OnSessionSwitch;
-            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-            _updateReminderTimer?.Stop();
-            _lockScreenScheduler?.Dispose();
-            _widget?.Close();
-            _taskbarPanel?.Dispose();
-            _taskbarPanel = null;
-            _taskbarWidget?.ClosePermanently();
-            _taskbarWidget = null;
-            _tray?.Dispose();
-            _reminders?.Dispose();
-            _additionalReminders?.Dispose();
-            _autoLock?.Dispose();
+            RunShutdownStep("events", () =>
+            {
+                SystemEvents.SessionSwitch -= OnSessionSwitch;
+                SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+                SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+                _updateReminderTimer?.Stop();
+                _memoryTimer?.Stop();
+                _memoryTimer = null;
+            });
+            RunShutdownStep("lock-screen", () => _lockScreenScheduler?.Dispose());
+            RunShutdownStep("widget", () =>
+            {
+                _widget?.Close();
+                CloseWidgetMirrors();
+            });
+            RunShutdownStep("panel-dispose", () => { _taskbarPanel?.Dispose(); _taskbarPanel = null; });
+            RunShutdownStep("taskbar-widget", () => { _taskbarWidget?.ClosePermanently(); _taskbarWidget = null; });
+            RunShutdownStep("tray", () => _tray?.Dispose());
+            RunShutdownStep("reminders", () =>
+            {
+                _reminders?.Dispose();
+                _additionalReminders?.Dispose();
+                _autoLock?.Dispose();
+            });
+            long elapsed = (long)Stopwatch.GetElapsedTime(shutdownStarted).TotalMilliseconds;
+            AppLogger.WriteInfo("app.shutdown-steps", $"phase=complete elapsedMs={elapsed}");
         }
         catch (Exception ex)
         {
             // A cleanup failure must not leave a half-shut app whose window can no longer be shown.
             AppLogger.Write("app.shutdown-cleanup", ex);
         }
-        finally
-        {
-            Shutdown();
-        }
+        finally { Shutdown(); }
     }
 
     /// <summary>Releases taskbar panel, tray, schedulers, lock-screen scheduler, and the single-instance mutex on exit.</summary>
     /// <param name="e">Exit event arguments.</param>
     protected override void OnExit(ExitEventArgs e)
     {
-        SystemEvents.SessionSwitch -= OnSessionSwitch;
-        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-        _updateReminderTimer?.Stop();
-        _taskbarPanel?.Dispose();
-        _taskbarPanel = null;
-        _taskbarWidget?.ClosePermanently();
-        _taskbarWidget = null;
-        _tray?.Dispose();
-        _reminders?.Dispose();
-        _additionalReminders?.Dispose();
-        _autoLock?.Dispose();
-        _lockScreenScheduler?.Dispose();
-        _singleInstanceMutex?.Dispose();
+        AppLogger.WriteInfo("app.exit", "phase=begin");
+        RunShutdownStep("exit-events", () =>
+        {
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            _updateReminderTimer?.Stop();
+            _memoryTimer?.Stop();
+            _memoryTimer = null;
+        });
+        RunShutdownStep("exit-panel", () => { _taskbarPanel?.Dispose(); _taskbarPanel = null; });
+        RunShutdownStep("exit-widgets", () =>
+        {
+            _taskbarWidget?.ClosePermanently();
+            _taskbarWidget = null;
+            _tray?.Dispose();
+            _reminders?.Dispose();
+            _additionalReminders?.Dispose();
+            _autoLock?.Dispose();
+            _lockScreenScheduler?.Dispose();
+            _singleInstanceMutex?.Dispose();
+        });
         base.OnExit(e);
+        _shutdownWatchdog?.Dispose();
+        _shutdownWatchdog = null;
+        AppLogger.WriteInfo("app.exit", "phase=end");
     }
 
     /// <summary>Starts or reuses the approved session helper before any image apply.</summary>
@@ -650,6 +1269,24 @@ public partial class App : Application
 
     /// <summary>True when a pending lock-screen restore journal is blocking install/uninstall.</summary>
     internal bool HasPendingLockScreenRecovery => _lockScreenScheduler?.HasPendingRecovery == true;
+
+    /// <summary>Reconciles desktop widget windows when monitors are added, removed, or rearranged.</summary>
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (_isShuttingDown) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_isShuttingDown) return;
+            if (_widget is not null && _widget.IsVisible)
+                _widget.RestoreFixedPlacement();
+            bool widgetVisible = _widget?.IsVisible == true &&
+                (_widgetAppearancePreviewOptions is not { } preview || preview.Enabled);
+            if (EffectiveWidgetAllScreens && widgetVisible)
+                SynchronizeWidgetMirrors(true);
+            else if (!EffectiveWidgetAllScreens || !widgetVisible)
+                CloseWidgetMirrors();
+        });
+    }
 
     /// <summary>Reconciles scheduling and application-owned derived cache state after power resume.</summary>
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -977,8 +1614,8 @@ public partial class App : Application
                 // The timezone lookup can still succeed without the offline name layer.
                 AppLogger.Write("location.first-run-offline", ex);
             }
-            string tz = LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
-                place?.TimeZoneId ?? OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude));
+            string tz = await Task.Run(() => LocationDefaults.ResolveTimeZoneForCoordinates(latitude, longitude,
+                place?.TimeZoneId ?? OfflineReverseGeocoder.FindBundledTimeZoneId(latitude, longitude))).ConfigureAwait(false);
             Settings.Latitude = latitude;
             Settings.Longitude = longitude;
             Settings.TimeZoneId = tz;

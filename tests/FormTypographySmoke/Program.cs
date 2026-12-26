@@ -42,7 +42,7 @@ internal static class Program
         ["OfflineReverseGeocodeStatus"] = new Thickness(0, 8, 0, 0)
     };
     /// <summary>CheckBox fields whose labels must wrap with the shared typography.</summary>
-    private static readonly string[] CheckboxFields = ["ReminderEnabledCheckBox", "WidgetEnabledCheckBox", "StartupEnabledCheckBox", "StartHiddenCheckBox", "AutoLockEnabledCheckBox", "LockScreenCheckBox"];
+    private static readonly string[] CheckboxFields = ["ReminderEnabledCheckBox", "WidgetEnabledCheckBox", "WidgetAllScreensCheckBox", "TaskbarWidgetAllScreensCheckBox", "StartupEnabledCheckBox", "StartHiddenCheckBox", "AutoLockEnabledCheckBox", "LockScreenCheckBox"];
 
     /// <summary>Runs the form typography smoke suite; returns 0 on success, 1 on failure.</summary>
     /// <returns>Process exit code.</returns>
@@ -237,20 +237,27 @@ internal static class Program
                     else Check(false, field + " must retain the existing application checkbox template.");
                 }
                 string allText = string.Join("\n", Descendants(content).OfType<TextBlock>().Select(t => t.Text));
+                Check(descriptions.All(text => !text.Text.Contains("Dicentang pada pemasangan baru", StringComparison.OrdinalIgnoreCase)),
+                    "Additional settings must not repeat the fresh-install boilerplate in every description.");
+                Check(allText.Contains("Buka aplikasi otomatis saat Anda masuk ke Windows.", StringComparison.Ordinal) &&
+                      allText.Contains("Periksa versi baru di GitHub saat aplikasi dibuka.", StringComparison.Ordinal),
+                    "Additional settings descriptions must stay short and direct.");
                 TextBlock? previewHelp = Descendants(content).OfType<TextBlock>()
-                    .FirstOrDefault(text => text.Text.Contains("Pratinjau gambar saat waktu sholat (klik untuk memperbesar)",
+                    .FirstOrDefault(text => text.Text.Contains("Pratinjau gambar saat waktu sholat:",
                         StringComparison.OrdinalIgnoreCase));
                 TextBlock? ratioHelp = Descendants(content).OfType<TextBlock>()
                     .FirstOrDefault(text => text.Text.Contains("Gambar 16:9", StringComparison.OrdinalIgnoreCase));
                 Check(previewHelp is not null && ratioHelp is not null &&
                       allText.Contains("Kunci Windows saat lima waktu sholat", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("tidak mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
+                      allText.Contains("tanpa mengubah gambar layar kunci", StringComparison.OrdinalIgnoreCase),
                     "Lock-screen preview help must remain distinct from optional session auto-lock.");
-                Check(allText.Contains("1–60 menit", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("nilai awal 15 menit", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("dibatasi oleh waktu sholat berikutnya", StringComparison.OrdinalIgnoreCase) &&
-                      allText.Contains("berlaku untuk gambar berikutnya", StringComparison.OrdinalIgnoreCase),
-                    "Keep the selectable restoration interval, previous default, and next-change limitation.");
+                ComboBox lockScreenDuration = Field<ComboBox>(window, "LockScreenDurationBox");
+                string durationHelp = lockScreenDuration.ToolTip?.ToString() ?? "";
+                Check(durationHelp.Contains("1-60 menit", StringComparison.OrdinalIgnoreCase) &&
+                      durationHelp.Contains("nilai awal 15 menit", StringComparison.OrdinalIgnoreCase) &&
+                      durationHelp.Contains("berlaku untuk gambar berikutnya", StringComparison.OrdinalIgnoreCase) &&
+                      allText.Contains("Durasi dibatasi oleh waktu sholat berikutnya.", StringComparison.OrdinalIgnoreCase),
+                    "The short visible duration help must keep the selectable interval, previous default, and next-change limitation available on hover.");
                 Button repair = Field<Button>(window, "LockScreenModeRepairButton");
                 string repairTooltip = repair.ToolTip?.ToString() ?? "";
                 Check(repairTooltip.Contains("Memeriksa status lebih dulu", StringComparison.OrdinalIgnoreCase) &&
@@ -330,6 +337,7 @@ internal static class Program
         margin == new Thickness(2, 4, 2, 0) ||
         margin == new Thickness(3, 0, 3, 0) ||
         margin == new Thickness(3, 0, 3, 4) ||
+        margin == new Thickness(3, 4, 3, 0) ||
         margin == new Thickness(3, 4, 3, 8) ||
         margin == new Thickness(3, 8, 3, 0) ||
         margin == new Thickness(3, 10, 3, 2) ||
@@ -436,6 +444,7 @@ internal static class Program
         margin == new Thickness(3, 4, 12, 6) ||
         margin == new Thickness(0, 8, 0, 0) ||
         margin == new Thickness(3, 0, 3, 2) ||
+        margin == new Thickness(3, 8, 3, 2) ||
         margin == new Thickness(0, 12, 0, 2);
 
     /// <summary>Verifies inline and stacked label/input spacing and the correction-group gaps; returns measurements.</summary>
@@ -576,15 +585,72 @@ internal static class Program
         storage.ApplyTemplate();
         storage.UpdateLayout();
         Pump();
-        int themes = 0, calloutChecks = 0, headerChecks = 0, contrastChecks = 0;
+        int themes = 0, calloutChecks = 0, headerChecks = 0, contrastChecks = 0, windowShapeChecks = 0;
         try
         {
             foreach (object theme in catalog)
             {
                 string id = (string)theme.GetType().GetProperty("Id")!.GetValue(theme)!;
                 apply.Invoke(null, [application, id]);
+                window.GetType().GetMethod("RefreshThemeDependentViews", Members)!.Invoke(window, null);
                 Pump();
                 themes++;
+
+                CornerRadius expectedWindowRadius = id switch
+                {
+                    "xp" => new CornerRadius(8, 8, 0, 0),
+                    "macos" => new CornerRadius(10),
+                    "adwaita" => new CornerRadius(15),
+                    _ => new CornerRadius(0)
+                };
+                CornerRadius actualWindowRadius = window.FindResource("WindowCornerRadius") is CornerRadius corners
+                    ? corners : new CornerRadius(-1);
+                Check(actualWindowRadius == expectedWindowRadius,
+                    id + ": WindowCornerRadius must match the OS window shape; actual=" + actualWindowRadius + ".");
+                bool squareWindow = expectedWindowRadius == default;
+                Check(squareWindow ? window.Clip is null : window.Clip is Geometry,
+                    id + ": window clip must follow the themed corner shape.");
+                if (window.Clip is Geometry windowClip)
+                {
+                    double right = window.ActualWidth - 1.5;
+                    double bottom = window.ActualHeight - 1.5;
+                    Check(windowClip.Bounds == new Rect(0, 0, window.ActualWidth, window.ActualHeight) &&
+                          windowClip.FillContains(new Point(1.5, 1.5)) == (expectedWindowRadius.TopLeft < 2) &&
+                          windowClip.FillContains(new Point(right, 1.5)) == (expectedWindowRadius.TopRight < 2) &&
+                          windowClip.FillContains(new Point(1.5, bottom)) == (expectedWindowRadius.BottomLeft < 2) &&
+                          windowClip.FillContains(new Point(right, bottom)) == (expectedWindowRadius.BottomRight < 2),
+                        id + ": the window clip must leave only the themed corners transparent.");
+                    windowShapeChecks++;
+                }
+                else
+                {
+                    Check(squareWindow, id + ": rounded window is missing its clip geometry.");
+                    windowShapeChecks++;
+                }
+                // macOS title bar: close button on the left, language button on the left, app name centered.
+                Button macClose = Field<Button>(window, "MacCloseChromeButton");
+                Button languageButton = Field<Button>(window, "LanguageButton");
+                FrameworkElement leftLanguageHost = Field<FrameworkElement>(window, "TitleBarLeftLanguageHost");
+                FrameworkElement rightLanguageHost = Field<FrameworkElement>(window, "TitleBarRightLanguageHost");
+                TextBlock leftTitle = Field<TextBlock>(window, "TitleBarTitle");
+                TextBlock centeredTitle = Field<TextBlock>(window, "TitleBarCenteredTitle");
+                if (id == "macos")
+                {
+                    Check(ReferenceEquals(languageButton.Parent, leftLanguageHost) &&
+                          !ReferenceEquals(languageButton.Parent, rightLanguageHost) &&
+                          leftTitle.Visibility == Visibility.Collapsed &&
+                          centeredTitle.Visibility == Visibility.Visible &&
+                          centeredTitle.HorizontalAlignment == HorizontalAlignment.Center &&
+                          macClose.Visibility == Visibility.Visible && macClose.Width == 18 && macClose.Height == 18,
+                        "macOS: close button must be an 18-DIP red circle on the left, language button on the left, and the title centered.");
+                }
+                else
+                {
+                    Check(ReferenceEquals(languageButton.Parent, rightLanguageHost) &&
+                          leftTitle.Visibility == Visibility.Visible &&
+                          centeredTitle.Visibility == Visibility.Collapsed,
+                        id + ": non-macOS title bar must keep the title left and language/close controls right.");
+                }
 
                 Brush calloutBackground = (Brush)window.FindResource("CalloutBackgroundBrush");
                 Brush surface = (Brush)window.FindResource("SurfaceBrush");
@@ -654,15 +720,47 @@ internal static class Program
                     });
                 Border? headerBox = headerText is null ? null : Ancestors(headerText).OfType<Border>().FirstOrDefault();
                 Check(headerBox is not null, id + ": the settings card header must render inside a Border.");
+                string expectedHeader = (string)headerBackgroundOf.Invoke(null, [theme])!;
+                double expectedHeaderThickness = (double)headerThicknessOf.Invoke(null, [theme])!;
                 if (headerBox?.Background is SolidColorBrush headerInk)
                 {
-                    string expectedHeader = (string)headerBackgroundOf.Invoke(null, [theme])!;
-                    double expectedThickness = (double)headerThicknessOf.Invoke(null, [theme])!;
                     Check(headerInk.Color == (Color)ColorConverter.ConvertFromString(expectedHeader),
                         id + ": card header background must match the theme.");
-                    Check(headerBox.BorderThickness.Left == expectedThickness,
+                    Check(headerBox.BorderThickness.Left == expectedHeaderThickness,
                         id + ": card header border thickness must match the theme.");
                     headerChecks++;
+                }
+                else if (headerBox?.Background is LinearGradientBrush headerGradient &&
+                         headerGradient.GradientStops.Count > 0)
+                {
+                    Check(headerGradient.GradientStops[0].Color == (Color)ColorConverter.ConvertFromString(expectedHeader),
+                        id + ": card header gradient must start with the theme color.");
+                    Check(headerBox.BorderThickness.Left == expectedHeaderThickness,
+                        id + ": card header border thickness must match the theme.");
+                    headerChecks++;
+                }
+                if (id == "classic")
+                {
+                    tabs.SelectedIndex = 0;
+                    Pump();
+                    GroupBox overviewSchedule = (GroupBox?)window.FindName("OverviewScheduleGroup") ??
+                        throw new InvalidOperationException("Overview must render Jadwal hari ini as a CardGroup GroupBox.");
+                    GroupBox overviewMethod = (GroupBox)window.FindName("OverviewMethodGroup")!;
+                    GroupBox overviewStatus = (GroupBox)window.FindName("OverviewStatusGroup")!;
+                    GroupBox[] classicGroups = [overviewSchedule, overviewMethod, overviewStatus, storage];
+                    Check(classicGroups.All(group => ReferenceEquals(group.Style, storage.Style)),
+                        "Classic: every Overview and Settings card header must share the CardGroup style.");
+                    Border?[] classicHeaders = classicGroups.Select(GroupHeaderBorder).ToArray();
+                    Check(classicHeaders.All(box => box is not null &&
+                                                     box.Background is SolidColorBrush ink &&
+                                                     ink.Color == Color.FromRgb(0xC0, 0xC0, 0xC0) &&
+                                                     box.BorderThickness == new Thickness(0) &&
+                                                     box.Padding == new Thickness(4, 0, 4, 0)),
+                        "Classic: Overview and Settings card headers must share the Windows 98 legend-style gray header without a boxed border.");
+                    Check(classicGroups.All(group => Math.Abs(group.FontSize - storage.FontSize) < 0.01),
+                        "Classic: Overview and Settings card header font sizes must match.");
+                    tabs.SelectedIndex = 3;
+                    Pump();
                 }
             }
         }
@@ -672,9 +770,30 @@ internal static class Program
             apply.Invoke(null, [application, "light"]);
             Pump();
         }
-        Check(themes == 8 && calloutChecks == 48 && headerChecks == 8 && contrastChecks == 16,
-            "Theme surface checks must cover six callouts, eight themes, and readable text: themes=" + themes +
-            ", callout=" + calloutChecks + ", header=" + headerChecks + ", contrast=" + contrastChecks + ".");
+        Check(themes == 8 && calloutChecks == 48 && headerChecks == 8 && contrastChecks == 16 && windowShapeChecks == 8,
+            "Theme surface checks must cover six callouts, eight themes, readable text, and window shapes: themes=" + themes +
+            ", callout=" + calloutChecks + ", header=" + headerChecks + ", contrast=" + contrastChecks +
+            ", windowShape=" + windowShapeChecks + ".");
+    }
+
+    /// <summary>Finds the rendered Border that contains a GroupBox header's text.</summary>
+    /// <param name="group">GroupBox whose template header is inspected.</param>
+    /// <returns>The header Border, or null when the header text is not realized.</returns>
+    private static Border? GroupHeaderBorder(GroupBox group)
+    {
+        group.ApplyTemplate();
+        group.UpdateLayout();
+        Pump();
+        string header = group.Header?.ToString() ?? string.Empty;
+        DependencyObject? headerText = Descendants(group)
+            .Where(element => element is TextBlock or AccessText)
+            .FirstOrDefault(element => element switch
+            {
+                TextBlock textBlock => textBlock.Text == header,
+                AccessText accessText => accessText.Text == header,
+                _ => false
+            });
+        return headerText is null ? null : Ancestors(headerText).OfType<Border>().FirstOrDefault();
     }
 
     /// <summary>Finds the nearest rendered Border containing the supplied text marker.</summary>

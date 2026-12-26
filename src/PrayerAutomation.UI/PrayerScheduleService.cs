@@ -24,8 +24,11 @@ internal static class PrayerScheduleService
     /// <summary>Resolves a prayer label for a stable key (e.g. Fajr to Subuh), or null if unknown.</summary>
     /// <param name="key">Stable prayer key.</param>
     /// <returns>The Indonesian label for the entry.</returns>
-    internal static string? LabelFor(string key) => Array.Find(PrayerOrder, p =>
-        string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+    internal static string? LabelFor(string key)
+    {
+        string? label = Array.Find(PrayerOrder, p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
+        return label is null ? null : LocalizationService.T(label);
+    }
 
     /// <summary>Resolves a time zone by trying the given id, then IANA↔Windows conversions.</summary>
     /// <param name="id">Time zone identifier (IANA or Windows).</param>
@@ -73,7 +76,7 @@ internal static class PrayerScheduleService
             if (item.Key == "Dhuha") minutes += settings.DhuhaAfterSunriseMinutes;
             if (settings.Corrections.TryGetValue(item.Key, out int correction)) minutes += correction;
             string label = item.Key == "Dhuhr" && date.DayOfWeek == DayOfWeek.Friday ? "Jum'at" : item.Label;
-            entries.Add(new PrayerEntry(item.Key, label, TimeSpan.FromMinutes(minutes)));
+            entries.Add(new PrayerEntry(item.Key, LocalizationService.T(label), TimeSpan.FromMinutes(minutes)));
         }
         return entries;
     }

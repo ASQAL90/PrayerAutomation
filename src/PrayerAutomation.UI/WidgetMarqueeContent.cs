@@ -1,11 +1,11 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace PrayerAutomation.UI;
 
 /// <summary>Builds the marquee line text from date, Hijri date, prayer times, countdown, and observances.</summary>
 internal static class WidgetMarqueeContent
 {
-    private static readonly CultureInfo IndonesianCulture = CultureInfo.GetCultureInfo("id-ID");
+    private static CultureInfo IndonesianCulture => LocalizationService.CurrentCulture;
     private static readonly (string Meaning, string Reference, string SourceUrl)[] ReligiousMessages =
     [
         ("Ganjaran amal bergantung pada niat; setiap orang memperoleh sesuai niatnya.",
@@ -54,7 +54,7 @@ internal static class WidgetMarqueeContent
             string.Join("   •   ", PrayerUiLogic.EssentialPrayerTimes(schedule).Select(entry =>
                 $"{entry.Label} {entry.Time.ToString(@"hh\:mm", CultureInfo.InvariantCulture)}")),
             countdown is PrayerCountdown next
-                ? $"Berikutnya: {next.PrayerLabel} {next.LocalTime.ToString("HH:mm", CultureInfo.InvariantCulture)} — {PrayerUiLogic.FormatCountdown(next.Remaining)} lagi"
+                ? $"Berikutnya: {next.PrayerLabel} {next.LocalTime.ToString("HH:mm", CultureInfo.InvariantCulture)} - {PrayerUiLogic.FormatCountdown(next.Remaining)} {LocalizationService.T("lagi")}"
                 : "Berikutnya: jadwal belum tersedia",
             $"Lokasi: {settings.LocationName}"
         };

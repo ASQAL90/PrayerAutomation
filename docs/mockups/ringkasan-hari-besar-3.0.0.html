@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Simulasi Ringkasan — informasi hari besar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 1440px; height: 900px; overflow: hidden; position: relative; background: linear-gradient(135deg, #7f9fb9 0%, #b7cfdf 42%, #dfe8ee 70%, #9ab7a0 100%); font-family: "Segoe UI", sans-serif; color: #1c2430; }
+  .window { position: absolute; left: 130px; top: 16px; width: 1180px; height: 820px; background: #f3f5f7; border: 1px solid #9aa8b8; border-radius: 0; overflow: hidden; box-shadow: 0 18px 46px rgba(15, 23, 42, .28); }
+  .titlebar { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: #f3f5f7; }
+  .titlebar .name { font-size: 12px; font-weight: 600; color: #1c2430; }
+  .titlebar .right { display: flex; align-items: center; gap: 8px; }
+  .flag { width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(#e11d2e 0 50%, #fff 50% 100%); border: 1px solid #cbd3dc; }
+  .caption { width: 34px; height: 28px; border-radius: 5px; display: grid; place-items: center; font-size: 16px; color: #1c2430; }
+  .brandrow { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 6px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 42px; height: 42px; border-radius: 10px; background: #0f5c47; color: #f5efdb; display: grid; place-items: center; font-size: 20px; }
+  .brand h1 { margin: 0; font-size: 21px; line-height: 24px; }
+  .brand p { margin: 0; font-size: 12px; color: #586779; }
+  .clock { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+  .clock .time { font-size: 18px; font-weight: 600; }
+  .clock .exit { border: 1px solid #cbd3dc; border-radius: 3px; background: #fff; padding: 6px 11px; }
+  .tabs { display: flex; gap: 2px; padding: 0 18px; }
+  .tab { padding: 5px 11px; font-size: 12px; border: 1px solid #cbd3dc; border-radius: 4px 4px 0 0; background: #fff; }
+  .tab.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+  .panel { margin: 0 18px 12px; padding: 14px 14px 18px; border: 1px solid #cbd3dc; border-radius: 0 8px 8px 8px; background: #fff; height: 688px; overflow: hidden; }
+  .today { font-size: 22px; font-weight: 600; line-height: 28px; }
+  .location { margin-top: 4px; font-size: 12px; color: #586779; }
+  .callout { margin-top: 8px; padding: 9px 10px; border: 1px solid #1d4ed8; border-left-width: 3px; border-radius: 8px; background: #edf1f5; font-size: 12.5px; font-weight: 600; line-height: 18px; text-wrap: pretty; }
+  .callout.sim { border-color: #1d4ed8; }
+  .simnote { margin: 6px 0 0 2px; font-size: 11.5px; color: #586779; }
+  .group { margin-top: 10px; border: 1px solid #cbd3dc; border-radius: 4px; padding: 10px; }
+  .group h2 { margin: 0 0 6px; font-size: 14px; font-weight: 400; }
+  .row { display: flex; justify-content: space-between; margin-top: 4px; padding: 6px 10px; border: 1px solid #cbd3dc; border-radius: 8px; font-size: 12.5px; background: #f8fafc; }
+  .row b { font-weight: 500; }
+  .prayer { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6543b5; }
+  .badge { margin-left: auto; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar"><div class="name">Ayo Jama'ah! v3.0.0</div><div class="right"><div class="flag"></div><div class="caption">✕</div></div></div>
+  <div class="brandrow">
+    <div class="brand"><div class="logo">🕌</div><div><h1>Ayo Jama'ah!</h1><p>Jadwal sholat, kalender, dan pengingat</p></div></div>
+    <div class="clock"><span class="time">15:30:00</span><span class="exit">Keluar</span></div>
+  </div>
+  <div class="tabs"><div class="tab active">Ringkasan</div><div class="tab">Kalender</div><div class="tab">Dzikir &amp; Doa</div><div class="tab">Pengaturan</div></div>
+  <div class="panel">
+    <div class="today">Jumat, 25 Desember 2026 · 15 Rajab 1448 H</div>
+    <div class="location">Jakarta, Daerah Khusus Ibukota Jakarta, Indonesia · Asia/Jakarta · Indonesia - Kementerian Agama (Kemenag)</div>
+    <div class="callout sim">Hari ini: Jumat, 25 Desember 2026 — Hari besar &amp; penanda hari ini: Hari Natal; Ayyamul Bidh — puasa sunnah (13–15 Hijriyah); Jendela Puasa Syawal — pilih 6 hari (2–30 Syawal)</div>
+    <div class="simnote">Simulasi teks panjang: baris membungkus di dalam kartu, tidak terpotong, dan halaman tetap dapat digulir.</div>
+    <div class="group">
+      <h2>Jadwal hari ini</h2>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#6543b5"></span><b>Subuh</b></span><span class="badge" style="color:#6543b5">04:13</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#8b4a00"></span><b>Terbit</b></span><span class="badge" style="color:#8b4a00">05:38</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#146b5a"></span><b>Duha</b></span><span class="badge" style="color:#146b5a">05:53</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#165f99"></span><b>Dzuhur</b></span><span class="badge" style="color:#165f99">11:53</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#813f90"></span><b>Ashar</b></span><span class="badge" style="color:#813f90">15:20</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#a43b2b"></span><b>Maghrib</b></span><span class="badge" style="color:#a43b2b">18:08</span></div>
+      <div class="row"><span class="prayer"><span class="dot" style="background:#36548a"></span><b>Isya</b></span><span class="badge" style="color:#36548a">19:24</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

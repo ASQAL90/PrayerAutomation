@@ -1,7 +1,9 @@
 # Ayo Jama'ah!
 
+**Bahasa Indonesia** | [English](README_EN.md)
+
 [![Rilis terbaru](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=rilis%20terbaru)](https://github.com/asqal90/PrayerAutomation/releases/latest)
-[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-2.9.8.exe)
+[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0.exe)
 [![Unduhan rilis](https://img.shields.io/github/downloads/asqal90/PrayerAutomation/latest/total?label=unduhan%20rilis%20terbaru&logo=github)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Situs](https://img.shields.io/badge/situs-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/)
 [![Lisensi](https://img.shields.io/badge/lisensi-MIT-blue.svg)](LICENSE)
@@ -19,85 +21,103 @@ Akhirnya saya buat sendiri: cukup notifikasi sebelum waktu sholat, lalu layar Wi
 
 ## Cara kerjanya
 
-- Muncul pengingat sebelum waktu sholat (teks saja, tanpa suara/adzan).
-- Setelah itu Windows dikunci sementara; kamu harus benar-benar berhenti kerja.
-- Jadwal dihitung di komputer, tidak perlu internet; ada beberapa pilihan metode perhitungan, termasuk Muhammadiyah dengan sudut Subuh/Isya 18°, ihtiyat 1–2 menit, dan ketinggian tempat (mdpl).
-- Ada kalender Masehi & Hijriyah, widget desktop, panel taskbar, dan pengingat.
-- Lokasi bisa diisi manual, dipilih dari data offline, diperkirakan dari jaringan, atau dideteksi dari Windows Location Services. Saat instalasi baru, lokasi dicoba dideteksi otomatis.
-- Pencarian nama tempat berjalan offline (GeoNames + hierarki wilayah Kemendagri). Paket data global lengkap bisa diunduh opsional; Nominatim online juga opsional (default mati) dengan fallback offline.
-- Mulai 2.7.0, ikon peta di ujung kanan **Nama Lokasi** membuka pemilih titik dengan pin merah, zoom di posisi kursor, geser peta, pencarian lokal, dan tombol lokasi saat ini. Tile OpenStreetMap langsung dimuat saat peta dibuka dan bisa dimatikan lewat centang; tanpa tile, pemilih tetap memakai grid dan data lokal.
-- Pembaruan bisa diperiksa sendiri dari GitHub: tombol "Periksa sekarang" di Pengaturan tambahan atau menu ikon tray.
-- Jadwal yang muncul adalah hasil hitung aplikasi, bukan pengumuman resmi.
+- Muncul pengingat sebelum waktu sholat (teks saja, tanpa suara/adzan). Setelah itu Windows dikunci sementara; kamu harus benar-benar berhenti kerja.
+- Jadwal dihitung di komputer tanpa internet, dengan pilihan metode perhitungan, koreksi menit, dan ketinggian tempat (mdpl).
+- Ada kalender Masehi & Hijriyah, tab Ringkasan hari ini, widget desktop, panel taskbar, serta pengingat tambahan (puasa sunnah, hari besar, larangan puasa, dzikir pagi/petang).
+- **Bahasa Indonesia dan English** bisa diganti langsung dari tombol bendera di title bar tanpa restart; paket bahasa lain dapat diunduh dan dikelola dari aplikasi.
+- **Tema mengikuti sistem operasi:** Windows Classic bergaya Windows 98 SE, Windows XP Luna, macOS, Linux Adwaita, Nord, Dracula, Light, dan Dark. Popup pengingat, jendela pratinjau layar kunci, dan menu tray mengikuti tema global.
+- **Warna widget dapat diatur** lewat overlay dengan pratinjau Lengkap/Ringkas/Rinci untuk desktop dan panel taskbar: warna teks dan latar, kecerahan, kepekatan, efek Acrylic/blur atau transparan, serta **pipet warna layar penuh**.
+- **Panel taskbar** dapat menyatu di dalam taskbar Explorer atau memakai hamparan sementara, dengan penempatan semantik yang menghindari tombol aplikasi, jam, tray, dan widget cuaca.
+- Lokasi bisa diisi manual, dipilih dari data offline, diperkirakan dari jaringan, atau dideteksi dari Windows Location Services; peta menampilkan pin merah, pencarian lokal, dan tile OpenStreetMap yang bisa dimatikan.
+- Pembaruan bisa diperiksa dari menu tray atau Pengaturan tambahan. Jadwal yang muncul adalah hasil hitung aplikasi, bukan pengumuman resmi.
 
 ## Cara pakai
 
 1. Unduh installer atau portable di bawah, lalu jalankan/pasang.
-2. Buka pengaturan, cek lokasi, zona waktu, dan metode perhitungan.
-3. Atur kapan notifikasi muncul, simpan, selesai.
+2. Buka Pengaturan, cek lokasi, zona waktu, dan metode perhitungan.
+3. Atur bahasa, tema, widget, dan pengingat sesuai kebutuhan, lalu simpan.
 4. Kalau waktu sholat tiba, tinggalkan layar dan bersegera ke masjid.
 
 ## Tangkapan layar
 
-Tangkapan layar Ayo Jama'ah! 2.9.8 di Windows 11:
+Tangkapan layar Ayo Jama'ah! 3.0.0 di Windows 11 (lokasi Jakarta, wallpaper Spotlight, desktop bersih tanpa jendela lain):
 
 | | |
 |---|---|
-| ![Halaman depan dengan jadwal sholat hari ini](site/screenshot-2.9.8-halaman-depan.webp) | ![Kalender Masehi 2026 dengan tanggal Hijriyah](site/screenshot-2.9.8-kalender-masehi.webp) |
-| **Halaman depan.** Jadwal sholat hari ini, tanggal Hijriyah, dan status pengingat. | **Kalender Masehi.** Kalender 2026 dengan tanggal Hijriyah dan penanda hari ini. |
-| ![Kalender Hijriyah 1448 H](site/screenshot-2.9.8-kalender-hijriah.webp) | ![Dzikir dan doa dengan teks Arab](site/screenshot-2.9.8-dzikir-doa.webp) |
-| **Kalender Hijriyah.** Kalender 1448 H dengan penanda hari ini dan pilihan bulan. | **Dzikir dan doa.** Dzikir pagi, dzikir petang, dan doa dengan teks Arab, transliterasi, dan arti. |
-| ![Pengaturan lokasi dan metode perhitungan](site/screenshot-2.9.8-pengaturan-lokasi.webp) | ![Pemilih titik lewat peta](site/screenshot-2.9.8-peta.webp) |
+| ![Halaman depan Ayo Jama'ah! dengan jadwal sholat hari ini, tanggal Hijriyah, dan informasi hari besar](site/screenshot-3.0.0-halaman-depan.webp) | ![Halaman depan Ayo Jama'ah! dalam bahasa Inggris](site/screenshot-3.0.0-halaman-depan-en.webp) |
+| **Halaman depan.** Jadwal sholat hari ini, tanggal Hijriyah, penanda akhir pekan, dan informasi hari besar atau penanda kalender hari ini. | **Halaman depan (English).** Seluruh teks antarmuka mengikuti bahasa aktif; berganti bahasa langsung tanpa restart. |
+| ![Simulasi tampilan Ringkasan dengan teks hari besar yang panjang](site/screenshot-3.0.0-ringkasan-simulasi.webp) | ![Menu bahasa di title bar dengan bendera Indonesia dan English](site/screenshot-3.0.0-menu-bahasa.webp) |
+| **Simulasi Ringkasan (teks panjang).** Simulasi tampilan—bukan tangkapan layar—untuk memastikan teks hari besar panjang membungkus rapi tanpa terpotong. | **Menu bahasa.** Bendera bahasa aktif di title bar membuka daftar bahasa, unduh paket baru, dan kelola bahasa terpasang. |
+| ![Dialog Kelola paket bahasa dengan Bahasa Indonesia dan English](site/screenshot-3.0.0-kelola-bahasa.webp) | ![Kalender Masehi 2026 dengan tanggal Hijriyah dan penanda hari ini](site/screenshot-3.0.0-kalender-masehi.webp) |
+| **Kelola paket bahasa.** Bahasa Indonesia dan English sudah bawaan; paket bahasa lain diunduh dari katalog resmi lalu diverifikasi SHA-256. | **Kalender Masehi.** Kalender 2026 dengan tanggal Hijriyah, penanda hari besar, dan detail tanggal terpilih. |
+| ![Kalender Hijriyah 1448 H dengan penanda hari ini](site/screenshot-3.0.0-kalender-hijriah.webp) | ![Dzikir pagi dengan teks Arab, transliterasi Latin, dan arti](site/screenshot-3.0.0-dzikir-pagi.webp) |
+| **Kalender Hijriyah.** Kalender 1448 H dengan penanda hari besar, larangan puasa, dan pilihan bulan. | **Dzikir pagi.** Teks Arab dan transliterasi latin tetap; arti dan judul mengikuti bahasa aktif. |
+| ![Dzikir petang dengan teks Arab dan terjemahan](site/screenshot-3.0.0-dzikir-petang.webp) | ![Kumpulan doa harian dengan teks Arab dan arti](site/screenshot-3.0.0-kumpulan-doa.webp) |
+| **Dzikir petang.** Daftar dzikir petang dengan arti bahasa aktif dan pengingat yang dapat diatur. | **Kumpulan doa.** Kumpulan doa dari sumber resmi dengan pencarian, arti, dan kredit sumber. |
+| ![Pengaturan lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan](site/screenshot-3.0.0-pengaturan-lokasi.webp) | ![Pemilih titik lewat peta dengan pin merah dan pencarian lokal](site/screenshot-3.0.0-peta.webp) |
 | **Pengaturan lokasi.** Nama lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan. | **Memilih lokasi lewat peta.** Pin merah, pencarian lokal, dan tile OpenStreetMap yang bisa dimatikan. |
-| ![Pengaturan pengingat waktu sholat](site/screenshot-2.9.8-pengingat.webp) | ![Pratinjau gambar sholat di layar kunci](site/screenshot-2.9.8-gambar-sholat.webp) |
-| **Pengingat waktu sholat.** Pengingat teks tanpa suara, pengingat tambahan, dan contoh popup. | **Gambar sholat di layar kunci.** Pratinjau gambar sementara dan durasi tampil. |
-| ![Jendela Perbaiki mode layar kunci](site/screenshot-2.9.8-perbaiki-mode.webp) | ![Dialog riwayat gambar layar kunci](site/screenshot-2.9.8-riwayat-layar-kunci.webp) |
-| **Perbaiki mode layar kunci.** Panduan Picture, Slideshow, dan Spotlight dengan status per langkah. | **Riwayat gambar layar kunci.** Sepuluh slot A sampai G, O, P, dan Z; slot P dari kebijakan hanya dibaca. |
-| ![Diagnostik penyimpanan dan log](site/screenshot-2.9.8-diagnostik.webp) | ![Pilihan mode widget desktop](site/screenshot-2.9.8-mode-widget.webp) |
-| **Diagnostik penyimpanan.** Ukuran cache dan log, ekspor diagnostik, dan pembersihan riwayat. | **Mode widget.** Pilihan widget lengkap, satu baris, atau ringkas, plus opsi tampil di taskbar. |
-| ![Pilihan tema warna aplikasi](site/screenshot-2.9.8-tema-warna.webp) | ![Pengaturan gerakan dan posisi widget](site/screenshot-2.9.8-tema-widget.webp) |
-| **Tema warna.** Delapan pilihan tema, dari Light sampai Dracula. | **Gerakan dan posisi widget.** Widget bisa diam atau berjalan, dengan posisi tetap untuk semua tampilan. |
-| ![Pilihan posisi widget](site/screenshot-2.9.8-widget-posisi.webp) | ![Widget lengkap lima waktu dalam satu baris](site/screenshot-2.9.8-widget-satu-baris.webp) |
-| **Posisi widget.** Pilihan tengah atas, sudut, atau bawah. | **Widget satu baris.** Tampilan lengkap lima waktu dalam satu baris. |
-| ![Widget jadwal sholat di desktop](site/screenshot-2.9.8-widget-desktop.webp) | ![Ringkasan jadwal sholat di taskbar Windows 11](site/screenshot-2.9.8-taskbar-widget.webp) |
-| **Widget di desktop.** Widget jadwal sholat dengan latar transparan di atas wallpaper. | **Jadwal di taskbar.** Ringkasan waktu sholat berikutnya di taskbar Windows 11. |
+| ![Pengaturan koreksi kalender Masehi dan Hijriyah](site/screenshot-3.0.0-koreksi-kalender.webp) | ![Daftar delapan tema warna aplikasi](site/screenshot-3.0.0-tema-warna.webp) |
+| **Koreksi kalender.** Koreksi selisih kalender Masehi dan Hijriyah ditampilkan di samping tanggal. | **Tema warna.** Delapan tema: Light, Dark, Windows Classic, Windows XP Luna, macOS, Linux Adwaita, Nord, dan Dracula. |
+| ![Pengaturan tema dan widget desktop serta taskbar](site/screenshot-3.0.0-tema-widget.webp) | ![Overlay pengaturan warna widget desktop dengan pratinjau lengkap](site/screenshot-3.0.0-overlay-warna-desktop-lengkap.webp) |
+| **Tema dan widget.** Mode widget, gerakan, posisi, kepekatan, dan tombol pengaturan warna widget. | **Overlay warna desktop (Lengkap).** Pratinjau langsung widget desktop mode Lengkap dengan palet, kecerahan, kepekatan, dan efek latar. |
+| ![Overlay pengaturan warna widget desktop dengan pratinjau ringkas](site/screenshot-3.0.0-overlay-warna-desktop-ringkas.webp) | ![Overlay pengaturan warna widget desktop dengan pratinjau rinci](site/screenshot-3.0.0-overlay-warna-desktop-rinci.webp) |
+| **Overlay warna desktop (Ringkas).** Pratinjau mode Ringkas mengikuti pengaturan teks, latar, kepekatan, dan efek yang sama. | **Overlay warna desktop (Rinci).** Pratinjau mode Rinci untuk memeriksa warna teks dan latar sebelum disimpan. |
+| ![Overlay pengaturan warna widget taskbar](site/screenshot-3.0.0-overlay-warna-taskbar.webp) | ![Pipet warna layar penuh dengan kaca pembesar dan kode hex](site/screenshot-3.0.0-ambil-warna.webp) |
+| **Overlay warna taskbar.** Alur taskbar memiliki pratinjau panel taskbar sendiri dengan target teks dan latar terpisah. | **Pipet warna layar penuh.** Klik kiri memilih warna untuk target terkait; Esc, klik kanan, atau menutup pemilih membatalkan. |
+| ![Pengaturan pengingat waktu sholat dan pengingat tambahan](site/screenshot-3.0.0-pengingat.webp) | ![Contoh popup pengingat waktu sholat di pojok layar](site/screenshot-3.0.0-pengingat-popup.webp) |
+| **Pengingat waktu sholat.** Pengingat teks tanpa suara, pengingat tambahan, dan contoh popup. | **Popup pengingat.** Pengingat muncul di pojok kanan bawah layar, teks saja, dan hilang sendiri setelah 12 detik. |
+| ![Popup pengingat tambahan puasa sunnah Puasa Senin di pojok kanan bawah](site/screenshot-3.0.0-pengingat-puasa-sunnah.webp) | ![Popup pengingat tambahan hari libur nasional Tahun Baru Masehi di pojok kanan bawah](site/screenshot-3.0.0-pengingat-hari-besar.webp) |
+| **Pengingat puasa sunnah.** Pengingat tambahan untuk puasa sunnah (contoh: Puasa Senin). Header mengikuti tema, tombol Tutup menghentikan pengingat hari ini, dan Ingatkan lagi mengulang sesuai pengaturan. | **Pengingat hari besar.** Pengingat untuk hari libur nasional, hari raya Id, peringatan Islam, atau larangan puasa memakai kartu bertema yang sama; contoh: Tahun Baru Masehi. |
+| ![Pengaturan tambahan termasuk layar kunci dan pembaruan](site/screenshot-3.0.0-pengaturan-tambahan.webp) | ![Pratinjau gambar sholat sementara dan durasi tampil di layar kunci](site/screenshot-3.0.0-gambar-sholat.webp) |
+| **Pengaturan tambahan.** Opsi layar kunci, pembaruan otomatis, dan pengaturan lanjutan lainnya. | **Gambar sholat di layar kunci.** Pratinjau gambar sementara dan durasi tampil; judul serta pesan mengikuti bahasa aktif. |
+| ![Diagnostik penyimpanan, ukuran cache dan log, serta ekspor diagnostik](site/screenshot-3.0.0-diagnostik.webp) | ![Jendela Perbaiki mode layar kunci dengan panduan Picture, Slideshow, dan Spotlight](site/screenshot-3.0.0-perbaiki-mode.webp) |
+| **Diagnostik penyimpanan.** Ukuran cache dan log, ekspor diagnostik, dan pembersihan riwayat. | **Perbaiki mode layar kunci.** Panduan Picture, Slideshow, dan Spotlight dengan status per langkah. |
+| ![Dialog riwayat gambar layar kunci dengan sepuluh slot A sampai G, O, P, dan Z](site/screenshot-3.0.0-riwayat-layar-kunci.webp) | ![Dialog perubahan belum disimpan dengan pilihan Simpan, Buang perubahan, dan Kembali mengedit](site/screenshot-3.0.0-perubahan-belum-disimpan.webp) |
+| **Riwayat gambar layar kunci.** Sepuluh slot A sampai G, O, P, dan Z; slot P dari kebijakan hanya dibaca. | **Perubahan belum disimpan.** Draft yang belum disimpan ditanyakan lebih dulu saat jendela ditutup atau diminimalkan. |
+| ![Tema Light pada halaman Pengaturan](site/screenshot-3.0.0-tema-light.webp) | ![Tema Dark pada halaman Pengaturan](site/screenshot-3.0.0-tema-dark.webp) |
+| **Tema Light.** Tema Light: minimalis, terang, dan tetap seperti sebelumnya. | **Tema Dark.** Tema Dark: minimalis dengan aksen terang yang terbaca. |
+| ![Tema Windows Classic bergaya Windows 98 SE dengan latar abu-abu, title bar bergradien, dan bevel 3D empat warna](site/screenshot-3.0.0-tema-classic.webp) | ![Tema Windows XP Luna dengan tombol krem, checkbox hijau, scrollbar biru, dan sudut atas membulat](site/screenshot-3.0.0-tema-xp.webp) |
+| **Windows Classic (Windows 98 SE).** Latar dialog/kartu abu-abu #C0C0C0, title bar gradien #000080 → #1084D0, bevel empat warna, tombol pressed sunken, tab aktif menyatu ke panel, menu abu-abu, checkbox putih kotak, dan jendela kotak. | **Windows XP Luna.** Gradien Luna, tombol default krem berborder biru, hover oranye, garis oranye hanya pada tab terpilih/hover, checkbox hijau, scrollbar biru, dan dua sudut atas membulat. |
+| ![Tema macOS dengan traffic light merah bertanda × di kiri, tombol bahasa di kiri, dan nama aplikasi di tengah](site/screenshot-3.0.0-tema-macos.webp) | ![Tema Linux Adwaita dengan headerbar putih, tombol datar, dan sudut jendela membulat 15 px](site/screenshot-3.0.0-tema-adwaita.webp) |
+| **macOS.** Tombol tutup bulat merah polos 18 px di kiri yang menampilkan ikon × tipis-gelap rapi saat hover, tombol bahasa di kiri, nama aplikasi di tengah title bar, tombol push bergradien, slider putih bulat, input membulat, dan keempat sudut jendela membulat 10 px. | **Linux Adwaita.** Palet resmi Adwaita, headerbar putih, tombol datar, tab bergaris aksen bawah, input membulat, dan sudut jendela membulat 15 px. |
+| ![Tema Nord dengan kontrol gelap datar](site/screenshot-3.0.0-tema-nord.webp) | ![Tema Dracula dengan kontrol gelap datar dan aksen ungu](site/screenshot-3.0.0-tema-dracula.webp) |
+| **Nord.** Palet Nord yang tenang dengan kontrol gelap datar dan jendela bersudut kotak. | **Dracula.** Palet Dracula dengan aksen ungu dan jendela bersudut kotak. |
+| ![Widget desktop mode Lengkap di atas wallpaper alam Spotlight](site/screenshot-3.0.0-widget-desktop-lengkap.webp) | ![Widget desktop mode Ringkas di atas wallpaper alam Spotlight](site/screenshot-3.0.0-widget-desktop-ringkas.webp) |
+| **Widget desktop (Lengkap).** Widget jadwal sholat transparan di desktop dengan latar belakang yang dapat diatur. | **Widget desktop (Ringkas).** Mode ringkas menampilkan informasi utama sholat berikutnya. |
+| ![Widget desktop mode Rinci di atas wallpaper alam Spotlight](site/screenshot-3.0.0-widget-desktop-rinci.webp) | ![Ringkasan jadwal sholat berikutnya di taskbar Windows 11](site/screenshot-3.0.0-taskbar-widget.webp) |
+| **Widget desktop (Rinci).** Mode rinci menampilkan jadwal lengkap dan hitung mundur. | **Jadwal di taskbar.** Ringkasan waktu sholat berikutnya di taskbar Windows 11. |
 
-Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar. Teks saja, tanpa suara, dan hilang sendiri setelah 12 detik. Jumlah menit serta isi pesannya bisa diatur sendiri.
+Beberapa menit sebelum waktu sholat, pengingat muncul di pojok kanan bawah layar. Teks saja, tanpa suara, dan hilang sendiri setelah 12 detik. Pengingat tambahan (puasa sunnah, hari besar, dzikir) memakai kartu bertema yang sama dengan tombol **Tutup** untuk menghentikan pengingat hari itu dan **Ingatkan lagi** untuk mengulang.
 
 ## Unduh
 
-### v2.9.8 (stable terbaru)
+### v3.0.0 (stabil terbaru)
 
-Pemulihan gambar layar kunci sekarang berhenti bila gambar semula tidak bisa dibuktikan, jadi aplikasi tidak memasang gambar pengganti yang tidak bisa dikembalikan. Dialog riwayat memakai sepuluh sel tetap (A–G, O, P, Z); slot P yang berasal dari kebijakan organisasi hanya ditampilkan, dan slot yang sedang tampil ditandai. Jendela **Perbaiki mode layar kunci…** menangani Picture, Slideshow, dan Spotlight dari dalam aplikasi. Karantina riwayat memakai satu folder `HistoryQuarantine` yang dipangkas 48 jam dan dijaga di bawah 200 MB. Pengaturan dirapikan, pengingat yang jatuh tempo saat terkunci ditampilkan setelah buka kunci, dan draft yang belum disimpan ditanyakan lebih dulu saat jendela ditutup atau diminimalkan. Rilis `v2.9.8` dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.8.md`](docs/release-notes/2.9.8.md).
-
-### v2.9.0
-
-Data lokasi kini menyimpan zona waktu setiap kota, dan paket akurasi opsional menambah batas wilayah untuk koordinat yang tidak ada di daftar kota. Persetujuan lock screen cukup sekali per sesi, pemulihan gambar lebih aman, dan paket offline punya status serta penguncian unduhan yang lebih jelas. Rilis [`v2.9.0`](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.0) dibangun oleh workflow `Release`; catatan lengkap ada di [`docs/release-notes/2.9.0.md`](docs/release-notes/2.9.0.md).
-
-### v2.7.1
-
-Pin di peta sekarang tampil dengan proporsi aslinya dan titik putihnya sama besar dengan pin pada kursor. Teks berjalan di widget juga bergerak lebih cepat dan tetap halus, dengan label gerakan yang diperbarui. Rilis [`v2.7.1`](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.7.1) dibangun oleh workflow `Release`.
-
-### v2.7.0
-
-Ikon peta di ujung kanan **Nama Lokasi** membuka pemilih titik dengan pin merah, zoom di posisi kursor, geser peta, pencarian lokal, dan tombol lokasi saat ini (perangkat/GPS lebih dulu, lalu perkiraan jaringan). Saat dibuka, pin langsung berada di koordinat form pada zoom 15 dan nama lokasi tampil di kotak pencarian. Tile OpenStreetMap langsung dimuat dan bisa dimatikan lewat centang; tanpa tile, grid dan pencarian lokal tetap bekerja. Rilis [`v2.7.0`](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.7.0) dibangun oleh workflow `Release`.
-
-### v2.6.0
-
-Tab **Dzikir & Doa** memuat dzikir pagi, dzikir petang, dan kumpulan doa dari Rumaysho.Com: Arab, transliterasi Latin, dan arti, dengan kredit di atas serta tautan sumber tiap entri; judul doa tampil sebagai header. Pengingat tambahan mencakup libur nasional & Id, puasa sunnah (keesokan hari pukul `16.00`), larangan puasa/Tasyrik (keesokan hari), peringatan Islam, dzikir pagi, dan dzikir petang; jamnya bisa diatur lewat pilihan jam `00`–`23` dan menit `00`–`59`. Jadwal bersamaan digabung jadi satu popup, sedangkan jadwal beda tetap terpisah. Popup tambahan terpisah dari popup sholat, maksimal 3 popup per layar, dan popup baru menunggu antrean bila ruang layar tidak cukup. Kalender Hijriyah menyorot tanggal hari ini saat pertama dibuka dan mewarnai cell terpilih seperti kalender Masehi; legenda kedua kalender memakai istilah yang sama. Tab terakhir dipulihkan saat aplikasi dibuka lagi. Checkbox paket data lengkap kini tersimpan langsung dan statusnya menampilkan tanggal snapshot. Rilis ini tetap membawa seluruh pengerasan pembaruan serta resolver `prayer_core` dari 2.5.2/2.5.3 dan perbaikan tampilan riwayat perubahan 2.5.4. Aplikasi tetap self-contained tanpa .NET Runtime terpisah. Rilis [`v2.6.0`](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.6.0) dibangun oleh workflow `Release`.
+Rilis ini membawa dua bahasa bawaan (Bahasa Indonesia dan English) yang berganti tanpa restart, paket bahasa yang dapat diunduh, tema OS lengkap termasuk Windows 98 SE, overlay warna widget dengan pipet layar penuh, panel taskbar yang menyatu dengan taskbar Explorer, serta pemuatan malas data offline agar startup cepat dan hemat memori. Catatan lengkap perubahan dari v2.9.8 ada di [`docs/release-notes/3.0.0.md`](docs/release-notes/3.0.0.md) dan [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 | Berkas | Keterangan |
 |---|---|
-| [AyoJamaah.Setup-2.9.8.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8.exe) | Installer universal (x64+x86) |
-| [AyoJamaah.Setup-2.9.8-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8-x64.exe) | Installer x64 |
-| [AyoJamaah.Setup-2.9.8-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah.Setup-2.9.8-x86.exe) | Installer x86 (32-bit) |
-| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah-win-x64.zip) | Portable x64 |
-| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
-| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v2.9.8/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
+| [AyoJamaah.Setup-3.0.0.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0.exe) | Installer universal (x64 + x86) |
+| [AyoJamaah.Setup-3.0.0-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0-x64.exe) | Installer x64 |
+| [AyoJamaah.Setup-3.0.0-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0-x86.exe) | Installer x86 (32-bit) |
+| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah-win-x64.zip) | Portable x64 |
+| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
+| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/SHA256SUMS.txt) | Checksum SHA-256 semua berkas |
 
-Aset pembaruan delta (`AyoJamaah-update-2.9.8-*.json`, `.sig`, dan `AyoJamaah-delta-2.9.8-*.zip`) juga tersedia di [rilis v2.9.8](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v2.9.8) untuk updater aplikasi. Versi lama tetap ada di [daftar rilis](https://github.com/ASQAL90/PrayerAutomation/releases).
+Aset pembaruan delta (`AyoJamaah-update-3.0.0-*.json`, `.sig`, dan `AyoJamaah-delta-3.0.0-*.zip`) juga tersedia di [rilis v3.0.0](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.0) untuk pembaruan otomatis.
 
 Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan.
 
 ## Lisensi
 
 MIT, lihat [LICENSE](LICENSE). Komponen pihak ketiga mengikuti lisensinya masing-masing (GeoTimeZone, ODbL untuk data boundary, TimeZoneConverter, GeoNames CC BY 4.0, runtime .NET 10).
+
+## Terjemahan / Translations
+
+Ayo Jama'ah! 3.0.0 mendukung Bahasa Indonesia dan English di dalam aplikasi dan installer, dengan paket bahasa tambahan yang dapat diunduh dari menu bendera di title bar. Panduan kontribusi ada di [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) dan [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); template paket ada di [`docs/translations/template/`](docs/translations/template/) dan dapat diperiksa dengan `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+
+## Dokumentasi
+
+- [Situs resmi (Bahasa Indonesia)](https://asqal90.github.io/PrayerAutomation/) · [English](https://asqal90.github.io/PrayerAutomation/en/)
+- [Riwayat perubahan](docs/CHANGELOG.md) · [Changelog (English)](docs/CHANGELOG_EN.md)
+- [Verifikasi](docs/VERIFICATION_ID.md) · [Kontribusi](CONTRIBUTING.md) · [Keamanan](SECURITY.md)

@@ -33,6 +33,28 @@ internal static class WidgetSettingsLogic
         _ => legacyMinimalMode ? "marquee" : "static"
     };
 
+    /// <summary>Minimum allowed opacity percentage for desktop and taskbar widgets.</summary>
+    public const int MinimumOpacityPercent = 30;
+    /// <summary>Maximum allowed opacity percentage for desktop and taskbar widgets.</summary>
+    public const int MaximumOpacityPercent = 100;
+
+    /// <summary>Clamps a widget opacity percentage to the supported 30..100 range.</summary>
+    /// <param name="percent">Raw opacity percentage from settings or a slider.</param>
+    /// <returns>The clamped percentage.</returns>
+    public static int NormalizeOpacityPercent(int percent) =>
+        Math.Clamp(percent, MinimumOpacityPercent, MaximumOpacityPercent);
+
+    /// <summary>Converts a widget opacity percentage to a 0..1 brush opacity.</summary>
+    /// <param name="percent">Raw opacity percentage from settings or a slider.</param>
+    /// <returns>The clamped opacity fraction.</returns>
+    public static double OpacityFromPercent(int percent) => NormalizeOpacityPercent(percent) / 100.0;
+
+    /// <summary>Formats a widget opacity percentage for the settings label.</summary>
+    /// <param name="percent">Raw opacity percentage from settings or a slider.</param>
+    /// <returns>The clamped percentage with a percent sign.</returns>
+    public static string FormatOpacityPercent(int percent) =>
+        NormalizeOpacityPercent(percent).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
     /// <summary>Normalizes a position value; unknown values fall back to "tc" (top center).</summary>
     /// <param name="position">Raw position value from settings.</param>
     /// <returns>The normalized position code.</returns>

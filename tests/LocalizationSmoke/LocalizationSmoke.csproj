@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PrayerAutomation.UI/LocalizationService.cs" Link="LocalizationService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LanguagePackService.cs" Link="LanguagePackService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/InstallerLanguageRegistry.cs" Link="InstallerLanguageRegistry.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/DzikirDoaCatalog.cs" Link="DzikirDoaCatalog.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/LocationDefaults.cs" Link="LocationDefaults.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/AppDateTimeFormat.cs" Link="AppDateTimeFormat.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetSettingsLogic.cs" Link="WidgetSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetColorSettingsLogic.cs" Link="WidgetColorSettingsLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetGlassLogic.cs" Link="WidgetGlassLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetTextColorLogic.cs" Link="WidgetTextColorLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarPanelPolicy.cs" Link="TaskbarPanelPolicy.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarRuntimeDiagnostics.cs" Link="TaskbarRuntimeDiagnostics.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/TaskbarWidgetSupport.cs" Link="TaskbarWidgetSupport.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/PrayerUiLogic.cs" Link="PrayerUiLogic.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/PrayerScheduleService.cs" Link="PrayerScheduleService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/GeoTimeZoneDataService.cs" Link="GeoTimeZoneDataService.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/NativePrayerCore.cs" Link="NativePrayerCore.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/NativeLibraryPath.cs" Link="NativeLibraryPath.cs" />
+    <Compile Include="../../src/PrayerAutomation.UI/WidgetMarqueeContent.cs" Link="WidgetMarqueeContent.cs" />
+    <Compile Include="../../src/Shared/PrayerIconPaths.cs" Link="PrayerIconPaths.cs" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Data/dzikir-doa.json"
+                      LogicalName="PrayerAutomation.UI.Data.dzikir-doa.json" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/languages.json"
+                      LogicalName="PrayerAutomation.UI.Localization.languages.json" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/strings.id.json"
+                      LogicalName="PrayerAutomation.UI.Localization.strings.id.json" WithCulture="false" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/strings.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.strings.en.json" WithCulture="false" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/dzikir-doa.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.dzikir-doa.en.json" WithCulture="false" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/patterns.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.patterns.en.json" WithCulture="false" />
+    <EmbeddedResource Include="../../src/PrayerAutomation.UI/Localization/phrases.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.phrases.en.json" WithCulture="false" />
+    <Content Include="../../src/PrayerAutomation.UI/Localization/strings.id.json"
+             Link="Localization/strings.id.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../src/PrayerAutomation.UI/Localization/strings.en.json"
+             Link="Localization/strings.en.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/GeoTimeZone/GeoTimeZone.csproj" />
+  </ItemGroup>
+</Project>

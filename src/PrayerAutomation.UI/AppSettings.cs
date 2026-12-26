@@ -48,6 +48,8 @@ internal sealed class AppSettings
     [JsonPropertyName("corrections")] public Dictionary<string, int> Corrections { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Whether the optional complete offline location pack was accepted and installed.</summary>
     [JsonPropertyName("full_offline_data_enabled")] public bool FullOfflineDataEnabled { get; set; }
+    /// <summary>Active UI language code (built-in id/en or an installed language pack).</summary>
+    [JsonPropertyName("language")] public string Language { get; set; } = "id";
     /// <summary>Index of the last selected main tab, restored on the next launch.</summary>
     [JsonPropertyName("last_main_tab")] public int LastMainTabIndex { get; set; }
     /// <summary>Index of the last selected Dzikir &amp; Doa sub-tab, restored with the main tab.</summary>
@@ -106,8 +108,48 @@ internal sealed class AppSettings
     [JsonPropertyName("update_auto_check")] public bool UpdateAutoCheck { get; set; } = true;
     /// <summary>Update tag the user chose to skip, or null.</summary>
     [JsonPropertyName("ignored_update_version")] public string? IgnoredUpdateVersion { get; set; }
-    /// <summary>Taskbar widget renderer mode; only "popup" is supported.</summary>
-    [JsonPropertyName("taskbar_widget_mode")] public string TaskbarWidgetMode { get; set; } = "popup";
+    /// <summary>Canonical identifier for automatic embedded-with-overlay-fallback hosting.</summary>
+    public const string TaskbarWidgetHostModeAuto = "auto";
+    /// <summary>Canonical identifier for required embedded hosting.</summary>
+    public const string TaskbarWidgetHostModeEmbedded = "embedded";
+    /// <summary>Canonical identifier for the temporary overlay host.</summary>
+    public const string TaskbarWidgetHostModeOverlay = "overlay";
+    /// <summary>Taskbar panel host mode: auto, embedded, or overlay.</summary>
+    [JsonPropertyName("taskbar_widget_host_mode")]
+    public string TaskbarWidgetHostMode { get; set; } = TaskbarWidgetHostModeAuto;
+    /// <summary>Canonical identifier for the primary taskbar screen.</summary>
+    public const string TaskbarWidgetMonitorModePrimary = "primary";
+    /// <summary>Canonical identifier for every taskbar screen.</summary>
+    public const string TaskbarWidgetMonitorModeAll = "all";
+    /// <summary>Taskbar screen selection; only "primary" and "all" are supported.</summary>
+    [JsonPropertyName("taskbar_widget_monitor_mode")]
+    public string TaskbarWidgetMonitorMode { get; set; } = TaskbarWidgetMonitorModePrimary;
+    /// <summary>Whether the desktop schedule widget should appear on every connected monitor.</summary>
+    [JsonPropertyName("widget_show_on_all_screens")] public bool WidgetShowOnAllScreens { get; set; }
+    /// <summary>Desktop widget background opacity percentage (30..100).</summary>
+    [JsonPropertyName("widget_opacity")] public int WidgetOpacityPercent { get; set; } = 100;
+    /// <summary>Desktop widget text mode: auto contrast, theme, or custom.</summary>
+    [JsonPropertyName("widget_text_mode")] public string WidgetTextMode { get; set; } = WidgetColorSettingsLogic.ModeAuto;
+    /// <summary>Desktop widget custom text color (#RRGGBB), or empty when unused/invalid.</summary>
+    [JsonPropertyName("widget_text_color")] public string WidgetTextColor { get; set; } = "";
+    /// <summary>Desktop widget background mode: follow theme or custom.</summary>
+    [JsonPropertyName("widget_background_mode")] public string WidgetBackgroundMode { get; set; } = WidgetColorSettingsLogic.BackgroundModeTheme;
+    /// <summary>Desktop widget custom background color (#RRGGBB), or empty when unused/invalid.</summary>
+    [JsonPropertyName("widget_background_color")] public string WidgetBackgroundColor { get; set; } = "";
+    /// <summary>Desktop widget background effect: auto, acrylic, or plain.</summary>
+    [JsonPropertyName("widget_background_effect")] public string WidgetBackgroundEffect { get; set; } = WidgetColorSettingsLogic.BackgroundEffectAuto;
+    /// <summary>Taskbar widget background opacity percentage (30..100).</summary>
+    [JsonPropertyName("taskbar_widget_opacity")] public int TaskbarWidgetOpacityPercent { get; set; } = 100;
+    /// <summary>Taskbar widget text mode: auto contrast, theme, or custom.</summary>
+    [JsonPropertyName("taskbar_widget_text_mode")] public string TaskbarWidgetTextMode { get; set; } = WidgetColorSettingsLogic.ModeAuto;
+    /// <summary>Taskbar widget custom text color (#RRGGBB), or empty when unused/invalid.</summary>
+    [JsonPropertyName("taskbar_widget_text_color")] public string TaskbarWidgetTextColor { get; set; } = "";
+    /// <summary>Taskbar widget background mode: follow theme or custom.</summary>
+    [JsonPropertyName("taskbar_widget_background_mode")] public string TaskbarWidgetBackgroundMode { get; set; } = WidgetColorSettingsLogic.BackgroundModeTheme;
+    /// <summary>Taskbar widget custom background color (#RRGGBB), or empty when unused/invalid.</summary>
+    [JsonPropertyName("taskbar_widget_background_color")] public string TaskbarWidgetBackgroundColor { get; set; } = "";
+    /// <summary>Taskbar widget background effect: auto, acrylic, or plain.</summary>
+    [JsonPropertyName("taskbar_widget_background_effect")] public string TaskbarWidgetBackgroundEffect { get; set; } = WidgetColorSettingsLogic.BackgroundEffectAuto;
     /// <summary>Schedule widget display mode.</summary>
     [JsonPropertyName("widget_mode")] public string WidgetMode { get; set; } = "essential";
     /// <summary>Schedule widget motion (e.g. marquee).</summary>
@@ -167,6 +209,19 @@ internal sealed class AppSettings
         return settings;
     }
 
+    /// <summary>Normalizes a language code: trimmed, lowercase, and valid pack/culture shape; otherwise Indonesian.</summary>
+    internal static string NormalizeLanguageCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "id";
+        string normalized = code.Trim().ToLowerInvariant();
+        return normalized.Length is >= 2 and <= 12 &&
+               normalized.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') &&
+               char.IsAsciiLetter(normalized[0]) && char.IsAsciiLetter(normalized[^1]) &&
+               !normalized.Contains("--", StringComparison.Ordinal)
+            ? normalized
+            : "id";
+    }
+
     /// <summary>Clamps values and repairs legacy settings in place; called after load and before save.</summary>
     public void Normalize()
     {
@@ -174,6 +229,7 @@ internal sealed class AppSettings
         if (!double.IsFinite(Longitude) || Longitude is < -180 or > 180) Longitude = 107.1934549;
         ElevationMeters = Math.Clamp(ElevationMeters, 0, 9000);
         TimeZoneId = string.IsNullOrWhiteSpace(TimeZoneId) ? "Asia/Jakarta" : TimeZoneId.Trim();
+        Language = NormalizeLanguageCode(Language);
         LocationName = string.IsNullOrWhiteSpace(LocationName) ? "Lokasi belum diatur" : LocationName.Trim();
         OnlineGeocodingEndpoint = string.IsNullOrWhiteSpace(OnlineGeocodingEndpoint)
             ? DefaultOnlineGeocodingEndpoint
@@ -206,8 +262,33 @@ internal sealed class AppSettings
         WidgetMode = WidgetSettingsLogic.NormalizeMode(savedWidgetMode);
         WidgetMotion = WidgetSettingsLogic.NormalizeMotion(WidgetMotion, legacyMinimalMode);
         WidgetPosition = WidgetSettingsLogic.NormalizePosition(WidgetPosition);
-        // Only the popup renderer is supported; the native WinUI backend was removed.
-        TaskbarWidgetMode = "popup";
+        WidgetOpacityPercent = WidgetSettingsLogic.NormalizeOpacityPercent(WidgetOpacityPercent);
+        TaskbarWidgetOpacityPercent = WidgetSettingsLogic.NormalizeOpacityPercent(TaskbarWidgetOpacityPercent);
+        WidgetTextMode = WidgetColorSettingsLogic.NormalizeMode(WidgetTextMode);
+        WidgetTextColor = WidgetColorSettingsLogic.NormalizeHexColor(WidgetTextColor);
+        if (WidgetTextMode == WidgetColorSettingsLogic.ModeCustom && WidgetTextColor.Length == 0)
+            WidgetTextMode = WidgetColorSettingsLogic.ModeAuto;
+        TaskbarWidgetTextMode = WidgetColorSettingsLogic.NormalizeMode(TaskbarWidgetTextMode);
+        TaskbarWidgetTextColor = WidgetColorSettingsLogic.NormalizeHexColor(TaskbarWidgetTextColor);
+        if (TaskbarWidgetTextMode == WidgetColorSettingsLogic.ModeCustom && TaskbarWidgetTextColor.Length == 0)
+            TaskbarWidgetTextMode = WidgetColorSettingsLogic.ModeAuto;
+        WidgetBackgroundMode = WidgetColorSettingsLogic.NormalizeBackgroundMode(WidgetBackgroundMode);
+        WidgetBackgroundColor = WidgetColorSettingsLogic.NormalizeHexColor(WidgetBackgroundColor);
+        if (WidgetBackgroundMode == WidgetColorSettingsLogic.BackgroundModeCustom && WidgetBackgroundColor.Length == 0)
+            WidgetBackgroundMode = WidgetColorSettingsLogic.BackgroundModeTheme;
+        WidgetBackgroundEffect = WidgetColorSettingsLogic.NormalizeBackgroundEffect(WidgetBackgroundEffect);
+        TaskbarWidgetBackgroundMode = WidgetColorSettingsLogic.NormalizeBackgroundMode(TaskbarWidgetBackgroundMode);
+        TaskbarWidgetBackgroundColor = WidgetColorSettingsLogic.NormalizeHexColor(TaskbarWidgetBackgroundColor);
+        if (TaskbarWidgetBackgroundMode == WidgetColorSettingsLogic.BackgroundModeCustom && TaskbarWidgetBackgroundColor.Length == 0)
+            TaskbarWidgetBackgroundMode = WidgetColorSettingsLogic.BackgroundModeTheme;
+        TaskbarWidgetBackgroundEffect = WidgetColorSettingsLogic.NormalizeBackgroundEffect(TaskbarWidgetBackgroundEffect);
+        // Retired taskbar_widget_mode values are dropped; host selection uses one setting.
+        OtherSettings?.Remove("taskbar_widget_mode");
+        TaskbarWidgetHostMode = TaskbarPanelPolicy.NormalizeHostModeToken(TaskbarWidgetHostMode);
+        TaskbarWidgetMonitorMode = TaskbarPanelPolicy.NormalizeScreenMode(TaskbarWidgetMonitorMode) ==
+            TaskbarScreenMode.All
+            ? TaskbarWidgetMonitorModeAll
+            : TaskbarWidgetMonitorModePrimary;
         ThemeId = ThemeCatalog.NormalizeId(ThemeId);
         if (!LockScreenOptIn) LockScreenEnabled = false;
 

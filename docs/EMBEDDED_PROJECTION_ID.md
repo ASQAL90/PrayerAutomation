@@ -62,3 +62,10 @@ diperiksa di Windows.
 - **Layar jam:** belum diamati secara visual dengan build 2.9.7.
   **Layar PIN:** belum diamati secara visual dengan build 2.9.7.
   Install/upgrade dan pemulihan interaktif di Windows masih perlu diuji.
+
+## Hasil 3.0.0 - 25 Desember 2026
+
+- Build x64 `-p:CsWinRTEmbedded=true` di Windows berhasil. `prune_publish.py --arch x64 --embedded` menghapus 16 berkas: payload 152,65 menjadi 133,42 MiB (239 berkas), tanpa `Microsoft.Windows.SDK.NET.dll` maupun `WinRT.Runtime.dll` dan tanpa entri keduanya di `AyoJamaah.deps.json`.
+- Aplikasi hasil prune dijalankan dari folder portable dan uji warna teks/widget otomatis serta latar kustom memberikan hasil yang sama dengan build pengembangan. Installer x64 final 54.754.073 byte (SHA-256 `797a15e55988f0a7b62dcc048a05aabee6d6d15f18344ad14582496874bdddc8`).
+- Rebuild 26 Desember 2026 (overlay warna dan efek kaca): `prune_publish.py --arch x64 --embedded` PASS, 16 berkas dihapus, payload final **239 berkas, 139.940.741 byte (133,46 MiB)**; `AyoJamaah.dll` 8.042.496 byte SHA-256 `3c26bdb1e43364781751cf1dfc18a2ae21cd6f5aa7ebca4246737b1dace8d9ba`; receipt `D:\AyoJamaah-work\receipt-x64.json` PASS; installer x64 54.752.463 byte SHA-256 `4987f9d8f635bbb4557f3192962d2f61de354ee2a552cb96e5a9136a7d4fc337`, 2 language tables. Payload tetap tanpa `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll`, dan entri keduanya di `AyoJamaah.deps.json`.
+- Build embedded x86 belum dijalankan ulang di PC ini; workflow rilis memakai langkah embedded untuk kedua arsitektur.

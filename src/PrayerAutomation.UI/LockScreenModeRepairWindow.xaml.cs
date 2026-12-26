@@ -80,6 +80,7 @@ internal partial class LockScreenModeRepairWindow : Window
     internal LockScreenModeRepairWindow(Func<bool>? hasPendingRecovery = null)
     {
         InitializeComponent();
+        Title = L(Title);
         Icon = App.LoadApplicationIcon();
         _hasPendingRecovery = hasPendingRecovery;
         _repair = new LockScreenModeRepair(trace: AppLogger.WriteInfo);
@@ -129,6 +130,9 @@ internal partial class LockScreenModeRepairWindow : Window
     /// <summary>Last message produced by an action or status check.</summary>
     internal string? ResultMessage { get; private set; }
 
+    /// <summary>Translates dynamic text before it is assigned to a control, avoiding a source-language flash.</summary>
+    private static string L(string? text) => LocalizationService.T(text);
+
     /// <summary>
     /// Shares one inspection between the timer, window activation, and the refresh
     /// button. A click that arrives during an inspection waits for it instead of being
@@ -173,17 +177,17 @@ internal partial class LockScreenModeRepairWindow : Window
             _completionState.InvalidateAfterInspectionFailure();
             _recoveryState = LockScreenRepairRecoveryState.Active;
             _pending = true;
-            ModeNameText.Text = LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown);
-            WarnText.Text = "Status layar kunci tidak bisa dibaca sekarang. " + ex.Message;
+            ModeNameText.Text = L(LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown));
+            WarnText.Text = L("Status layar kunci tidak bisa dibaca sekarang. " + ex.Message);
             WarnBox.Visibility = Visibility.Visible;
             StatusList.Children.Clear();
             StepList.Children.Clear();
             RenderDoneBanner();
             GuideStageChip.Visibility = Visibility.Collapsed;
             GuideStageText.Text = "";
-            PictureCategoryState.Text = "Status belum dapat diverifikasi";
-            SlideshowCategoryState.Text = "Status belum dapat diverifikasi";
-            SpotlightCategoryState.Text = "Status belum dapat diverifikasi";
+            PictureCategoryState.Text = L("Status belum dapat diverifikasi");
+            SlideshowCategoryState.Text = L("Status belum dapat diverifikasi");
+            SpotlightCategoryState.Text = L("Status belum dapat diverifikasi");
         }
         finally
         {
@@ -199,8 +203,8 @@ internal partial class LockScreenModeRepairWindow : Window
             if (!Equals(fresh, _renderedStatus) || _logDirty)
                 Render(fresh);
             else
-                RefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") +
-                    " · otomatis tiap 3 detik";
+                RefreshStampText.Text = L("Diperbarui " + DateTime.Now.ToString("HH:mm:ss") +
+                    " · otomatis tiap 3 detik");
             _renderedStatus = fresh;
         }
     }
@@ -270,10 +274,10 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void Render(LockScreenRepairStatus status)
     {
-        ModeNameText.Text = status.FlagsReadable
+        ModeNameText.Text = L(status.FlagsReadable
             ? LockScreenModeNames.Short(status.Mode)
-            : LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown);
-        RefreshStampText.Text = "Diperbarui " + DateTime.Now.ToString("HH:mm:ss") + " · otomatis tiap 3 detik";
+            : LockScreenModeNames.Short(LockScreenBackgroundMode.Unknown));
+        RefreshStampText.Text = L("Diperbarui " + DateTime.Now.ToString("HH:mm:ss") + " · otomatis tiap 3 detik");
 
         RenderPreview(status);
         UpdateSettingsFallbackVisibility();
@@ -295,7 +299,7 @@ internal partial class LockScreenModeRepairWindow : Window
         string label = !status.PolicyStatusReadable
             ? "Status kebijakan belum terbaca"
             : policy ? "Gambar kebijakan" : LockScreenModeRepair.DescribeSource(status.PreviousSource);
-        PreviewBadgeText.Text = label;
+        PreviewBadgeText.Text = L(label);
         PreviewBadge.Background = status.PreviousSource == LockScreenRepairSource.Application && !policy
             ? (Brush)FindResource("CalloutBackgroundBrush")
             : (Brush)FindResource("SurfaceAltBrush");
@@ -305,14 +309,14 @@ internal partial class LockScreenModeRepairWindow : Window
         // The path stays out of the panel because it used to wrap into several lines and
         // push the category buttons down. It is still available on hover.
         PreviewBox.ToolTip = path is null
-            ? status.CurrentImageError ?? "Gambar layar kunci belum terbaca."
+            ? L(status.CurrentImageError ?? "Gambar layar kunci belum terbaca.")
             : path + (status.CurrentImageSha256 is { Length: > 0 } sha ? "\nSHA-256: " + sha : string.Empty);
 
         if (path is null || !File.Exists(path))
         {
             PreviewImage.Source = null;
             PreviewEmptyText.Visibility = Visibility.Visible;
-            PreviewEmptyText.Text = status.CurrentImageError ?? "Belum terbaca";
+            PreviewEmptyText.Text = L(status.CurrentImageError ?? "Belum terbaca");
             _previewKey = null;
             return;
         }
@@ -340,7 +344,7 @@ internal partial class LockScreenModeRepairWindow : Window
         {
             PreviewImage.Source = null;
             PreviewEmptyText.Visibility = Visibility.Visible;
-            PreviewEmptyText.Text = "Pratinjau tidak tersedia";
+            PreviewEmptyText.Text = L("Pratinjau tidak tersedia");
             _previewKey = null;
         }
     }
@@ -376,7 +380,7 @@ internal partial class LockScreenModeRepairWindow : Window
         bool live = status.Mode == ModeForCategory(category);
         bool problem = live && (status.PreviousSource == LockScreenRepairSource.Application || _pending ||
             !status.PolicyStatusReadable);
-        stateText.Text = !status.PolicyStatusReadable
+        stateText.Text = L(!status.PolicyStatusReadable
             ? "Status kebijakan belum dapat dipastikan"
             : status.ManagedByPolicy
                 ? "Dinonaktifkan: kebijakan organisasi"
@@ -390,7 +394,7 @@ internal partial class LockScreenModeRepairWindow : Window
                             ? problem ? "Mode Windows · perlu diperbaiki" : "Mode Windows saat ini"
                             : category == RepairCategory.Spotlight
                                 ? "Bukan mode aktif · pindah mode dipandu"
-                                : "Bukan mode aktif";
+                                : "Bukan mode aktif");
         stateText.Foreground = (Brush)FindResource(problem && !IsDone(category) ? "WarningTextBrush" : "MutedTextBrush");
     }
 
@@ -412,7 +416,7 @@ internal partial class LockScreenModeRepairWindow : Window
                         ? "Sumber gambar Picture masih memakai berkas aplikasi dan gambar semula belum dapat " +
                           "diverifikasi. Panduan di kolom tengah bisa memperbaikinya."
                         : null;
-        WarnText.Text = message ?? "";
+        WarnText.Text = L(message ?? "");
         WarnBox.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -467,7 +471,7 @@ internal partial class LockScreenModeRepairWindow : Window
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var key = new TextBlock
                 {
-                    Text = labels[index],
+                    Text = L(labels[index]),
                     FontSize = 10.5,
                     Foreground = (Brush)FindResource("MutedTextBrush"),
                     TextWrapping = TextWrapping.Wrap
@@ -492,7 +496,7 @@ internal partial class LockScreenModeRepairWindow : Window
         // is what made the right-hand panel flash while the automatic refresh ran.
         for (int index = 0; index < values.Count; index++)
         {
-            _statusValues[index].Text = values[index];
+            _statusValues[index].Text = L(values[index]);
             // Keep the row count stable across mode switches; hide only the empty one.
             _statusRows[index].Visibility =
                 values[index].Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -501,7 +505,7 @@ internal partial class LockScreenModeRepairWindow : Window
 
     private void RenderGuide(LockScreenRepairStatus status)
     {
-        GuideTitleText.Text = "Panduan: " + CategoryName(_selected);
+        GuideTitleText.Text = L("Panduan: " + CategoryName(_selected));
         bool done = IsDone(_selected);
 
         ColorChip();
@@ -516,7 +520,7 @@ internal partial class LockScreenModeRepairWindow : Window
                 : _spotlightResetDone ? "Tahap 2 dari 2 · kembali ke Spotlight" : "Tahap 1 dari 2 · siapkan Picture"
             : done ? "Selesai · perbaikan tuntas" : null;
         GuideStageChip.Visibility = chip is null ? Visibility.Collapsed : Visibility.Visible;
-        GuideStageText.Text = chip ?? "";
+        GuideStageText.Text = L(chip ?? "");
         GuideStageText.Foreground = (Brush)FindResource(done ? "SuccessTextBrush" : "MutedTextBrush");
         GuideStageChip.BorderBrush = (Brush)FindResource(done ? "SuccessTextBrush" : "AppBorderBrush");
     }
@@ -671,7 +675,7 @@ internal partial class LockScreenModeRepairWindow : Window
         };
 
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock { Text = step.Title, Style = (Style)FindResource("StepTitle") });
+        titleRow.Children.Add(new TextBlock { Text = L(step.Title), Style = (Style)FindResource("StepTitle") });
         if (isNext)
         {
             titleRow.Children.Add(new Border
@@ -685,7 +689,7 @@ internal partial class LockScreenModeRepairWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
-                    Text = "Langkah berikutnya",
+                    Text = L("Langkah berikutnya"),
                     FontSize = 9.5,
                     Foreground = (Brush)FindResource("MutedTextBrush")
                 }
@@ -694,14 +698,14 @@ internal partial class LockScreenModeRepairWindow : Window
 
         var body = new StackPanel();
         body.Children.Add(titleRow);
-        body.Children.Add(new TextBlock { Text = step.Description, Style = (Style)FindResource("StepDesc") });
+        body.Children.Add(new TextBlock { Text = L(step.Description), Style = (Style)FindResource("StepDesc") });
 
         bool stepDone = step.Done || categoryDone;
         if (stepDone)
         {
             body.Children.Add(new TextBlock
             {
-                Text = "✓ " + step.DoneText,
+                Text = "✓ " + L(step.DoneText),
                 Style = (Style)FindResource("DoneMark")
             });
         }
@@ -721,14 +725,14 @@ internal partial class LockScreenModeRepairWindow : Window
             {
                 body.Children.Add(new TextBlock
                 {
-                    Text = reason,
+                    Text = L(reason),
                     Style = (Style)FindResource("StepDesc"),
                     Foreground = (Brush)FindResource("WarningTextBrush")
                 });
             }
             var button = new Button
             {
-                Content = step.ActionLabel,
+                Content = L(step.ActionLabel),
                 Style = (Style)FindResource("StepAction"),
                 Tag = action,
                 IsEnabled = !_busy && actionsAllowed && step.CanAct
@@ -773,13 +777,13 @@ internal partial class LockScreenModeRepairWindow : Window
         }
         CloseButton.Tag = "done";
 
-        DoneSummaryText.Text = _selected switch
+        DoneSummaryText.Text = L(_selected switch
         {
             RepairCategory.Picture => "Gambar Picture terverifikasi memakai foto milik pengguna.",
             RepairCategory.Slideshow => "Mode Slideshow aktif dan proses LockApp terverifikasi dimuat ulang.",
             _ => "Spotlight aktif, aset tersedia, dan sumber gambar aplikasi tidak teridentifikasi."
-        };
-        DoneChecksText.Text = _selected switch
+        });
+        DoneChecksText.Text = L(_selected switch
         {
             RepairCategory.Picture => "• Mode Windows: Picture\n• Sumber gambar Picture: milik pengguna\n" +
                                       "• Hash sumber dan gambar aktif cocok",
@@ -789,7 +793,7 @@ internal partial class LockScreenModeRepairWindow : Window
                  "• Sumber gambar: " + LockScreenModeRepair.DescribeSource(
                      _status?.PreviousSource ?? LockScreenRepairSource.Unknown) +
                  " (artwork aplikasi tidak teridentifikasi)"
-        };
+        });
     }
 
     private void RenderLog()
@@ -815,7 +819,7 @@ internal partial class LockScreenModeRepairWindow : Window
         for (int index = 0; index < _logRows.Count; index++)
         {
             bool present = index < _log.Count;
-            _logRows[index].Text = present ? _log[index] : string.Empty;
+            _logRows[index].Text = present ? L(_log[index]) : string.Empty;
             _logRows[index].Visibility = present ? Visibility.Visible : Visibility.Collapsed;
         }
         // The newest line is first, so the scrollbar starts at the top after each update.
@@ -1063,14 +1067,14 @@ internal partial class LockScreenModeRepairWindow : Window
         try
         {
             LockScreenRepairOutcome outcome = await LockScreenRepairActionRunner.RunAsync(action);
-            ResultMessage = outcome.Message;
+            ResultMessage = L(outcome.Message);
             AppendLog(LockScreenRepairLogText.For(outcome.Ok, outcome.Reason) + outcome.Message);
             if (outcome.Ok) onSuccess?.Invoke(outcome);
         }
         catch (Exception ex) when (LockScreenRepairFailurePolicy.IsHandled(ex))
         {
             AppLogger.Write("lock-screen.mode-repair", ex);
-            ResultMessage = "Perbaikan belum berhasil: " + ex.Message;
+            ResultMessage = L("Perbaikan belum berhasil: " + ex.Message);
             AppendLog(ResultMessage!);
         }
         finally

@@ -21,7 +21,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../AyoJamaah.ico</ApplicationIcon>
     <AssemblyName>AyoJamaah</AssemblyName>
-    <Version>2.9.8</Version>
+    <Version>3.0.0</Version>
     <Product>Ayo Jama'ah!</Product>
     <Company>Ayo Jama'ah!</Company>
     <AssemblyTitle>Ayo Jama'ah!</AssemblyTitle>
@@ -62,8 +62,24 @@
     <Resource Include="Branding/AyoJamaah-v13.svg" />
     <EmbeddedResource Include="../../docs/CHANGELOG.md" Link="CHANGELOG.md"
                       LogicalName="PrayerAutomation.UI.CHANGELOG.md" />
+    <EmbeddedResource Include="../../docs/CHANGELOG_EN.md" Link="CHANGELOG_EN.md"
+                      LogicalName="PrayerAutomation.UI.CHANGELOG_EN.md" />
     <EmbeddedResource Include="Data/dzikir-doa.json" Link="dzikir-doa.json"
                       LogicalName="PrayerAutomation.UI.Data.dzikir-doa.json" />
+    <EmbeddedResource Include="Localization/languages.json"
+                      LogicalName="PrayerAutomation.UI.Localization.languages.json" />
+    <EmbeddedResource Include="Localization/strings.id.json"
+                      LogicalName="PrayerAutomation.UI.Localization.strings.id.json" WithCulture="false" />
+    <EmbeddedResource Include="Localization/strings.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.strings.en.json" WithCulture="false" />
+    <EmbeddedResource Include="Localization/dzikir-doa.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.dzikir-doa.en.json" WithCulture="false" />
+    <EmbeddedResource Include="Localization/patterns.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.patterns.en.json" WithCulture="false" />
+    <EmbeddedResource Include="Localization/phrases.en.json"
+                      LogicalName="PrayerAutomation.UI.Localization.phrases.en.json" WithCulture="false" />
+    <Resource Include="Localization/flags/id.png" Link="Localization/flags/id.png" />
+    <Resource Include="Localization/flags/en.png" Link="Localization/flags/en.png" />
     <!-- Lock-screen artwork stays inside AyoJamaah.dll so a portable folder never
          carries loose images that can be deleted or replaced independently. -->
     <EmbeddedResource Include="../../sedang_sholat.png" Link="Assets/sedang_sholat.png"

@@ -166,7 +166,7 @@ internal static class StartupWidgetLifecycleSmoke
                     "Normal isolated startup completion must follow the saved widget setting.");
             });
         Assert(failures.Count == 0, string.Join(Environment.NewLine, failures));
-        Console.WriteLine($"WIDGET_STARTUP_LIFECYCLE PASS: cases={cases} actual checkbox/motion/Cancel/Save/tray, initial-null, saved-disabled, manual-hidden, shutdown; production sole-await replay only.");
+        Console.WriteLine($"WIDGET_STARTUP_LIFECYCLE PASS: cases={cases} actual checkbox/motion/Cancel/Save/tray, initial-null, saved-disabled, manual-hidden, shutdown; production startup-completion call replay only.");
 
         /// <summary>Runs one fixture case, replaying suspended startup before verifying.</summary>
         /// <param name="name">Case name.</param>
@@ -264,87 +264,73 @@ internal static class StartupWidgetLifecycleSmoke
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    // Never invoke OnStartup: replay only its verified, already-suspended sole await.
-    /// <summary>Replays only the verified suspended await tail of production OnStartup, never the initial prefix.</summary>
+    // Never invoke OnStartup: its prefix would create real mutex, tray, schedulers, and windows.
+    /// <summary>Replays only production CompleteWidgetStartup, the synchronous startup tail called by OnStartup after its awaits.</summary>
     private sealed class StartupTailReplay : IDisposable
     {
-        /// <summary>Compiler-generated state machine instance.</summary>
-        private readonly object _machine;
-        /// <summary>Reflected MoveNext method.</summary>
-        private readonly MethodInfo _moveNext;
-        /// <summary>Reflected state field.</summary>
-        private readonly FieldInfo _state;
+        /// <summary>Application that owns the widget fields used by the startup tail.</summary>
+        private readonly Application _application;
         /// <summary>Isolated fixture under test.</summary>
         private readonly Fixture _fixture;
-        /// <summary>Completion source used to release the awaited Task.</summary>
-        private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Production widget startup completion called directly after its IL placement is verified.</summary>
+        private readonly MethodInfo _completeWidgetStartup;
         /// <summary>Set once the replayed tail finished.</summary>
         private bool _finished;
         /// <summary>Error captured from the replayed tail, if any.</summary>
         private Exception? _error;
 
         /// <summary>Creates the replay guard; does not complete until <see cref="Complete"/> is called.</summary>
-        /// <param name="application">Application instance placed as the machine owner.</param>
+        /// <param name="application">Application instance that owns the widget fields.</param>
         /// <param name="fixture">Isolated fixture holding the window under test.</param>
         public StartupTailReplay(Application application, Fixture fixture)
         {
+            _application = application;
             _fixture = fixture;
             Assert(ReferenceEquals(SynchronizationContext.Current?.GetType(), typeof(DispatcherSynchronizationContext)),
                 "Startup replay must be created on the installed WPF DispatcherSynchronizationContext.");
             Type appType = typeof(ProductUi::PrayerAutomation.UI.App);
             MethodInfo startup = appType.GetMethod("OnStartup", I)!;
-            Type machineType = startup.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
-            FieldInfo[] fields = machineType.GetFields(I);
-            _state = fields.Single(field => field.Name == "<>1__state" && field.FieldType == typeof(int));
-            FieldInfo owner = fields.Single(field => field.FieldType == appType);
-            FieldInfo builder = fields.Single(field => field.FieldType == typeof(AsyncVoidMethodBuilder));
-            FieldInfo awaiter = fields.Single(field => field.FieldType == typeof(TaskAwaiter));
-            Assert(fields.Count(field => field.Name.StartsWith("<>u__", StringComparison.Ordinal)) == 1,
-                "Fail closed: startup replay requires exactly one production await.");
-            _moveNext = machineType.GetMethod("MoveNext", I)!;
-            int resumeOffset = VerifyResumeOnly(_moveNext, _state, owner, awaiter);
-            VerifyNoStartupObjects();
-            _machine = Activator.CreateInstance(machineType)!;
-            _state.SetValue(_machine, 0);
-            owner.SetValue(_machine, application);
-            awaiter.SetValue(_machine, _completion.Task.GetAwaiter());
-            builder.SetValue(_machine, AsyncVoidMethodBuilder.Create());
-            _completion.Task.GetAwaiter().OnCompleted(() =>
+            Type? machineType = startup.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+            Assert(machineType is not null, "Fail closed: production OnStartup must remain an async state machine.");
+            _completeWidgetStartup = appType.GetMethod("CompleteWidgetStartup", I)
+                ?? throw new InvalidOperationException("Fail closed: production CompleteWidgetStartup is missing.");
+            Instruction[] il = Decode(machineType.GetMethod("MoveNext", I)!).ToArray();
+            int completeCall = Array.FindIndex(il, instruction => instruction.OpCode == OpCodes.Call && Equals(instruction.Operand, _completeWidgetStartup));
+            Assert(completeCall > 0,
+                "Fail closed: production OnStartup must call CompleteWidgetStartup in its state machine.");
+            int lastAwaitResult = -1;
+            for (int index = 0; index < completeCall; index++)
             {
-                try
-                {
-                    Assert(Dispatcher.CurrentDispatcher.CheckAccess() &&
-                        SynchronizationContext.Current is DispatcherSynchronizationContext,
-                        "Production startup continuation must run on the fixture's UI dispatcher.");
-                    Assert((int)_state.GetValue(_machine)! == 0,
-                        "Fail closed: never enter the initial startup state or prefix.");
-                    _moveNext.Invoke(_machine, null);
-                    Assert((int)_state.GetValue(_machine)! == -2, "Replayed production startup tail must finish exactly once.");
-                    VerifyNoStartupObjects();
-                }
-                catch (Exception exception) { _error = exception; }
-                finally { _finished = true; }
-            });
-            Console.WriteLine($"STARTUP_REPLAY_GUARD PASS: production=OnStartup sole-await=0 resume-offset={resumeOffset} prefix-calls=0 startup-objects=null.");
+                if (il[index].OpCode.FlowControl == FlowControl.Call && il[index].Operand is MethodInfo call &&
+                    call.Name == "GetResult" && call.DeclaringType?.Namespace == "System.Runtime.CompilerServices" &&
+                    call.DeclaringType.Name.StartsWith("TaskAwaiter", StringComparison.Ordinal))
+                    lastAwaitResult = index;
+            }
+            Assert(lastAwaitResult >= 0 && lastAwaitResult < completeCall,
+                "Fail closed: production CompleteWidgetStartup must run after the last awaited startup operation.");
+            VerifyNoStartupObjects();
+            Console.WriteLine($"STARTUP_REPLAY_GUARD PASS: production=OnStartup complete-call-offset={il[completeCall].Offset} awaits-completed-before={lastAwaitResult < completeCall} prefix-calls=0 startup-objects=null.");
         }
-        /// <summary>Completes the awaited Task and pumps until the replayed tail finishes.</summary>
+        /// <summary>Invokes the verified production startup tail once.</summary>
         public void Complete()
         {
             Assert(!_finished, "Startup recovery must be completed only once.");
-            _completion.SetResult();
-            var frame = new DispatcherFrame();
-            var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
-            timeout.Tick += (_, _) => frame.Continue = false;
-            poll.Tick += (_, _) => { if (_finished) frame.Continue = false; };
-            timeout.Start();
-            poll.Start();
-            try { if (!_finished) Dispatcher.PushFrame(frame); }
-            finally { timeout.Stop(); poll.Stop(); }
-            Assert(_finished && _error is null, "Controlled production startup continuation failed: " + _error);
+            try
+            {
+                Assert(Dispatcher.CurrentDispatcher.CheckAccess() &&
+                    SynchronizationContext.Current is DispatcherSynchronizationContext,
+                    "Production startup continuation must run on the fixture's UI dispatcher.");
+                _completeWidgetStartup.Invoke(_application, null);
+                Assert(Dispatcher.CurrentDispatcher.CheckAccess(),
+                    "Production widget startup completion must remain on the UI dispatcher.");
+                VerifyNoStartupObjects();
+            }
+            catch (Exception exception) { _error = exception; }
+            finally { _finished = true; }
+            Assert(_error is null, "Controlled production startup continuation failed: " + _error);
         }
         /// <summary>Completes the replay when it has not finished yet.</summary>
-        public void Dispose() { if (!_finished && !_completion.Task.IsCompleted) Complete(); }
+        public void Dispose() { if (!_finished) Complete(); }
         /// <summary>Fails closed when any startup object was created on the application.</summary>
         private void VerifyNoStartupObjects()
         {
@@ -354,70 +340,6 @@ internal static class StartupWidgetLifecycleSmoke
         }
     }
 
-    /// <summary>Verifies the compiled OnStartup IL resumes only at the suspended await, never in the initial prefix.</summary>
-    /// <param name="method">MoveNext method to inspect.</param>
-    /// <param name="state">State field.</param>
-    /// <param name="owner">Owner field.</param>
-    /// <param name="awaiter">Awaiter field.</param>
-    /// <returns>IL offset of the verified resume target.</returns>
-    private static int VerifyResumeOnly(MethodInfo method, FieldInfo state, FieldInfo owner, FieldInfo awaiter)
-    {
-        Instruction[] il = Decode(method).ToArray();
-        int selector = Array.FindIndex(il, instruction => instruction.OpCode.FlowControl == FlowControl.Cond_Branch);
-        Assert(selector > 0 && selector < 12 &&
-            (il[selector].OpCode == OpCodes.Brfalse || il[selector].OpCode == OpCodes.Brfalse_S),
-            "Fail closed: the compiled sole-await state must branch directly on zero before startup prefix.");
-        int stateLoad = Array.FindIndex(il, instruction => instruction.OpCode == OpCodes.Ldfld && Equals(instruction.Operand, state));
-        Assert(stateLoad >= 0 && stateLoad + 1 < selector, "Fail closed: missing entry state load.");
-        int stateLocal = LocalIndex(il[stateLoad + 1].OpCode, il[stateLoad + 1].Operand, store: true);
-        Assert(stateLocal >= 0 && LocalIndex(il[selector - 1].OpCode, il[selector - 1].Operand, store: false) == stateLocal,
-            "Fail closed: the entry branch must test the production state local, not a different flag.");
-        foreach (Instruction instruction in il.Take(selector))
-            Assert(instruction.OpCode == OpCodes.Ldarg_0 || instruction.OpCode == OpCodes.Nop ||
-                (instruction.OpCode == OpCodes.Ldfld && (Equals(instruction.Operand, state) || Equals(instruction.Operand, owner))) ||
-                LocalIndex(instruction.OpCode, instruction.Operand, store: true) >= 0 ||
-                LocalIndex(instruction.OpCode, instruction.Operand, store: false) >= 0,
-                "Fail closed: no calls, writes, or allocations may precede the verified resume selector.");
-        int target = (int)il[selector].Operand!;
-        int resume = Array.FindIndex(il, instruction => instruction.Offset == target);
-        for (int branch = 0; branch < 2 && il[resume].OpCode == OpCodes.Nop; branch++)
-        {
-            resume++;
-            Assert(LocalIndex(il[resume].OpCode, il[resume].Operand, store: false) == stateLocal &&
-                (il[resume + 1].OpCode == OpCodes.Brfalse || il[resume + 1].OpCode == OpCodes.Brfalse_S),
-                "Fail closed: nested startup exception region must route state zero directly to the resumed awaiter.");
-            target = (int)il[resume + 1].Operand!;
-            resume = Array.FindIndex(il, instruction => instruction.Offset == target);
-        }
-        Assert(resume > selector && il[resume].OpCode == OpCodes.Ldarg_0 &&
-            il[resume + 1].OpCode == OpCodes.Ldfld && Equals(il[resume + 1].Operand, awaiter),
-            "Fail closed: zero-state target must begin by loading only the injected awaiter.");
-        int getResult = Array.FindIndex(il, resume, instruction => instruction.OpCode.FlowControl == FlowControl.Call);
-        Assert(getResult > resume && il[getResult].Operand is MethodInfo call &&
-            call.DeclaringType == typeof(TaskAwaiter) && call.Name == nameof(TaskAwaiter.GetResult),
-            "Fail closed: the first resumed call must be the injected awaiter's GetResult.");
-        foreach (Instruction instruction in il.Skip(resume).Take(getResult - resume))
-            Assert(instruction.OpCode.FlowControl is not (FlowControl.Branch or FlowControl.Cond_Branch or FlowControl.Call or FlowControl.Return or FlowControl.Throw) &&
-                (instruction.Operand is not FieldInfo field || Equals(field, state) || Equals(field, awaiter)) &&
-                (instruction.OpCode != OpCodes.Initobj || Equals(instruction.Operand, typeof(TaskAwaiter))),
-                "Fail closed: resumed awaiter cleanup must not reach any startup prefix or unrelated field.");
-        return target;
-    }
-    /// <summary>Maps a loc/stloc opcode to its local index, or -1 when not a local access.</summary>
-    /// <param name="op">Opcode to inspect.</param>
-    /// <param name="operand">Opcode operand.</param>
-    /// <param name="store">True to handle stores; false for loads.</param>
-    /// <returns>The local index, or -1.</returns>
-    private static int LocalIndex(OpCode op, object? operand, bool store)
-    {
-        OpCode[] small = store ? [OpCodes.Stloc_0, OpCodes.Stloc_1, OpCodes.Stloc_2, OpCodes.Stloc_3]
-            : [OpCodes.Ldloc_0, OpCodes.Ldloc_1, OpCodes.Ldloc_2, OpCodes.Ldloc_3];
-        int index = Array.IndexOf(small, op);
-        if (index >= 0) return index;
-        if (op == (store ? OpCodes.Stloc : OpCodes.Ldloc) || op == (store ? OpCodes.Stloc_S : OpCodes.Ldloc_S))
-            return Convert.ToInt32(operand);
-        return -1;
-    }
     /// <summary>Decoded IL instruction (offset, opcode, operand).</summary>
     private sealed record Instruction(int Offset, OpCode OpCode, object? Operand);
     /// <summary>Decodes method body IL into instructions; fails closed on unsupported operand types.</summary>

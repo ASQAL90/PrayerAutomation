@@ -169,7 +169,7 @@ internal static class LocationDefaults
                 $"Zona waktu '{timeZoneId}' tidak dikenali oleh sistem ini.");
 
     private static bool IsTimeZoneLookupUnavailable(Exception exception) =>
-        exception is InvalidOperationException or IOException or NotSupportedException or
+        exception is InvalidOperationException or IOException or InvalidDataException or NotSupportedException or
             TypeInitializationException or TimeZoneNotFoundException or InvalidTimeZoneException or
             MissingManifestResourceException;
 }

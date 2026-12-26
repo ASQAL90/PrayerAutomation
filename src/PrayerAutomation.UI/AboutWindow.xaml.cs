@@ -10,11 +10,13 @@ namespace PrayerAutomation.UI;
 internal partial class AboutWindow : Window
 {
     private readonly Action<Uri> _launchLink;
+    private const string TranslationGuideUrl = "https://asqal90.github.io/PrayerAutomation/translation.html";
     private static readonly string[] AllowedLinks =
     [
         "mailto:madinalani@gmail.com",
         "https://linkedin.com/in/madinalani",
-        "https://github.com/ASQAL90"
+        "https://github.com/ASQAL90",
+        TranslationGuideUrl
     ];
 
     /// <summary>Initializes the window using the default link launcher.</summary>
@@ -43,6 +45,26 @@ internal partial class AboutWindow : Window
         if (!e.Uri.IsAbsoluteUri || !AllowedLinks.Contains(e.Uri.AbsoluteUri, StringComparer.Ordinal)) return;
         LinkStatus.Visibility = Visibility.Collapsed;
         try { _launchLink(e.Uri); }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            LinkStatus.Text = "Tautan tidak dapat dibuka. Periksa aplikasi browser atau email bawaan Windows.";
+            LinkStatus.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>Opens the website translation contribution guide in the allowed browser link.</summary>
+    private void OnContributeTranslationClick(object sender, RoutedEventArgs e) =>
+        LaunchAllowedLink(TranslationGuideUrl);
+
+    /// <summary>Opens the developer email for submitting a verified translation package.</summary>
+    private void OnTranslationEmailClick(object sender, RoutedEventArgs e) =>
+        LaunchAllowedLink("mailto:madinalani@gmail.com");
+
+    private void LaunchAllowedLink(string uriText)
+    {
+        if (!AllowedLinks.Contains(uriText, StringComparer.Ordinal)) return;
+        LinkStatus.Visibility = Visibility.Collapsed;
+        try { _launchLink(new Uri(uriText)); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
         {
             LinkStatus.Text = "Tautan tidak dapat dibuka. Periksa aplikasi browser atau email bawaan Windows.";

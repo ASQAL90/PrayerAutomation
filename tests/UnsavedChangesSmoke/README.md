@@ -48,3 +48,9 @@ Coverage: clean/edit/revert, calendar navigation exclusion, all 30 raw values (a
 Normal UI/UX acceptance tetap milik user. Main-window actual visibility/focus/modal pixels, actual tray integration, registry registration, and native lock-screen restoration are not exercised. Successful central exit decision gating is tested through Confirm directly; the full successful App.Shutdown dispatcher path is intentionally not executed. PendingVerification/exception recovery refusal and disposal order are preserved in source; no fake scheduler/native restoration seam was introduced to claim runtime verification.
 
 Source changes left uncommitted: MainWindow.xaml.cs and App.xaml.cs. Existing UnsavedChangesDialog files retained unchanged. No branding/project/namespace/backend/mutex/profile/installer ID changes in this slice.
+
+## Pembaruan 26 Desember 2026 (produk 3.0.0)
+
+Fixture diselaraskan dengan produk 3.0.0: `LockScreenSafetyInfo` dibentuk dari konstruktor dengan parameter terbanyak, `UnsavedChangesDialog` memakai konstruktor lima parameter, `ReminderMinutesBox` dan `LockScreenDurationBox` memilih tag yang memang tersedia (`15`), snapshot draf dibandingkan pada 63 nilai, dan perbandingan "settings tidak berubah" menormalkan `last_main_tab`/`last_dzikir_tab` karena perpindahan tab ke tab edit dicatat produk di memori tanpa disimpan. `run_ui.py` memakai folder isolasi 11 November hanya bila `NuGet.Offline.Config` masih ada, tidak lagi membatasi waktu 16:00, menerima `--evidence`, dan mengunci SHA-256 `prayer_core.dll` 3.0.0 (`6af1055a527257c905741e098715432d8eac998b3a3ffc0a64bbf4449134ee50`).
+
+Hasil terhadap payload final: `python tests\UnsavedChangesSmoke\run_ui.py --product D:\AyoJamaah-work\AyoJamaah-build\portable-x64-3.0.0 --suite all --label current-all --evidence D:\AyoJamaah-work\unsaved-evidence` exit 0, **104/104 PASS**, `setup_error` null, `startup_callbacks_aborted` 1.
