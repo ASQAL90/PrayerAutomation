@@ -278,6 +278,11 @@ Check(nsisSource.Contains("w \" /UPDATEMODE \"", StringComparison.Ordinal) &&
       nsisSource.Contains("w \"/D=\"", StringComparison.Ordinal) &&
       nsisSource.Contains("/D= tidak diizinkan", StringComparison.Ordinal),
     "Pencocokan /UPDATEMODE harus satu argumen utuh, dan /D= harus ditolak sebelum halaman pertama.");
+Check(nsisSource.Contains("kernel32::OpenProcess(i 0x1000, i 0, i $InspectPid) p .R1 ?e", StringComparison.Ordinal) &&
+      nsisSource.Contains("${If} $R2 == 87", StringComparison.Ordinal) &&
+      nsisSource.Contains("Function ${P}InspectProcessExited", StringComparison.Ordinal) &&
+      nsisSource.Contains("Call ${P}InspectProcessExited", StringComparison.Ordinal),
+    "PID yang berhenti di tengah pemeriksaan saat /UPDATEMODE harus dianggap sudah keluar, bukan kegagalan identitas proses.");
 Check(!nsisSource.Contains("\\r\\n", StringComparison.Ordinal) &&
       !nsisSource.Contains("\u2192", StringComparison.Ordinal) &&
       nsisSource.Contains("$\\r$\\n$\\r$\\n", StringComparison.Ordinal),
