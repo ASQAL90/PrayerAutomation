@@ -13,6 +13,8 @@ internal static class WidgetGlassLogic
     internal const double DwmRoundCornerDip = 8;
     /// <summary>Small DWM rounded-corner radius in device-independent pixels.</summary>
     internal const double DwmRoundSmallCornerDip = 4;
+    /// <summary>DWM_WINDOW_CORNER_PREFERENCE value for square corners.</summary>
+    internal const int DwmCornerDoNotRound = 1;
     /// <summary>DWM_WINDOW_CORNER_PREFERENCE value for regular rounded corners.</summary>
     internal const int DwmCornerRound = 2;
     /// <summary>DWM_WINDOW_CORNER_PREFERENCE value for small rounded corners.</summary>
@@ -53,13 +55,14 @@ internal static class WidgetGlassLogic
         return (alpha << 24) | (blue << 16) | (green << 8) | red;
     }
 
-    /// <summary>Chooses the DWM corner preference matching the theme's corner radius. DWM only
-    /// offers a small (4 DIP) and regular (8 DIP) corner, so the frame is matched to that clip.</summary>
+    /// <summary>Chooses the DWM corner preference matching the theme's corner radius. Zero or
+    /// negative radii keep square corners; DWM only offers a small (4 DIP) and regular (8 DIP)
+    /// rounded corner, so non-zero frames are matched to that clip.</summary>
     /// <param name="cornerRadiusDip">Theme corner radius in device-independent pixels.</param>
-    /// <returns>DWM corner preference value (small or regular rounded).</returns>
+    /// <returns>DWM corner preference value (do not round, small, or regular rounded).</returns>
     internal static int DwmCornerPreferenceFor(double cornerRadiusDip)
     {
-        if (!double.IsFinite(cornerRadiusDip) || cornerRadiusDip <= 0) return DwmCornerRound;
+        if (!double.IsFinite(cornerRadiusDip) || cornerRadiusDip <= 0) return DwmCornerDoNotRound;
         return cornerRadiusDip <= DwmRoundSmallCornerDip ? DwmCornerRoundSmall : DwmCornerRound;
     }
 
