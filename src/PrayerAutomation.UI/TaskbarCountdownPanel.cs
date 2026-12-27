@@ -63,6 +63,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private IntPtr _trackedHost, _eventHook, _foregroundHook;
     private TaskbarStructureWatch? _structureWatch;
+    private int _structureWatchGeneration;
     private long _captureVersion;
     private bool _hostGeometryKnown;
     private long _lastLayoutVerifiedTicks;
@@ -302,6 +303,8 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         if (!active && _glassActive) WidgetGlassBackdrop.Clear(_source.Handle);
         _glassActive = active;
         _visual.SetBackdropActive(active);
+        WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
+            active ? WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius) : 1);
         WidgetGlassBackdrop.FlushComposition();
     }
 
@@ -794,13 +797,23 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         _eventHook = _foregroundHook = IntPtr.Zero;
         _structureWatch?.Dispose();
         _structureWatch = null;
+        int generation = ++_structureWatchGeneration;
         _trackedHost = host;
         if (host == IntPtr.Zero) return;
-        _structureWatch = TaskbarStructureWatch.TryAttach(host, _dispatcher, () =>
+        TaskbarStructureWatch.AttachWhenReady(host, _dispatcher, () =>
         {
             if (_disposed) return;
             _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             RequestCapture();
+        }, watch =>
+        {
+            if (_disposed || generation != _structureWatchGeneration || _trackedHost != host)
+            {
+                watch?.Dispose();
+                return;
+            }
+            _structureWatch?.Dispose();
+            _structureWatch = watch;
         });
         TaskbarPanelLayout.Native.GetWindowThreadProcessId(host, out uint process);
         if (process != 0)
@@ -1045,7 +1058,7 @@ internal sealed class TaskbarCountdownPanel : IDisposable
                     capture is null
                         ? ownChild => CaptureHostTrackedAsync(host, ownChild, includeBottomAutoHide)
                         : ownChild => Task.FromResult(capture(ownChild)),
-                    dispatcher, TaskbarPanelContent.Unavailable)
+                    dispatcher, TaskbarPanelContent.Unavailable, _settings.TaskbarWidgetBackgroundEffect)
                 {
                     Timing = _uiTimings
                 };
