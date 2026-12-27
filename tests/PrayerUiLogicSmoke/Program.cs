@@ -1036,6 +1036,11 @@ Assert(panelVisualSource.Contains("EffectiveCornerRadiusDip", StringComparison.O
        panelVisualSource.Contains("_dwmRoundedGlass", StringComparison.Ordinal) &&
        taskbarPanelSource.Contains("SetBackdropActive(active, dwmRoundedGlass)", StringComparison.Ordinal),
     "Taskbar Acrylic overlay must match the WPF border radius to the DWM rounded clip so the border stays the same thickness around corners.");
+string taskbarHostRendererSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarHostRenderer.cs"));
+Assert(taskbarHostRendererSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal) &&
+       !taskbarPanelSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal) &&
+       !embeddedSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal),
+    "The taskbar UIA structure watch must be owned once per host by TaskbarHostRenderer so switching Acrylic/plain renderers does not block the UI thread reattaching UIA.");
 // fix42: Responsive small native taskbar widget. It alternates every 5 seconds between the
 // next prayer clock and the countdown; horizontal uses one line, vertical stacks the fields.
 DateTime phaseBase = new(2026, 12, 24, 11, 52, 0);

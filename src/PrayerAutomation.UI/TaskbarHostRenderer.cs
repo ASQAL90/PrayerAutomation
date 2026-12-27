@@ -12,6 +12,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private readonly Action<TaskbarDiagnosticEvent>? _publishDiagnostic;
     private readonly Func<IntPtr, Task<TaskbarPanelSnapshot>> _capture;
     private readonly Dispatcher _dispatcher;
+    private TaskbarStructureWatch? _structureWatch;
     private ITaskbarHostRenderer? _renderer;
     private TaskbarPanelContent _content;
     private int _opacityPercent = WidgetSettingsLogic.MaximumOpacityPercent;
@@ -69,6 +70,11 @@ internal sealed class TaskbarHostRenderer : IDisposable
         _capture = capture;
         _dispatcher = dispatcher;
         _content = content;
+        _structureWatch = TaskbarStructureWatch.TryAttach(host, dispatcher, () =>
+        {
+            if (_disposed) return;
+            _renderer?.NotifyLayoutChanged();
+        });
         EnsureRenderer();
     }
 
@@ -267,6 +273,9 @@ internal sealed class TaskbarHostRenderer : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        TaskbarStructureWatch? watch = _structureWatch;
+        _structureWatch = null;
+        watch?.Dispose();
         DisposeRenderer();
     }
 }
