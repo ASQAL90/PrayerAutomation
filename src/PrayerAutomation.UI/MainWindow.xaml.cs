@@ -3416,9 +3416,8 @@ public partial class MainWindow : Window
         WidgetMotionLabel.IsEnabled = isEssential;
         WidgetPositionBox.IsEnabled = true;
         WidgetPositionLabel.IsEnabled = true;
-        // Medium Detail never stays above other windows, so the option only
-        // applies to the thin Essential/Minimalist bars.
-        WidgetAlwaysOnTopCheckBox.IsEnabled = !isDetailMode;
+        // Always-on-top applies to every desktop widget mode, including Detail.
+        WidgetAlwaysOnTopCheckBox.IsEnabled = true;
         // The large Detail panel is interacted with directly, so hover-hiding is
         // limited to the thin Essential/Minimalist bars.
         WidgetAutoHideCheckBox.IsEnabled = !isDetailMode;
