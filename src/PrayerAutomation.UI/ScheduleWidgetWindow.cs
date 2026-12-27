@@ -18,6 +18,8 @@ internal sealed class ScheduleWidgetWindow : Window
 {
     private const double MarqueePixelsPerTick = 1.25;
     private const int GwlExStyle = -20;
+    private const int WmNcHitTest = 0x0084;
+    private const int HtTransparent = -1;
     private const long WsExTransparent = 0x00000020;
     private const double AutoHideMarginDips = 6;
     private const uint SwpNoZOrder = 0x0004;
@@ -59,6 +61,7 @@ internal sealed class ScheduleWidgetWindow : Window
     private bool _autoContrastRefreshPending;
     private bool _autoHidden;
     private bool _glassActive;
+    private bool _windowMessageHookInstalled;
     private readonly bool _dwmRoundedGlass;
     private bool _nativeHidden;
     private readonly Dictionary<DateTime, IReadOnlyList<PrayerEntry>> _scheduleCache = new();
@@ -183,7 +186,9 @@ internal sealed class ScheduleWidgetWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         SourceInitialized += (_, _) =>
         {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
             ConfigureDwmRoundedGlassSurface();
+            EnsureWindowMessageHook(handle);
             ApplyOpacityAndBackdrop();
             ApplyAutoHideVisualState();
             ApplyTargetMonitorBounds();
@@ -585,11 +590,8 @@ internal sealed class ScheduleWidgetWindow : Window
         if (WindowState == WindowState.Maximized)
             WindowState = WindowState.Normal;
         ResizeMode = ResizeMode.NoResize;
-        // Medium Detail is large enough to get in the way, so it stays in the normal
-        // z-order even while a settings preview is active. Essential/Minimalist
-        // follow the user's "always on top" option.
         bool alwaysOnTop = _previewAlwaysOnTop ?? _settings.WidgetAlwaysOnTop;
-        Topmost = !_taskbarDashboard && !IsDetailMode && alwaysOnTop;
+        Topmost = !_taskbarDashboard && alwaysOnTop;
         Width = requestedWidth;
         Height = requestedHeight;
         Background = System.Windows.Media.Brushes.Transparent;
@@ -782,6 +784,7 @@ internal sealed class ScheduleWidgetWindow : Window
             : _frame;
         _frame.MouseLeftButtonDown += (_, e) =>
         {
+            if (ClickThrough || _autoHidden) return;
             if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not Button)
             {
                 DragMove();
@@ -942,11 +945,33 @@ internal sealed class ScheduleWidgetWindow : Window
         ApplyClickThrough();
     }
 
+    /// <summary>Installs the hit-test hook once after the window handle exists.</summary>
+    private void EnsureWindowMessageHook(IntPtr handle)
+    {
+        if (_windowMessageHookInstalled || handle == IntPtr.Zero) return;
+        HwndSource? source = HwndSource.FromHwnd(handle) ?? PresentationSource.FromVisual(this) as HwndSource;
+        if (source is null) return;
+        source.AddHook(WidgetWindowMessage);
+        _windowMessageHookInstalled = true;
+    }
+
+    /// <summary>Lets non-layered DWM glass windows pass hit tests through while click-through or auto-hidden.</summary>
+    private IntPtr WidgetWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmNcHitTest && (ClickThrough || _autoHidden))
+        {
+            handled = true;
+            return new IntPtr(HtTransparent);
+        }
+        return IntPtr.Zero;
+    }
+
     /// <summary>Adds or removes WS_EX_TRANSPARENT so clicks pass through the widget without changing its appearance.</summary>
     private void ApplyClickThrough()
     {
         IntPtr handle = new WindowInteropHelper(this).Handle;
         if (handle == IntPtr.Zero) return;
+        EnsureWindowMessageHook(handle);
         long style = GetWindowLongPtr(handle, GwlExStyle).ToInt64();
         bool passThrough = ClickThrough || _autoHidden;
         long updated = passThrough ? style | WsExTransparent : style & ~WsExTransparent;

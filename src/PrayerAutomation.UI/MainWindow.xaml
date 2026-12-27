@@ -947,7 +947,7 @@
                                             </ComboBox>
                                             <TextBlock Style="{StaticResource FormHelpText}" Text="Posisi yang dipilih berlaku untuk semua tampilan widget desktop." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,2" />
                                             <TextBlock Text="Opsi widget" Style="{StaticResource FieldLabel}" Margin="3,8,3,2" />
-                                            <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Berlaku untuk Lengkap dan Ringkas. Tampilan Rinci tidak selalu di atas karena ukurannya besar.">
+                                            <CheckBox Name="WidgetAlwaysOnTopCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Berlaku untuk semua tampilan widget desktop.">
                                                 <TextBlock Style="{StaticResource FormCheckBoxText}" Text="Selalu di atas jendela lain" />
                                             </CheckBox>
                                             <CheckBox Name="WidgetClickThroughCheckBox" Checked="WidgetPreviewOptions_Changed" Unchecked="WidgetPreviewOptions_Changed" Margin="3,2,3,3" ToolTip="Widget tetap terlihat saat Anda mengeklik jendela di belakangnya. Opsi ini bisa dimatikan dari Pengaturan atau menu ikon aplikasi.">
