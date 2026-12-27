@@ -1020,6 +1020,13 @@ Assert(widgetSource.Contains("IsVisible && !_autoHidden && handle != IntPtr.Zero
        widgetSource.Contains("ShowWindow(handle, SwHide);", StringComparison.Ordinal) &&
        widgetSource.Contains("ShowWindow(handle, SwShowNoActivate);", StringComparison.Ordinal),
     "Desktop widget auto-hide must hide the native DWM Acrylic window and restore it on reveal, so no rectangular blur stays behind.");
+Assert(widgetSource.Contains("Topmost = !_taskbarDashboard && alwaysOnTop;", StringComparison.Ordinal) &&
+       !widgetSource.Contains("!IsDetailMode && alwaysOnTop", StringComparison.Ordinal) &&
+       widgetSource.Contains("WidgetWindowMessage", StringComparison.Ordinal) &&
+       widgetSource.Contains("return new IntPtr(HtTransparent);", StringComparison.Ordinal) &&
+       codeBehind.Contains("WidgetAlwaysOnTopCheckBox.IsEnabled = true;", StringComparison.Ordinal) &&
+       !codeBehind.Contains("WidgetAlwaysOnTopCheckBox.IsEnabled = !isDetailMode", StringComparison.Ordinal),
+    "Desktop widgets must allow always-on-top in Detail mode and route click-through with HTTRANSPARENT so non-layered DWM glass windows stop dragging and pass clicks through.");
 string glassAppSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "App.xaml.cs"));
 Assert(glassAppSource.Contains("_taskbarWidget?.ApplyTaskbarOpacityPreview(normalizedOpacity);", StringComparison.Ordinal) &&
        glassAppSource.Contains("_taskbarWidget?.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);", StringComparison.Ordinal),

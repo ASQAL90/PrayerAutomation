@@ -1203,8 +1203,6 @@ internal static class WidgetSettingsInteractionSmoke
             "Changing widget appearance must update the existing actual widget, not a separate imitation.");
         Assert(fixture.WidgetMode == "detail" && fixture.Widget.Height >= 300,
             "Selecting Medium detail must change the actual widget immediately before Save.");
-        Assert(!widget.Topmost,
-            "Medium Detail must stay in the normal z-order even while a settings preview is active.");
         Rect workArea = SystemParameters.WorkArea;
         // Production places the widget with a 4 DIP margin (ScheduleWidgetWindow.cs).
         double scale = VisualTreeHelper.GetDpi(widget).DpiScaleX;
@@ -1226,8 +1224,14 @@ internal static class WidgetSettingsInteractionSmoke
         Window widget = fixture.Widget;
         Assert(fixture.WidgetMode == "detail" && widget.ResizeMode == ResizeMode.NoResize,
             "Medium Detail must be a fixed-size window without a resize grip.");
-        Assert(!fixture.Field<CheckBox>("WidgetAlwaysOnTopCheckBox").IsEnabled,
-            "The always-on-top option must be disabled for Medium Detail.");
+        CheckBox alwaysOnTop = fixture.Field<CheckBox>("WidgetAlwaysOnTopCheckBox");
+        Assert(alwaysOnTop.IsEnabled,
+            "The always-on-top option must remain available for Medium Detail.");
+        bool alwaysOnTopBefore = alwaysOnTop.IsChecked == true;
+        alwaysOnTop.IsChecked = !alwaysOnTopBefore;
+        Pump();
+        alwaysOnTop.IsChecked = alwaysOnTopBefore;
+        Pump();
         Assert(!fixture.Field<CheckBox>("WidgetAutoHideCheckBox").IsEnabled,
             "The hover auto-hide option must be disabled for Medium Detail.");
         double width = widget.Width;
@@ -1256,21 +1260,31 @@ internal static class WidgetSettingsInteractionSmoke
         double opacityBefore = widget.Opacity;
         Assert(handle != IntPtr.Zero, "The click-through test requires a created widget window.");
         Assert(!HasTransparentStyle(handle), "A new widget must not start click-through.");
-        fixture.Field<CheckBox>("WidgetClickThroughCheckBox").IsChecked = true;
+        Assert(HitTestTransparent(handle) == false, "A new widget must receive normal hit tests.");
+        foreach (string mode in new[] { "essential", "minimalist", "detail" })
+        {
+            fixture.Select("WidgetModeBox", mode);
+            Pump();
+            CheckBox clickThrough = fixture.Field<CheckBox>("WidgetClickThroughCheckBox");
+            clickThrough.IsChecked = true;
+            Pump();
+            handle = new WindowInteropHelper(widget).Handle;
+            Assert(HasTransparentStyle(handle) && HitTestTransparent(handle),
+                $"Enabling click-through in {mode} mode must add WS_EX_TRANSPARENT and return HTTRANSPARENT for real hit tests.");
+            // Fixture.Prepare() makes the widget inert (Opacity=0, IsHitTestVisible=false), so
+            // compare against the value captured before the toggle instead of assuming 1.
+            Assert(Math.Abs(widget.Opacity - opacityBefore) < 1e-9,
+                $"Click-through must not fade the widget; opacity and the solid panel stay unchanged: mode={mode} before={opacityBefore} after={widget.Opacity}.");
+            clickThrough.IsChecked = false;
+            Pump();
+            Assert(!HasTransparentStyle(handle) && !HitTestTransparent(handle),
+                $"Disabling click-through in {mode} mode must remove WS_EX_TRANSPARENT and restore normal hit tests.");
+        }
+        fixture.Select("WidgetModeBox", "essential");
         Pump();
-        Assert(HasTransparentStyle(handle),
-            "Enabling click-through must add WS_EX_TRANSPARENT to the real widget window.");
-        // Fixture.Prepare() makes the widget inert (Opacity=0, IsHitTestVisible=false), so
-        // compare against the value captured before the toggle instead of assuming 1.
-        Assert(Math.Abs(widget.Opacity - opacityBefore) < 1e-9,
-            $"Click-through must not fade the widget; opacity and the solid panel stay unchanged: before={opacityBefore} after={widget.Opacity}.");
         Assert(fixture.Field<CheckBox>("WidgetAutoHideCheckBox").IsEnabled,
             "The hover auto-hide option must be available for Essential mode.");
-        fixture.Field<CheckBox>("WidgetClickThroughCheckBox").IsChecked = false;
-        Pump();
-        Assert(!HasTransparentStyle(handle),
-            "Disabling click-through must remove WS_EX_TRANSPARENT from the real widget window.");
-        Console.WriteLine("WIDGET_CLICK_THROUGH PASS: WS_EX_TRANSPARENT applied and removed, opacity unchanged.");
+        Console.WriteLine("WIDGET_CLICK_THROUGH PASS: WS_EX_TRANSPARENT and HTTRANSPARENT applied/removed in all modes, opacity unchanged.");
     }
 
     /// <summary>Verifies plain transparency uses a layered surface and the close button stays flat and option-aware.</summary>
@@ -1379,6 +1393,12 @@ internal static class WidgetSettingsInteractionSmoke
     private static bool HasTransparentStyle(IntPtr handle) =>
         (GetWindowLongPtr(handle, GwlExStyle).ToInt64() & WsExTransparent) != 0;
 
+    /// <summary>Checks whether a real window hit test is routed to the window underneath.</summary>
+    /// <param name="handle">Window handle.</param>
+    /// <returns>True when WM_NCHITTEST returns HTTRANSPARENT.</returns>
+    private static bool HitTestTransparent(IntPtr handle) =>
+        SendMessage(handle, WmNcHitTest, IntPtr.Zero, IntPtr.Zero).ToInt64() == -1;
+
     /// <summary>Reads a window-long attribute, using the 64-bit or 32-bit entry point as appropriate.</summary>
     /// <param name="handle">Window handle.</param>
     /// <param name="index">GWL_* index.</param>
@@ -1387,11 +1407,15 @@ internal static class WidgetSettingsInteractionSmoke
         ? GetWindowLongPtrW(handle, index) : new IntPtr(GetWindowLongW(handle, index));
 
     private const int GwlExStyle = -20;
+    private const int WmNcHitTest = 0x0084;
     private const long WsExTransparent = 0x00000020;
 
     /// <summary>Reads a 64-bit window-long attribute.</summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtrW(IntPtr handle, int index);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>Reads a 32-bit window-long attribute.</summary>
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
