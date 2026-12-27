@@ -63,7 +63,6 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private IntPtr _trackedHost, _eventHook, _foregroundHook;
     private TaskbarStructureWatch? _structureWatch;
-    private int _structureWatchGeneration;
     private long _captureVersion;
     private bool _hostGeometryKnown;
     private long _lastLayoutVerifiedTicks;
@@ -797,23 +796,13 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         _eventHook = _foregroundHook = IntPtr.Zero;
         _structureWatch?.Dispose();
         _structureWatch = null;
-        int generation = ++_structureWatchGeneration;
         _trackedHost = host;
         if (host == IntPtr.Zero) return;
-        TaskbarStructureWatch.AttachWhenReady(host, _dispatcher, () =>
+        _structureWatch = TaskbarStructureWatch.TryAttach(host, _dispatcher, () =>
         {
             if (_disposed) return;
             _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             RequestCapture();
-        }, watch =>
-        {
-            if (_disposed || generation != _structureWatchGeneration || _trackedHost != host)
-            {
-                watch?.Dispose();
-                return;
-            }
-            _structureWatch?.Dispose();
-            _structureWatch = watch;
         });
         TaskbarPanelLayout.Native.GetWindowThreadProcessId(host, out uint process);
         if (process != 0)
