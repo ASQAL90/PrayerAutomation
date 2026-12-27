@@ -542,6 +542,24 @@ TaskbarHostCandidate secondary = Candidate(202, "Shell_SecondaryTrayWnd");
     rejected.RecordEmbeddedFailure(TaskbarAttachFailure.Rejected);
     Assert(rejected.DesiredRenderer == TaskbarRendererKind.Overlay,
         "Auto fallback must stay per host until the host handle changes.");
+
+    var acrylicAuto = new TaskbarHostModeState(TaskbarHostMode.Auto);
+    acrylicAuto.SetAcrylicOverlayPreference(true);
+    Assert(acrylicAuto.DesiredRenderer == TaskbarRendererKind.Overlay,
+        "Auto mode must use the top-level overlay when Acrylic is active so blur can render on the taskbar panel.");
+    acrylicAuto.SetAcrylicOverlayPreference(false);
+    Assert(acrylicAuto.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "Turning Acrylic off in Auto mode must return to the embedded surface when the host allows it.");
+
+    var acrylicEmbedded = new TaskbarHostModeState(TaskbarHostMode.Embedded);
+    acrylicEmbedded.SetAcrylicOverlayPreference(true);
+    Assert(acrylicEmbedded.DesiredRenderer == TaskbarRendererKind.Embedded,
+        "Explicit Inside taskbar mode must stay embedded even when Acrylic requests a top-level overlay.");
+
+    var acrylicOverlay = new TaskbarHostModeState(TaskbarHostMode.Overlay);
+    acrylicOverlay.SetAcrylicOverlayPreference(false);
+    Assert(acrylicOverlay.DesiredRenderer == TaskbarRendererKind.Overlay,
+        "Explicit overlay mode must stay overlay regardless of the effect preference.");
 }
 
 {

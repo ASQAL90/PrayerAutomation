@@ -21,6 +21,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
     private string _backgroundCustomColor = string.Empty;
     private string _backgroundEffect = WidgetColorSettingsLogic.BackgroundEffectAuto;
     private TaskbarUiTimingAccumulator? _timing;
+    private TaskbarPanelSnapshot? _lastSnapshot;
     private bool _unsupported;
     private bool _disposed;
 
@@ -52,12 +53,16 @@ internal sealed class TaskbarHostRenderer : IDisposable
     /// <param name="capture">Host-specific taskbar capture callback.</param>
     /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
     /// <param name="content">Initial shared countdown content.</param>
+    /// <param name="backgroundEffect">Initial configured background effect token.</param>
     internal TaskbarHostRenderer(IntPtr host, TaskbarHostMode hostMode, Action openDetail,
         Action<string>? publishStatus, Action<TaskbarDiagnosticEvent>? publishDiagnostic,
-        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content)
+        Func<IntPtr, Task<TaskbarPanelSnapshot>> capture, Dispatcher dispatcher, TaskbarPanelContent content,
+        string backgroundEffect = WidgetColorSettingsLogic.BackgroundEffectAuto)
     {
         _host = host;
+        _backgroundEffect = WidgetColorSettingsLogic.NormalizeBackgroundEffect(backgroundEffect);
         _modeState = new TaskbarHostModeState(hostMode);
+        _modeState.SetAcrylicOverlayPreference(ShouldPreferOverlay(_backgroundEffect));
         _openDetail = openDetail;
         _publishStatus = publishStatus;
         _publishDiagnostic = publishDiagnostic;
@@ -109,6 +114,8 @@ internal sealed class TaskbarHostRenderer : IDisposable
     {
         if (_disposed) return;
         _backgroundEffect = WidgetColorSettingsLogic.NormalizeBackgroundEffect(effect);
+        _modeState.SetAcrylicOverlayPreference(ShouldPreferOverlay(_backgroundEffect));
+        EnsureRenderer();
         _renderer?.ApplyBackgroundEffect(_backgroundEffect);
     }
 
@@ -120,15 +127,34 @@ internal sealed class TaskbarHostRenderer : IDisposable
         _renderer?.Tick();
     }
 
-    /// <summary>Creates the renderer selected by the current per-host policy.</summary>
+    /// <summary>True when the active effect needs the top-level overlay so Windows can render Acrylic blur.</summary>
+    private static bool ShouldPreferOverlay(string effect) =>
+        WidgetColorSettingsLogic.IsAcrylicActive(effect, WidgetGlassBackdrop.IsAvailable());
+
+    /// <summary>Remembers the latest host snapshot before a renderer switch reuses it immediately.</summary>
+    private async Task<TaskbarPanelSnapshot> CaptureTrackedAsync(IntPtr ownChild)
+    {
+        TaskbarPanelSnapshot snapshot = await _capture(ownChild).ConfigureAwait(false);
+        Volatile.Write(ref _lastSnapshot, snapshot);
+        return snapshot;
+    }
+
+    /// <summary>Creates or replaces the renderer selected by the current per-host policy.</summary>
     private void EnsureRenderer()
     {
-        if (_disposed || _renderer is not null || _unsupported) return;
+        if (_disposed || _unsupported) return;
         TaskbarRendererKind desired = _modeState.DesiredRenderer;
+        TaskbarPanelSnapshot? pending = null;
+        if (_renderer is not null && _renderer.Kind != desired)
+        {
+            pending = Volatile.Read(ref _lastSnapshot);
+            DisposeRenderer();
+        }
+        if (_renderer is not null) return;
         if (desired == TaskbarRendererKind.Embedded)
         {
             _renderer = new TaskbarEmbeddedHostRenderer(_host, _openDetail, _publishStatus,
-                _publishDiagnostic, _capture, _dispatcher, _content, OnEmbeddedAttachFailure, OnEmbeddedAttached)
+                _publishDiagnostic, CaptureTrackedAsync, _dispatcher, _content, OnEmbeddedAttachFailure, OnEmbeddedAttached)
             {
                 Timing = _timing
             };
@@ -136,15 +162,21 @@ internal sealed class TaskbarHostRenderer : IDisposable
         else
         {
             _renderer = new TaskbarOverlayHostRenderer(_host, _openDetail, _publishStatus,
-                _publishDiagnostic, _capture, _dispatcher, _content)
+                _publishDiagnostic, CaptureTrackedAsync, _dispatcher, _content)
             {
                 Timing = _timing
             };
         }
-        _renderer?.ApplyOpacity(_opacityPercent);
-        _renderer?.ApplyTextAppearance(_textMode, _textColor);
-        _renderer?.ApplyBackgroundAppearance(_backgroundMode, _backgroundCustomColor);
-        _renderer?.ApplyBackgroundEffect(_backgroundEffect);
+        ITaskbarHostRenderer created = _renderer;
+        created.ApplyOpacity(_opacityPercent);
+        created.ApplyTextAppearance(_textMode, _textColor);
+        created.ApplyBackgroundAppearance(_backgroundMode, _backgroundCustomColor);
+        created.ApplyBackgroundEffect(_backgroundEffect);
+        if (pending is null) return;
+        _dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_disposed && ReferenceEquals(_renderer, created)) created.TryApplySnapshot(pending);
+        }));
     }
 
     /// <summary>Records a verified embedded attachment and clears transient counters.</summary>
@@ -192,7 +224,7 @@ internal sealed class TaskbarHostRenderer : IDisposable
         DisposeRenderer();
         if (_disposed) return;
         var overlay = new TaskbarOverlayHostRenderer(_host, _openDetail, _publishStatus,
-            _publishDiagnostic, _capture, _dispatcher, _content,
+            _publishDiagnostic, CaptureTrackedAsync, _dispatcher, _content,
             activeStatus: TaskbarWidgetSupport.EmbeddedFallbackStatus)
         {
             Timing = _timing
