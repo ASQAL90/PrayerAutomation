@@ -302,6 +302,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         if (!active && _glassActive) WidgetGlassBackdrop.Clear(_source.Handle);
         _glassActive = active;
         _visual.SetBackdropActive(active);
+        WidgetGlassBackdrop.FlushComposition();
     }
 
     /// <summary>Processes capture completion for this host.</summary>

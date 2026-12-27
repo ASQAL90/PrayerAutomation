@@ -113,19 +113,60 @@ internal sealed class ScheduleWidgetWindow : Window
     {
     }
 
+    /// <summary>Initializes a desktop widget with an explicit effective background effect.</summary>
+    /// <param name="settings">Application settings.</param>
+    /// <param name="initialBackgroundEffect">Effective background effect (auto, acrylic, or plain).</param>
+    internal ScheduleWidgetWindow(AppSettings settings, string initialBackgroundEffect)
+        : this(settings, false, null, initialBackgroundEffect)
+    {
+    }
+
+    /// <summary>Initializes a secondary-monitor widget with an explicit effective background effect.</summary>
+    /// <param name="settings">Application settings.</param>
+    /// <param name="targetMonitor">Monitor that hosts this independent widget window.</param>
+    /// <param name="initialBackgroundEffect">Effective background effect (auto, acrylic, or plain).</param>
+    internal ScheduleWidgetWindow(AppSettings settings, DesktopWidgetMonitor targetMonitor, string initialBackgroundEffect)
+        : this(settings, false, targetMonitor, initialBackgroundEffect)
+    {
+    }
+
+    /// <summary>Initializes the taskbar dashboard with an explicit effective background effect.</summary>
+    /// <param name="settings">Application settings.</param>
+    /// <param name="taskbarDashboard">True to act as the taskbar dashboard (hidden instead of closed).</param>
+    /// <param name="initialBackgroundEffect">Effective background effect (auto, acrylic, or plain).</param>
+    internal ScheduleWidgetWindow(AppSettings settings, bool taskbarDashboard, string initialBackgroundEffect)
+        : this(settings, taskbarDashboard, null, initialBackgroundEffect)
+    {
+    }
+
+    /// <summary>True when the selected effect cannot use the DWM Acrylic glass surface and needs a layered WPF surface.</summary>
+    /// <param name="effect">Background effect token: auto, acrylic, or plain.</param>
+    /// <returns>True when the widget window must use AllowsTransparency for per-pixel alpha.</returns>
+    internal static bool RequiresLayeredSurface(string? effect)
+    {
+        if (!WidgetTextColorLogic.WantsAcrylic(effect)) return true;
+        if (!WidgetGlassBackdrop.IsAvailable()) return true;
+        Version version = Environment.OSVersion.Version;
+        return !WidgetGlassLogic.SupportsDwmRoundedGlass(version.Major, version.Minor, version.Build);
+    }
+
+    /// <summary>True when this window uses the layered WPF transparency surface instead of DWM Acrylic glass.</summary>
+    internal bool UsesLayeredSurface => !_dwmRoundedGlass;
+
     /// <summary>Initializes the widget with an optional secondary monitor target.</summary>
     /// <param name="settings">Application settings.</param>
     /// <param name="taskbarDashboard">True to act as the taskbar dashboard (hidden instead of closed).</param>
     /// <param name="targetMonitor">Secondary monitor target, or null for the primary desktop path.</param>
-    private ScheduleWidgetWindow(AppSettings settings, bool taskbarDashboard, DesktopWidgetMonitor? targetMonitor)
+    /// <param name="initialBackgroundEffect">Optional effective effect overriding the saved setting at construction.</param>
+    private ScheduleWidgetWindow(AppSettings settings, bool taskbarDashboard, DesktopWidgetMonitor? targetMonitor,
+        string? initialBackgroundEffect = null)
     {
         _settings = settings;
         _settings.Normalize();
         _taskbarDashboard = taskbarDashboard;
         _targetMonitor = targetMonitor;
-        _dwmRoundedGlass = WidgetGlassBackdrop.IsAvailable() &&
-            WidgetGlassLogic.SupportsDwmRoundedGlass(Environment.OSVersion.Version.Major,
-                Environment.OSVersion.Version.Minor, Environment.OSVersion.Version.Build);
+        string defaultEffect = taskbarDashboard ? _settings.TaskbarWidgetBackgroundEffect : _settings.WidgetBackgroundEffect;
+        _dwmRoundedGlass = !RequiresLayeredSurface(initialBackgroundEffect ?? defaultEffect);
         Title = AppBranding.DisplayName + " — Jadwal";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = !_dwmRoundedGlass;
@@ -248,6 +289,8 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <summary>True when the thin Essential/Minimalist widget hides while the cursor is near it.</summary>
     private bool AutoHideOnHover => !_taskbarDashboard && !IsDetailMode &&
         (_previewAutoHideOnHover ?? _settings.WidgetAutoHideOnHover);
+    /// <summary>True when the desktop widget close button is usable; hidden for click-through or hover auto-hide.</summary>
+    private bool ShowCloseButton => _taskbarDashboard || (!ClickThrough && !AutoHideOnHover);
     /// <summary>Effective desktop widget background opacity percentage.</summary>
     private int WidgetOpacityPercent => _taskbarDashboard
         ? WidgetSettingsLogic.NormalizeOpacityPercent(_previewOpacityPercent ?? _settings.TaskbarWidgetOpacityPercent)
@@ -589,6 +632,8 @@ internal sealed class ScheduleWidgetWindow : Window
             Background = System.Windows.Media.Brushes.Transparent,
             Foreground = _activeSecondaryBrush,
             BorderThickness = new Thickness(0),
+            Template = CreateFlatCloseButtonTemplate(),
+            Visibility = ShowCloseButton ? Visibility.Visible : Visibility.Collapsed,
             VerticalAlignment = IsDetailMode ? VerticalAlignment.Top : VerticalAlignment.Center
         };
         AutomationProperties.SetName(hideButton, "Sembunyikan widget jadwal");
@@ -862,7 +907,11 @@ internal sealed class ScheduleWidgetWindow : Window
         }
         if (_dwmRoundedGlass && _nativeHidden && IsVisible)
         {
-            if (handle != IntPtr.Zero) ShowWindow(handle, SwShowNoActivate);
+            if (handle != IntPtr.Zero)
+            {
+                ShowWindow(handle, SwShowNoActivate);
+                _frame?.InvalidateVisual();
+            }
             _nativeHidden = false;
         }
         bool wantsAcrylic = WidgetTextColorLogic.WantsAcrylic(EffectiveBackgroundEffect);
@@ -874,7 +923,9 @@ internal sealed class ScheduleWidgetWindow : Window
         _frame.Background = glass
             ? System.Windows.Media.Brushes.Transparent
             : ApplyFrameOpacity(FrozenBrush(ResolveActiveBackgroundColor()));
+        if (!glass) _frame.InvalidateVisual();
         ApplyWindowOpacity();
+        WidgetGlassBackdrop.FlushComposition();
     }
 
     /// <summary>Keeps the window and its text fully opaque while only the background responds to the opacity slider; auto-hide stays fully transparent in the layered fallback.</summary>
@@ -1031,6 +1082,42 @@ internal sealed class ScheduleWidgetWindow : Window
         if (handle == IntPtr.Zero) return;
         SetWindowPos(handle, IntPtr.Zero, _targetLeft, _targetTop, _targetWidth, _targetHeight,
             SwpNoZOrder | SwpNoActivate);
+    }
+
+    /// <summary>Builds a flat, bevel-free close button template that stays flat in every theme, including Classic.</summary>
+    /// <returns>Control template with transparent background and subtle hover/pressed overlay.</returns>
+    private static ControlTemplate CreateFlatCloseButtonTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
+        chrome.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        chrome.SetValue(Border.BorderThicknessProperty, new Thickness(0));
+        chrome.SetValue(Border.SnapsToDevicePixelsProperty, true);
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        presenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, false);
+        presenter.SetValue(System.Windows.Documents.TextElement.ForegroundProperty,
+            new TemplateBindingExtension(Control.ForegroundProperty));
+        presenter.SetValue(System.Windows.Documents.TextElement.FontSizeProperty,
+            new TemplateBindingExtension(Control.FontSizeProperty));
+        presenter.SetValue(System.Windows.Documents.TextElement.FontWeightProperty,
+            new TemplateBindingExtension(Control.FontWeightProperty));
+        chrome.AppendChild(presenter);
+        template.VisualTree = chrome;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty,
+            FrozenBrush(Color.FromArgb(30, 0, 0, 0)), "Chrome"));
+        var pressed = new Trigger
+        {
+            Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty,
+            Value = true
+        };
+        pressed.Setters.Add(new Setter(Border.BackgroundProperty,
+            FrozenBrush(Color.FromArgb(56, 0, 0, 0)), "Chrome"));
+        template.Triggers.Add(hover);
+        template.Triggers.Add(pressed);
+        return template;
     }
 
     /// <summary>Returns the requested window width for a widget mode.</summary>

@@ -38,6 +38,7 @@ internal static class WidgetSettingsInteractionSmoke
             VerifyAppearanceChangesOnActualWidget(fixture);
             VerifyDetailWidgetStaysFixedSize(fixture);
             VerifyClickThroughToggle(fixture);
+            VerifyPlainTransparencyAndCloseButtonRules(fixture);
             VerifyCancelRestoresSavedAppearance(fixture);
             VerifyCloseToTrayRestoresSavedAppearance(fixture);
             VerifyTemporaryVisibilityRestoresPriorVisibility(fixture);
@@ -1271,6 +1272,106 @@ internal static class WidgetSettingsInteractionSmoke
             "Disabling click-through must remove WS_EX_TRANSPARENT from the real widget window.");
         Console.WriteLine("WIDGET_CLICK_THROUGH PASS: WS_EX_TRANSPARENT applied and removed, opacity unchanged.");
     }
+
+    /// <summary>Verifies plain transparency uses a layered surface and the close button stays flat and option-aware.</summary>
+    /// <param name="fixture">Fixture under test.</param>
+    private static void VerifyPlainTransparencyAndCloseButtonRules(Fixture fixture)
+    {
+        fixture.Select("ThemeBox", "light");
+        fixture.Field<CheckBox>("WidgetClickThroughCheckBox").IsChecked = false;
+        fixture.Field<CheckBox>("WidgetAutoHideCheckBox").IsChecked = false;
+        Pump();
+        Assert(FindWidgetCloseButton(fixture.Widget).Visibility == Visibility.Visible,
+            "The desktop widget close button must be visible when click-through and hover auto-hide are both off.");
+        fixture.Field<CheckBox>("WidgetClickThroughCheckBox").IsChecked = true;
+        Pump();
+        Assert(FindWidgetCloseButton(fixture.Widget).Visibility == Visibility.Collapsed,
+            "Click-through must hide the desktop widget close button because it cannot be clicked.");
+        fixture.Field<CheckBox>("WidgetClickThroughCheckBox").IsChecked = false;
+        fixture.Field<CheckBox>("WidgetAutoHideCheckBox").IsChecked = true;
+        Pump();
+        Assert(FindWidgetCloseButton(fixture.Widget).Visibility == Visibility.Collapsed,
+            "Hover auto-hide must hide the desktop widget close button because the cursor hides the widget first.");
+        fixture.Field<CheckBox>("WidgetAutoHideCheckBox").IsChecked = false;
+        Pump();
+        Assert(FindWidgetCloseButton(fixture.Widget).Visibility == Visibility.Visible,
+            "The close button must return when both options are off.");
+        fixture.Select("ThemeBox", "classic");
+        Pump();
+        Button classicClose = FindWidgetCloseButton(fixture.Widget);
+        classicClose.ApplyTemplate();
+        Assert(VisualDescendants(classicClose).OfType<Border>().All(border => border.BorderThickness == default),
+            "The Classic-theme widget close button must be flat and must not render 3D bevel borders.");
+
+        InvokeButton(fixture, "WidgetColorSettingsButton");
+        fixture.Select("OverlayEffectBox", "plain");
+        Slider overlayOpacity = fixture.Field<Slider>("OverlayOpacitySlider");
+        overlayOpacity.Value = 30;
+        Pump();
+        Window plainWidget = fixture.Widget;
+        Assert(plainWidget.AllowsTransparency,
+            "Plain transparent widget mode must use the layered WPF surface so opacity changes composite with the desktop.");
+        Border frame = (Border)plainWidget.GetType().GetField("_frame", I)!.GetValue(plainWidget)!;
+        Assert(frame.Background is SolidColorBrush plainBrush && Math.Abs(plainBrush.Opacity - 0.3) < 0.02,
+            "Plain transparent at 30% must apply 30% alpha to the widget frame background immediately.");
+        MethodInfo setAutoHidden = plainWidget.GetType().GetMethod("SetAutoHidden", I)!;
+        for (int cycle = 0; cycle < 4; cycle++)
+        {
+            setAutoHidden.Invoke(plainWidget, [true]);
+            Pump();
+            Assert((bool)plainWidget.GetType().GetField("_autoHidden", I)!.GetValue(plainWidget)! &&
+                   !(bool)plainWidget.GetType().GetField("_nativeHidden", I)!.GetValue(plainWidget)! &&
+                   frame.Background is SolidColorBrush hiddenBrush && Math.Abs(hiddenBrush.Opacity - 0.3) < 0.02,
+                "Authiding the plain layered widget must stay on the WPF surface without native HWND hiding and keep the frame alpha.");
+            setAutoHidden.Invoke(plainWidget, [false]);
+            Pump();
+            Assert(!(bool)plainWidget.GetType().GetField("_autoHidden", I)!.GetValue(plainWidget)! &&
+                   !(bool)plainWidget.GetType().GetField("_nativeHidden", I)!.GetValue(plainWidget)! &&
+                   frame.Background is SolidColorBrush afterBrush && Math.Abs(afterBrush.Opacity - 0.3) < 0.02,
+                "Revealing the plain widget repeatedly must restore the WPF visible state and keep the 30% frame alpha.");
+        }
+        fixture.Select("OverlayEffectBox", "auto");
+        Pump();
+        InvokeButton(fixture, "OverlayCancelButton");
+        Pump();
+        fixture.Select("ThemeBox", "light");
+        Pump();
+        object dashboardSettings = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(fixture.Settings, fixture.SettingsType), fixture.SettingsType)!;
+        fixture.SettingsType.GetProperty("TaskbarWidgetBackgroundEffect")!.SetValue(dashboardSettings, "plain");
+        fixture.SettingsType.GetProperty("TaskbarWidgetOpacityPercent")!.SetValue(dashboardSettings, 30);
+        fixture.SettingsType.GetProperty("WidgetClickThrough")!.SetValue(dashboardSettings, true);
+        fixture.SettingsType.GetProperty("WidgetAutoHideOnHover")!.SetValue(dashboardSettings, true);
+        Type productWidgetType = typeof(ProductUi::PrayerAutomation.UI.App).Assembly
+            .GetType("PrayerAutomation.UI.ScheduleWidgetWindow", true)!;
+        var dashboard = (Window)productWidgetType.GetConstructor(I, null,
+            [fixture.SettingsType, typeof(bool), typeof(string)], null)!.Invoke([dashboardSettings, true, "plain"]);
+        try
+        {
+            dashboard.Show();
+            Pump();
+            Border dashboardFrame = (Border)dashboard.GetType().GetField("_frame", I)!.GetValue(dashboard)!;
+            Assert(dashboard.AllowsTransparency && dashboardFrame.Background is SolidColorBrush dashboardBrush &&
+                   Math.Abs(dashboardBrush.Opacity - 0.3) < 0.02,
+                "Plain transparent taskbar dashboard must use the layered WPF surface and apply the 30% taskbar opacity immediately.");
+            Assert(FindWidgetCloseButton(dashboard).Visibility == Visibility.Visible,
+                "The taskbar dashboard must keep its close button visible even when desktop click-through or hover auto-hide is enabled.");
+        }
+        finally
+        {
+            productWidgetType.GetMethod("ClosePermanently", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .Invoke(dashboard, null);
+            Pump();
+        }
+        Console.WriteLine("WIDGET_PLAIN_SURFACE_AND_CLOSE_BUTTON PASS: layered plain opacity, taskbar dashboard plain surface and close button, repeated auto-hide, flat Classic close button, option-aware visibility.");
+    }
+
+    /// <summary>Finds the widget hide/close button in the real visual tree.</summary>
+    /// <param name="window">Widget window.</param>
+    /// <returns>The close button.</returns>
+    private static Button FindWidgetCloseButton(Window window) =>
+        VisualDescendants(window).OfType<Button>().Single(button =>
+            (AutomationProperties.GetName(button) ?? "").Contains("Sembunyikan widget", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Checks whether the window has the WS_EX_TRANSPARENT extended style.</summary>
     /// <param name="handle">Window handle.</param>
