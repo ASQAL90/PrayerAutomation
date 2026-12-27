@@ -33,8 +33,6 @@ internal interface ITaskbarHostRenderer : IDisposable
     void ApplyBackgroundEffect(string effect);
     /// <summary>Processes capture scheduling/completion for this host.</summary>
     void Tick();
-    /// <summary>Notifies the active renderer that the taskbar structure changed outside shell events.</summary>
-    void NotifyLayoutChanged();
     /// <summary>Applies a capture snapshot and returns false only when a window operation failed.</summary>
     /// <param name="snapshot">Capture result to apply.</param>
     bool TryApplySnapshot(TaskbarPanelSnapshot snapshot);
@@ -1133,14 +1131,6 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         WriteDiagnostic(TaskbarDiagnosticEvents.Hide(effectiveReason));
         RemoveChild();
         return false;
-    }
-
-    /// <summary>Requests a fresh capture after the taskbar structure changed outside shell events.</summary>
-    public void NotifyLayoutChanged()
-    {
-        if (_disposed) return;
-        _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
-        RequestCapture();
     }
 
     /// <summary>Releases the embedded surface without disposing host hooks.</summary>
