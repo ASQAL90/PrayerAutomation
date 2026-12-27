@@ -497,15 +497,65 @@ public partial class App : Application
     internal bool IsScheduleWidgetVisible =>
         (_widget is not null && _widget.IsVisible) || _widgetMirrors.Any(mirror => mirror.IsVisible);
 
-    /// <summary>Returns the schedule widget, creating it if it does not exist.</summary>
+    /// <summary>Creates a desktop widget window with the currently effective background effect.</summary>
+    /// <returns>The new desktop widget window.</returns>
+    private ScheduleWidgetWindow CreateDesktopWidget() =>
+        new(Settings, EffectiveWidgetBackgroundEffect);
+
+    /// <summary>Creates a secondary-monitor widget window with the currently effective background effect.</summary>
+    /// <param name="target">Monitor that hosts the widget.</param>
+    /// <returns>The new mirror widget window.</returns>
+    private ScheduleWidgetWindow CreateMirrorWidget(DesktopWidgetMonitor target) =>
+        new(Settings, target, EffectiveWidgetBackgroundEffect);
+
+    /// <summary>Replaces the primary desktop widget when the effective effect changes between layered and DWM glass surfaces.</summary>
+    private void ReplacePrimaryWidget()
+    {
+        ScheduleWidgetWindow? old = _widget;
+        if (old is null) return;
+        bool visible = old.IsVisible;
+        double opacity = old.Opacity;
+        bool hitTestVisible = old.IsHitTestVisible;
+        bool topmost = old.Topmost;
+        bool showInTaskbar = old.ShowInTaskbar;
+        _widget = null;
+        old.HideRequested -= HideDesktopWidgets;
+        old.ClosePermanently();
+        ScheduleWidgetWindow replacement = CreateDesktopWidget();
+        _widget = replacement;
+        replacement.HideRequested += HideDesktopWidgets;
+        replacement.Closed += (_, _) => { if (ReferenceEquals(_widget, replacement)) _widget = null; };
+        ApplyWidgetPreviewOptions(replacement);
+        if (!visible) return;
+        bool showActivated = replacement.ShowActivated;
+        replacement.ShowActivated = false;
+        try { replacement.Show(); }
+        finally { replacement.ShowActivated = showActivated; }
+        replacement.Opacity = opacity;
+        replacement.IsHitTestVisible = hitTestVisible;
+        replacement.Topmost = topmost;
+        replacement.ShowInTaskbar = showInTaskbar;
+    }
+
+    /// <summary>Recreates the primary widget only when its composition surface no longer matches the effective effect.</summary>
+    private void EnsurePrimaryWidgetSurface()
+    {
+        if (_widget is null) return;
+        bool needsLayered = ScheduleWidgetWindow.RequiresLayeredSurface(EffectiveWidgetBackgroundEffect);
+        if (_widget.UsesLayeredSurface != needsLayered) ReplacePrimaryWidget();
+    }
+
+    /// <summary>Returns the schedule widget, creating or replacing it when its surface mode no longer matches.</summary>
     /// <returns>The schedule widget instance.</returns>
     private ScheduleWidgetWindow EnsureWidget()
     {
+        EnsurePrimaryWidgetSurface();
         if (_widget is null)
         {
-            _widget = new ScheduleWidgetWindow(Settings);
+            ScheduleWidgetWindow created = CreateDesktopWidget();
+            _widget = created;
             _widget.HideRequested += HideDesktopWidgets;
-            _widget.Closed += (_, _) => _widget = null;
+            _widget.Closed += (_, _) => { if (ReferenceEquals(_widget, created)) _widget = null; };
         }
         return _widget;
     }
@@ -591,10 +641,11 @@ public partial class App : Application
             .Where(monitor => !string.Equals(monitor.DeviceName, primary.Value.DeviceName,
                 StringComparison.OrdinalIgnoreCase))
             .ToArray();
+        bool needsLayered = ScheduleWidgetWindow.RequiresLayeredSurface(EffectiveWidgetBackgroundEffect);
         foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
         {
             if (targets.Any(target => string.Equals(target.DeviceName, mirror.TargetMonitorDeviceName,
-                    StringComparison.OrdinalIgnoreCase))) continue;
+                    StringComparison.OrdinalIgnoreCase)) && mirror.UsesLayeredSurface == needsLayered) continue;
             mirror.HideRequested -= HideDesktopWidgets;
             mirror.ClosePermanently();
             _widgetMirrors.Remove(mirror);
@@ -605,7 +656,8 @@ public partial class App : Application
                 string.Equals(candidate.TargetMonitorDeviceName, target.DeviceName, StringComparison.OrdinalIgnoreCase));
             if (mirror is null)
             {
-                var created = new ScheduleWidgetWindow(Settings, target) { ShowActivated = false };
+                var created = CreateMirrorWidget(target);
+                created.ShowActivated = false;
                 created.HideRequested += HideDesktopWidgets;
                 created.Closed += (_, _) => _widgetMirrors.Remove(created);
                 _widgetMirrors.Add(created);
@@ -660,6 +712,7 @@ public partial class App : Application
             HideDesktopWidgets();
             return;
         }
+        EnsurePrimaryWidgetSurface();
         if (onlyOpacityChanged && _widget is not null)
         {
             _widget.SetTextColorPreviewState(EffectiveWidgetTextMode, EffectiveWidgetTextColor);
@@ -785,7 +838,14 @@ public partial class App : Application
     {
         string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
         _widgetBackgroundEffectPreview = normalized;
+        EnsurePrimaryWidgetSurface();
         _widget?.ApplyBackgroundEffectAppearance(normalized);
+        bool needsLayered = ScheduleWidgetWindow.RequiresLayeredSurface(normalized);
+        if (_widgetMirrors.Any(mirror => mirror.UsesLayeredSurface != needsLayered))
+        {
+            SynchronizeWidgetMirrors(true);
+            return;
+        }
         foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
             mirror.ApplyBackgroundEffectAppearance(normalized);
     }
@@ -796,6 +856,7 @@ public partial class App : Application
         string normalized = WidgetTextColorLogic.NormalizeBackgroundEffect(effect);
         _taskbarBackgroundEffectPreview = normalized;
         _taskbarPanel?.SetBackgroundEffect(normalized);
+        EnsureTaskbarDashboardSurface();
         _taskbarWidget?.ApplyBackgroundEffectAppearance(normalized);
     }
 
@@ -837,6 +898,9 @@ public partial class App : Application
             _widget?.ClearAppearancePreview();
             foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
                 mirror.ClearAppearancePreview();
+            EnsurePrimaryWidgetSurface();
+            if (Settings.WidgetEnabled && Settings.WidgetShowOnAllScreens && _widget?.IsVisible == true)
+                SynchronizeWidgetMirrors(true);
             return;
         }
         if (!_widgetExistedBeforePreview)
@@ -848,6 +912,7 @@ public partial class App : Application
         _widget?.ClearAppearancePreview();
         foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
             mirror.ClearAppearancePreview();
+        EnsurePrimaryWidgetSurface();
         if (_widgetVisibleBeforePreview)
         {
             _widget?.Show();
@@ -891,6 +956,7 @@ public partial class App : Application
         _widget?.ClearAppearancePreview();
         foreach (ScheduleWidgetWindow mirror in _widgetMirrors.ToArray())
             mirror.ClearAppearancePreview();
+        EnsurePrimaryWidgetSurface();
         ThemeManager.Apply(this, Settings.ThemeId);
         ThemeChanged?.Invoke();
         _reminders?.Refresh();
@@ -1008,6 +1074,7 @@ public partial class App : Application
                     _taskbarPanel.SetBackgroundEffect(EffectiveTaskbarBackgroundEffect);
                     _taskbarPanel.RefreshSchedule();
                 }
+                EnsureTaskbarDashboardSurface();
                 _taskbarWidget?.RefreshSchedule();
                 _taskbarWidget?.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);
                 _taskbarWidget?.ApplyTextColorAppearance(EffectiveTaskbarTextMode, EffectiveTaskbarTextColor);
@@ -1070,11 +1137,29 @@ public partial class App : Application
         _memoryTimer.Start();
     }
 
+    /// <summary>Recreates the taskbar dashboard when the effective taskbar effect changes composition surface.</summary>
+    private void EnsureTaskbarDashboardSurface()
+    {
+        if (_taskbarWidget is null) return;
+        bool needsLayered = ScheduleWidgetWindow.RequiresLayeredSurface(EffectiveTaskbarBackgroundEffect);
+        if (_taskbarWidget.UsesLayeredSurface == needsLayered) return;
+        bool wasVisible = _taskbarWidget.IsVisible;
+        _taskbarWidget.ClosePermanently();
+        _taskbarWidget = null;
+        if (wasVisible && !_isShuttingDown && EffectiveTaskbarWidgetEnabled) ShowTaskbarDetail();
+    }
+
     /// <summary>Shows the taskbar dashboard detail window, creating it if needed.</summary>
     private void ShowTaskbarDetail()
     {
         if (_isShuttingDown || !EffectiveTaskbarWidgetEnabled) return;
-        _taskbarWidget ??= new ScheduleWidgetWindow(Settings, taskbarDashboard: true);
+        if (_taskbarWidget is not null &&
+            _taskbarWidget.UsesLayeredSurface != ScheduleWidgetWindow.RequiresLayeredSurface(EffectiveTaskbarBackgroundEffect))
+        {
+            _taskbarWidget.ClosePermanently();
+            _taskbarWidget = null;
+        }
+        _taskbarWidget ??= new ScheduleWidgetWindow(Settings, true, EffectiveTaskbarBackgroundEffect);
         _taskbarWidget.ApplyTaskbarOpacityPreview(EffectiveTaskbarWidgetOpacityPercent);
         _taskbarWidget.ApplyTextColorAppearance(EffectiveTaskbarTextMode, EffectiveTaskbarTextColor);
         _taskbarWidget.ApplyBackgroundColorAppearance(EffectiveTaskbarBackgroundMode, EffectiveTaskbarBackgroundColor);

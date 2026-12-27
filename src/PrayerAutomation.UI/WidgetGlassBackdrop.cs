@@ -119,6 +119,20 @@ internal static class WidgetGlassBackdrop
         }
     }
 
+    /// <summary>Flushes DWM composition so accent/brush changes are presented immediately.</summary>
+    internal static void FlushComposition()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            DwmFlush();
+        }
+        catch
+        {
+            // DWM is unavailable or shutting down; the next paint still applies the state.
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct AccentPolicy
     {
@@ -141,4 +155,7 @@ internal static class WidgetGlassBackdrop
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
 }
