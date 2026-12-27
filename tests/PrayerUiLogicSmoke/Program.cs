@@ -1027,20 +1027,21 @@ Assert(glassAppSource.Contains("_taskbarWidget?.ApplyTaskbarOpacityPreview(norma
 string panelVisualSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarPanelContentVisual.cs"));
 string embeddedSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarEmbeddedHostRenderer.cs"));
 Assert(panelVisualSource.Contains("SetBackdropActive", StringComparison.Ordinal) &&
-       panelVisualSource.Contains("_backdropActive ? Brushes.Transparent", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("_backdropActive ? HitTestSafeTransparentBrush", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("Color.FromArgb(1, 0, 0, 0)", StringComparison.Ordinal) &&
        !panelVisualSource.Contains("_textBacking", StringComparison.Ordinal) &&
        embeddedSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Ordinal),
-    "Taskbar visuals must switch to a transparent brush when Acrylic is active, fall back to the alpha brush when it fails, and fade one background layer without duplicates.");
+    "Taskbar visuals must use a hit-test-safe transparent brush when Acrylic is active, fall back to the alpha brush when it fails, and fade one background layer without duplicates.");
 string taskbarPanelSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarCountdownPanel.cs"));
 Assert(panelVisualSource.Contains("EffectiveCornerRadiusDip", StringComparison.Ordinal) &&
        panelVisualSource.Contains("_dwmRoundedGlass", StringComparison.Ordinal) &&
        taskbarPanelSource.Contains("SetBackdropActive(active, dwmRoundedGlass)", StringComparison.Ordinal),
     "Taskbar Acrylic overlay must match the WPF border radius to the DWM rounded clip so the border stays the same thickness around corners.");
 string taskbarHostRendererSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarHostRenderer.cs"));
-Assert(taskbarHostRendererSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal) &&
-       !taskbarPanelSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal) &&
-       !embeddedSource.Contains("TaskbarStructureWatch.TryAttach", StringComparison.Ordinal),
-    "The taskbar UIA structure watch must be owned once per host by TaskbarHostRenderer so switching Acrylic/plain renderers does not block the UI thread reattaching UIA.");
+Assert(!taskbarHostRendererSource.Contains("TaskbarStructureWatch", StringComparison.Ordinal) &&
+       !taskbarPanelSource.Contains("TaskbarStructureWatch", StringComparison.Ordinal) &&
+       !embeddedSource.Contains("TaskbarStructureWatch", StringComparison.Ordinal),
+    "Taskbar renderers must not install a UIA structure watch; its client event thread deadlocked with WPF AutomationPeer layout events during renderer switches.");
 // fix42: Responsive small native taskbar widget. It alternates every 5 seconds between the
 // next prayer clock and the countdown; horizontal uses one line, vertical stacks the fields.
 DateTime phaseBase = new(2026, 12, 24, 11, 52, 0);
