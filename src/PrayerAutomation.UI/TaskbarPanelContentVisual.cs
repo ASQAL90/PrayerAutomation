@@ -38,6 +38,7 @@ internal sealed class TaskbarPanelContentVisual
     private readonly DispatcherTimer _contrastTimer;
     private int _opacityPercent = WidgetSettingsLogic.MaximumOpacityPercent;
     private bool _backdropActive;
+    private bool _dwmRoundedGlass;
     private Brush? _backgroundBrush, _borderBrush, _textBrush, _errorBrush;
     private string _iconKey = string.Empty, _iconThemeId = string.Empty;
     private ImageSource? _cachedIcon;
@@ -58,10 +59,13 @@ internal sealed class TaskbarPanelContentVisual
 
     /// <summary>Switches the panel background between transparent Acrylic and the plain translucent fallback.</summary>
     /// <param name="active">True when the host window has an accepted Acrylic backdrop.</param>
-    internal void SetBackdropActive(bool active)
+    /// <param name="dwmRoundedGlass">True when DWM clips the Acrylic to a rounded top-level window.</param>
+    internal void SetBackdropActive(bool active, bool dwmRoundedGlass = false)
     {
-        if (_backdropActive == active) return;
+        bool rounded = active && dwmRoundedGlass;
+        if (_backdropActive == active && _dwmRoundedGlass == rounded) return;
         _backdropActive = active;
+        _dwmRoundedGlass = rounded;
         ApplyTheme(ThemeManager.Current, force: true);
     }
 
@@ -294,7 +298,7 @@ internal sealed class TaskbarPanelContentVisual
             : WidgetTextColorLogic.FallbackBackdropColor(true, WidgetBackgroundSampler.IsSystemDarkTheme(true));
         Color effective = WidgetTextColorLogic.EffectiveBackground(tint, backdrop, _opacityPercent, _backdropActive);
         WidgetTextColors colors = WidgetTextColorLogic.Resolve(_textMode, _textColor, effective, palette);
-        string appearanceKey = $"{palette.Id}|{_opacityPercent}|{_backdropActive}|{_textMode}|{_textColor}|" +
+        string appearanceKey = $"{palette.Id}|{_opacityPercent}|{_backdropActive}|{_dwmRoundedGlass}|{_textMode}|{_textColor}|" +
             $"{_backgroundMode}|{_backgroundCustomColor}|{tint.R},{tint.G},{tint.B}|" +
             $"{colors.Primary.R},{colors.Primary.G},{colors.Primary.B}|" +
             $"{colors.Secondary.R},{colors.Secondary.G},{colors.Secondary.B}|" +
@@ -309,7 +313,8 @@ internal sealed class TaskbarPanelContentVisual
         _iconColorKey = $"{palette.Id}|{colors.Primary.R},{colors.Primary.G},{colors.Primary.B}";
         _root.Background = _backdropActive ? Brushes.Transparent : FadeBackground(_backgroundBrush);
         _root.BorderBrush = _borderBrush;
-        _root.CornerRadius = new CornerRadius(Math.Max(0, palette.CornerRadius));
+        _root.CornerRadius = new CornerRadius(
+            WidgetGlassLogic.EffectiveCornerRadiusDip(palette.CornerRadius, _dwmRoundedGlass));
         ApplyCurrentContentColors();
     }
 

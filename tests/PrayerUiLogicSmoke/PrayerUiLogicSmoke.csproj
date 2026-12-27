@@ -49,6 +49,7 @@
     <None Include="../../src/PrayerAutomation.UI/ScheduleWidgetWindow.cs" Link="ScheduleWidgetWindow.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/TaskbarPanelContentVisual.cs" Link="TaskbarPanelContentVisual.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PrayerAutomation.UI/TaskbarEmbeddedHostRenderer.cs" Link="TaskbarEmbeddedHostRenderer.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PrayerAutomation.UI/TaskbarCountdownPanel.cs" Link="TaskbarCountdownPanel.cs" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../target/x86_64-pc-windows-gnu/release/prayer_core.dll" Link="prayer_core.dll" CopyToOutputDirectory="Always" />
   </ItemGroup>
   <Target Name="BuildRustPrayerCoreForPrayerUiLogicSmoke" BeforeTargets="PrepareForBuild" Condition="'$(SkipRustBuild)' != 'true'">

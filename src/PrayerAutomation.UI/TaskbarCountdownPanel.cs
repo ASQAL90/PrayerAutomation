@@ -301,9 +301,12 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         bool active = wantsAcrylic && WidgetGlassBackdrop.TryApply(_source.Handle, color, percent);
         if (!active && _glassActive) WidgetGlassBackdrop.Clear(_source.Handle);
         _glassActive = active;
-        _visual.SetBackdropActive(active);
+        Version version = Environment.OSVersion.Version;
+        bool dwmRoundedGlass = active && WidgetGlassLogic.SupportsDwmRoundedGlass(
+            version.Major, version.Minor, version.Build);
+        _visual.SetBackdropActive(active, dwmRoundedGlass);
         WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
-            active ? WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius) : 1);
+            dwmRoundedGlass ? WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius) : 1);
         WidgetGlassBackdrop.FlushComposition();
     }
 
