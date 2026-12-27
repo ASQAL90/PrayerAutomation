@@ -309,14 +309,6 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         WidgetGlassBackdrop.FlushComposition();
     }
 
-    /// <summary>Requests a fresh capture after the taskbar structure changed outside shell events.</summary>
-    public void NotifyLayoutChanged()
-    {
-        if (_disposed) return;
-        _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
-        RequestCapture();
-    }
-
     /// <summary>Processes capture completion for this host.</summary>
     public void Tick()
     {

@@ -14,6 +14,7 @@ namespace PrayerAutomation.UI;
 /// <summary>Shared WPF content visual used by embedded and overlay taskbar renderers.</summary>
 internal sealed class TaskbarPanelContentVisual
 {
+    private static readonly Brush HitTestSafeTransparentBrush = CreateHitTestSafeTransparentBrush();
     private readonly Action _openDetail;
     private readonly Border _root;
     private readonly Image _icon;
@@ -311,7 +312,7 @@ internal sealed class TaskbarPanelContentVisual
         _textBrush = FrozenBrush(colors.Primary);
         _errorBrush = ThemeManager.ToBrush(palette.ErrorText);
         _iconColorKey = $"{palette.Id}|{colors.Primary.R},{colors.Primary.G},{colors.Primary.B}";
-        _root.Background = _backdropActive ? Brushes.Transparent : FadeBackground(_backgroundBrush);
+        _root.Background = _backdropActive ? HitTestSafeTransparentBrush : FadeBackground(_backgroundBrush);
         _root.BorderBrush = _borderBrush;
         _root.CornerRadius = new CornerRadius(
             WidgetGlassLogic.EffectiveCornerRadiusDip(palette.CornerRadius, _dwmRoundedGlass));
@@ -324,6 +325,9 @@ internal sealed class TaskbarPanelContentVisual
         brush.Freeze();
         return brush;
     }
+
+    /// <summary>Builds a visually transparent brush whose non-zero alpha still receives hits on the layered popup.</summary>
+    private static Brush CreateHitTestSafeTransparentBrush() => FrozenBrush(Color.FromArgb(1, 0, 0, 0));
 
     private void ApplyCurrentContentColors()
     {
