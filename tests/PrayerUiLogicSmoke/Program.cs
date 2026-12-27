@@ -1031,6 +1031,11 @@ Assert(panelVisualSource.Contains("SetBackdropActive", StringComparison.Ordinal)
        !panelVisualSource.Contains("_textBacking", StringComparison.Ordinal) &&
        embeddedSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Ordinal),
     "Taskbar visuals must switch to a transparent brush when Acrylic is active, fall back to the alpha brush when it fails, and fade one background layer without duplicates.");
+string taskbarPanelSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarCountdownPanel.cs"));
+Assert(panelVisualSource.Contains("EffectiveCornerRadiusDip", StringComparison.Ordinal) &&
+       panelVisualSource.Contains("_dwmRoundedGlass", StringComparison.Ordinal) &&
+       taskbarPanelSource.Contains("SetBackdropActive(active, dwmRoundedGlass)", StringComparison.Ordinal),
+    "Taskbar Acrylic overlay must match the WPF border radius to the DWM rounded clip so the border stays the same thickness around corners.");
 // fix42: Responsive small native taskbar widget. It alternates every 5 seconds between the
 // next prayer clock and the countdown; horizontal uses one line, vertical stacks the fields.
 DateTime phaseBase = new(2026, 12, 24, 11, 52, 0);
