@@ -44,6 +44,28 @@ internal sealed class TaskbarStructureWatch : IDisposable
         }
     }
 
+    /// <summary>Attaches the UI Automation structure watch off the UI thread and reports it on the dispatcher.</summary>
+    /// <param name="host">Validated taskbar host window.</param>
+    /// <param name="dispatcher">Dispatcher that owns the renderer.</param>
+    /// <param name="onChanged">Callback invoked on the dispatcher after a structure change.</param>
+    /// <param name="onAttached">Receives the watch on the dispatcher, or null when unavailable.</param>
+    internal static void AttachWhenReady(IntPtr host, Dispatcher dispatcher, Action onChanged,
+        Action<TaskbarStructureWatch?> onAttached)
+    {
+        _ = Task.Run(() =>
+        {
+            TaskbarStructureWatch? watch = TryAttach(host, dispatcher, onChanged);
+            try
+            {
+                dispatcher.BeginInvoke(new Action(() => onAttached(watch)));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TaskCanceledException)
+            {
+                watch?.Dispose();
+            }
+        });
+    }
+
     private void OnStructureChanged(object sender, StructureChangedEventArgs e)
     {
         if (_disposed) return;

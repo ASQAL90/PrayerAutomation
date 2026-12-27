@@ -83,6 +83,7 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
     private int _transientRetryRemaining = MaxTransientRetries;
     private const int MaxTransientRetries = 3;
     private TaskbarStructureWatch? _structureWatch;
+    private int _structureWatchGeneration;
     private int _menuProbeTick;
     private long? _menuOpenedNativeFingerprint;
     private bool _uiaMenuRetained;
@@ -1054,14 +1055,24 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         _menuHook = IntPtr.Zero;
         _structureWatch?.Dispose();
         _structureWatch = null;
+        int generation = ++_structureWatchGeneration;
         _trackedHost = host;
         if (host == IntPtr.Zero) return;
         _transientRetryRemaining = MaxTransientRetries;
-        _structureWatch = TaskbarStructureWatch.TryAttach(host, _dispatcher, () =>
+        TaskbarStructureWatch.AttachWhenReady(host, _dispatcher, () =>
         {
             if (_disposed) return;
             _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
             RequestCapture();
+        }, watch =>
+        {
+            if (_disposed || generation != _structureWatchGeneration || _trackedHost != host)
+            {
+                watch?.Dispose();
+                return;
+            }
+            _structureWatch?.Dispose();
+            _structureWatch = watch;
         });
         TaskbarPanelLayout.Native.GetWindowThreadProcessId(host, out uint process);
         if (process != 0)

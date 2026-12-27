@@ -113,6 +113,7 @@ internal sealed class TaskbarHostModeState
     private readonly TaskbarHostMode _mode;
     private int _transientEmbeddedFailures;
     private bool _embeddedRejected;
+    private bool _preferOverlayForAcrylic;
 
     /// <summary>Initializes state for one taskbar host.</summary>
     /// <param name="mode">Configured host mode.</param>
@@ -131,8 +132,16 @@ internal sealed class TaskbarHostModeState
         {
             if (_mode == TaskbarHostMode.Overlay) return TaskbarRendererKind.Overlay;
             if (_mode == TaskbarHostMode.Embedded) return TaskbarRendererKind.Embedded;
-            return _embeddedRejected ? TaskbarRendererKind.Overlay : TaskbarRendererKind.Embedded;
+            return _embeddedRejected || _preferOverlayForAcrylic
+                ? TaskbarRendererKind.Overlay : TaskbarRendererKind.Embedded;
         }
+    }
+
+    /// <summary>Chooses the top-level overlay in Auto mode when Acrylic blur needs a top-level surface.</summary>
+    /// <param name="preferOverlay">True when the active effect requests Acrylic blur.</param>
+    internal void SetAcrylicOverlayPreference(bool preferOverlay)
+    {
+        _preferOverlayForAcrylic = _mode == TaskbarHostMode.Auto && preferOverlay;
     }
 
     /// <summary>Records a failed embedded attachment and selects the next action.</summary>
