@@ -62,7 +62,6 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     public TaskbarUiTimingAccumulator? Timing { get; set; }
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private IntPtr _trackedHost, _eventHook, _foregroundHook;
-    private TaskbarStructureWatch? _structureWatch;
     private long _captureVersion;
     private bool _hostGeometryKnown;
     private long _lastLayoutVerifiedTicks;
@@ -308,6 +307,14 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
             dwmRoundedGlass ? WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius) : 1);
         WidgetGlassBackdrop.FlushComposition();
+    }
+
+    /// <summary>Requests a fresh capture after the taskbar structure changed outside shell events.</summary>
+    public void NotifyLayoutChanged()
+    {
+        if (_disposed) return;
+        _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
+        RequestCapture();
     }
 
     /// <summary>Processes capture completion for this host.</summary>
@@ -797,16 +804,8 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         if (_eventHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_eventHook);
         if (_foregroundHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_foregroundHook);
         _eventHook = _foregroundHook = IntPtr.Zero;
-        _structureWatch?.Dispose();
-        _structureWatch = null;
         _trackedHost = host;
         if (host == IntPtr.Zero) return;
-        _structureWatch = TaskbarStructureWatch.TryAttach(host, _dispatcher, () =>
-        {
-            if (_disposed) return;
-            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
-            RequestCapture();
-        });
         TaskbarPanelLayout.Native.GetWindowThreadProcessId(host, out uint process);
         if (process != 0)
         {
@@ -968,9 +967,6 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         if (_foregroundHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_foregroundHook);
         _eventHook = _foregroundHook = _trackedHost = IntPtr.Zero;
         AppLogger.WriteInfo("taskbar.overlay.dispose", "phase=hooks-released");
-        TaskbarStructureWatch? watch = _structureWatch;
-        _structureWatch = null;
-        watch?.Dispose();
         AppLogger.WriteInfo("taskbar.overlay.dispose", "phase=end");
     }
 }

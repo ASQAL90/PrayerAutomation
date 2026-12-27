@@ -33,6 +33,8 @@ internal interface ITaskbarHostRenderer : IDisposable
     void ApplyBackgroundEffect(string effect);
     /// <summary>Processes capture scheduling/completion for this host.</summary>
     void Tick();
+    /// <summary>Notifies the active renderer that the taskbar structure changed outside shell events.</summary>
+    void NotifyLayoutChanged();
     /// <summary>Applies a capture snapshot and returns false only when a window operation failed.</summary>
     /// <param name="snapshot">Capture result to apply.</param>
     bool TryApplySnapshot(TaskbarPanelSnapshot snapshot);
@@ -82,7 +84,6 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
     private IntPtr _trackedHost, _eventHook, _menuHook;
     private int _transientRetryRemaining = MaxTransientRetries;
     private const int MaxTransientRetries = 3;
-    private TaskbarStructureWatch? _structureWatch;
     private int _menuProbeTick;
     private long? _menuOpenedNativeFingerprint;
     private bool _uiaMenuRetained;
@@ -1052,17 +1053,9 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         _eventHook = IntPtr.Zero;
         if (_menuHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_menuHook);
         _menuHook = IntPtr.Zero;
-        _structureWatch?.Dispose();
-        _structureWatch = null;
         _trackedHost = host;
         if (host == IntPtr.Zero) return;
         _transientRetryRemaining = MaxTransientRetries;
-        _structureWatch = TaskbarStructureWatch.TryAttach(host, _dispatcher, () =>
-        {
-            if (_disposed) return;
-            _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
-            RequestCapture();
-        });
         TaskbarPanelLayout.Native.GetWindowThreadProcessId(host, out uint process);
         if (process != 0)
         {
@@ -1142,6 +1135,14 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         return false;
     }
 
+    /// <summary>Requests a fresh capture after the taskbar structure changed outside shell events.</summary>
+    public void NotifyLayoutChanged()
+    {
+        if (_disposed) return;
+        _captureCoordinator.NotifyLayoutChanged(DateTimeOffset.UtcNow);
+        RequestCapture();
+    }
+
     /// <summary>Releases the embedded surface without disposing host hooks.</summary>
     public void Detach() => RemoveChild();
 
@@ -1188,9 +1189,6 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         if (_menuHook != IntPtr.Zero) TaskbarPanelLayout.Native.UnhookWinEvent(_menuHook);
         _eventHook = _menuHook = _trackedHost = IntPtr.Zero;
         AppLogger.WriteInfo("taskbar.embedded.dispose", "phase=hooks-released");
-        TaskbarStructureWatch? watch = _structureWatch;
-        _structureWatch = null;
-        watch?.Dispose();
         AppLogger.WriteInfo("taskbar.embedded.dispose", "phase=end");
     }
 }
