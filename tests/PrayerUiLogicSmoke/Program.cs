@@ -981,6 +981,11 @@ Assert(WidgetGlassLogic.SupportsDwmRoundedGlass(10, 0, 21999) == false &&
        Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(14, false) - 14) < 0.0001 &&
        Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(-5, false)) < 0.0001,
     "DWM-rounded Acrylic must require Windows 11 22000+, use the small/regular DWM corner preference, and match the WPF frame radius to the DWM clip radius.");
+Assert(ThemeCatalog.Get("classic").CornerRadius == 0 &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(0) == 1 &&
+       WidgetGlassLogic.DwmCornerPreferenceFor(-5) == 1 &&
+       Math.Abs(WidgetGlassLogic.EffectiveCornerRadiusDip(0, true)) < 0.0001,
+    "Classic theme's zero corner radius must request DWM donotround so Classic widget frames and taskbar panels keep square corners.");
 Assert(typeof(WidgetGlassLogic).GetMethod("ReadableTextBackingOpacity",
            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is null &&
        typeof(WidgetGlassLogic).GetMethod("CompositeBackgroundOpacity",
