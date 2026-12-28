@@ -1,5 +1,16 @@
 ﻿# Riwayat perubahan
 
+## v3.0.1
+
+### Widget desktop dan panel taskbar
+
+- **Widget desktop mode Rinci sekarang memakai bingkai dan area gulir yang sama dengan dashboard taskbar**, sehingga border bawah tetap di tepi jendela saat jadwal panjang digulir.
+- **Border DWM dihapus saat Acrylic atau Otomatis aktif** pada widget desktop dan dashboard taskbar, sehingga border tema tidak tampil ganda. Tema bersudut siku tetap siku.
+- **Panel taskbar langsung mengikuti tema baru saat aplikasi berjalan**, termasuk warna teks, latar, dan atribut sudut.
+- **Opsi Selalu di atas jendela lain dipasang kembali** ketika Windows melepas flag native `WS_EX_TOPMOST`, termasuk saat widget ditampilkan, dipindahkan, atau muncul lagi setelah auto-hide.
+- **Sampling kontras otomatis berhenti saat widget disembunyikan oleh auto-hide dan mengambil sampel baru saat widget muncul lagi.**
+- Versi aplikasi dinaikkan ke **3.0.1**.
+
 ## v3.0.0
 
 ### Bahasa dan terjemahan

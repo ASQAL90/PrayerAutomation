@@ -733,7 +733,7 @@ try
     Assert(selectedPanel >= 0 && notePos > selectedPanel && notePos < borderEnd,
         "Gregorian legend and note must be grouped inside the white rounded summary card like the Hijri calendar.");
     string csproj = File.ReadAllText(Path.Combine(repoRoot, "src", "PrayerAutomation.UI", "PrayerAutomation.UI.csproj"));
-    Assert(csproj.Contains("<Version>3.0.0</Version>", StringComparison.Ordinal), "App version must be 3.0.0.");
+    Assert(csproj.Contains("<Version>3.0.1</Version>", StringComparison.Ordinal), "App version must be 3.0.1.");
     int overlayCloseStart = mainXaml.IndexOf("Name=\"OverlayCloseButton\"", StringComparison.Ordinal);
     Assert(overlayCloseStart >= 0 &&
            mainXaml.IndexOf("Content=\"Tutup\"", overlayCloseStart, StringComparison.Ordinal) is var overlayCloseContent &&
@@ -748,7 +748,7 @@ try
            mapDialogCode.Contains("OnHeaderMouseLeftButtonDown", StringComparison.Ordinal),
         "Location map dialog must use the themed header with the same Tutup/Close button as other child windows.");
 
-    Console.WriteLine("PASS: localization manifest/parity/format, 45 doa/dzikir English meanings with untouched Arabic/Latin, settings persistence, language pack validation/install/removal/security, title bar/About/installer/docs integration, version 3.0.0.");
+    Console.WriteLine("PASS: localization manifest/parity/format, 45 doa/dzikir English meanings with untouched Arabic/Latin, settings persistence, language pack validation/install/removal/security, title bar/About/installer/docs integration, version 3.0.1.");
 }
 finally
 {

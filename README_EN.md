@@ -3,7 +3,7 @@
 [Bahasa Indonesia](README.md) | **English**
 
 [![Latest release](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=latest%20release)](https://github.com/asqal90/PrayerAutomation/releases/latest)
-[![Download](https://img.shields.io/badge/download-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0.exe)
+[![Download](https://img.shields.io/badge/download-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah.Setup-3.0.1.exe)
 [![Release downloads](https://img.shields.io/github/downloads/asqal90/PrayerAutomation/latest/total?label=latest%20release%20downloads&logo=github)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Website](https://img.shields.io/badge/website-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/en/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -91,20 +91,20 @@ A few minutes before prayer time, a reminder appears at the bottom-right corner.
 
 ## Download
 
-### v3.0.0 (latest stable)
+### v3.0.1 (latest stable)
 
-This release adds two built-in languages (Indonesian and English) that switch instantly, downloadable language packs, complete OS themes including Windows 98 SE, the widget color overlay with a full-screen eyedropper, a taskbar panel that embeds in the Explorer taskbar, and lazy offline data loading for a fast, lean startup. Full changes since v2.9.8 are in [`docs/release-notes/3.0.0.md`](docs/release-notes/3.0.0.md). The English changelog is in [`docs/CHANGELOG_EN.md`](docs/CHANGELOG_EN.md).
+This release fixes the desktop widget layout and Acrylic borders. The Detailed desktop widget now shares the taskbar dashboard's frame and scroll layout, the built-in DWM border is cleared while Acrylic or Auto is active, runtime theme changes reach the taskbar panel immediately, **Always on top of other windows** is reapplied when Windows drops the flag, and automatic text contrast pauses while the widget is hidden and samples again when it reappears. The build still uses the embedded WinRT projection without `Microsoft.Windows.SDK.NET.dll` or `WinRT.Runtime.dll`. Full details are in [`docs/release-notes/3.0.1.md`](docs/release-notes/3.0.1.md). The English changelog is in [`docs/CHANGELOG_EN.md`](docs/CHANGELOG_EN.md).
 
 | File | Description |
 |---|---|
-| [AyoJamaah.Setup-3.0.0.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0.exe) | Universal installer (x64 + x86) |
-| [AyoJamaah.Setup-3.0.0-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0-x64.exe) | x64 installer |
-| [AyoJamaah.Setup-3.0.0-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah.Setup-3.0.0-x86.exe) | x86 (32-bit) installer |
-| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah-win-x64.zip) | Portable x64 |
-| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
-| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.0/SHA256SUMS.txt) | SHA-256 checksums for all files |
+| [AyoJamaah.Setup-3.0.1.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah.Setup-3.0.1.exe) | Universal installer (x64 + x86) |
+| [AyoJamaah.Setup-3.0.1-x64.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah.Setup-3.0.1-x64.exe) | x64 installer |
+| [AyoJamaah.Setup-3.0.1-x86.exe](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah.Setup-3.0.1-x86.exe) | x86 (32-bit) installer |
+| [AyoJamaah-win-x64.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah-win-x64.zip) | Portable x64 |
+| [AyoJamaah-win-x86.zip](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/AyoJamaah-win-x86.zip) | Portable x86 (32-bit) |
+| [SHA256SUMS.txt](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.1/SHA256SUMS.txt) | SHA-256 checksums for all files |
 
-Delta update assets (`AyoJamaah-update-3.0.0-*.json`, `.sig`, and `AyoJamaah-delta-3.0.0-*.zip`) are also attached to the [v3.0.0 release](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.0) for automatic updates.
+Delta update assets (`AyoJamaah-update-3.0.1-*.json`, `.sig`, and `AyoJamaah-delta-3.0.1-*.zip`) are also attached to the [v3.0.1 release](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.1) for automatic updates.
 
 Installers and portable builds are not code-signed yet, so SmartScreen may warn on first launch.
 
@@ -114,7 +114,7 @@ MIT, see [LICENSE](LICENSE). Third-party components follow their own licenses (G
 
 ## Translations
 
-Ayo Jama'ah! 3.0.0 ships Indonesian and English in the app and installer, with additional language packs downloadable from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); the pack template lives in [`docs/translations/template/`](docs/translations/template/) and can be validated with `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+Ayo Jama'ah! 3.0.1 ships Indonesian and English in the app and installer, with additional language packs downloadable from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); the pack template lives in [`docs/translations/template/`](docs/translations/template/) and can be validated with `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
 
 ## Documentation
 
