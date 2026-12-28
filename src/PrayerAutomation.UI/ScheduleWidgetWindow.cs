@@ -21,9 +21,13 @@ internal sealed class ScheduleWidgetWindow : Window
     private const int WmNcHitTest = 0x0084;
     private const int HtTransparent = -1;
     private const long WsExTransparent = 0x00000020;
+    private const long WsExTopmost = 0x00000008;
     private const double AutoHideMarginDips = 6;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+    private static readonly IntPtr HwndTopmost = new(-1);
     private const int SwHide = 0;
     private const int SwShowNoActivate = 4;
     private static readonly Color DefaultBackdrop = Color.FromRgb(0xF3, 0xF3, 0xF3);
@@ -192,6 +196,7 @@ internal sealed class ScheduleWidgetWindow : Window
             ApplyOpacityAndBackdrop();
             ApplyAutoHideVisualState();
             ApplyTargetMonitorBounds();
+            EnsureNativeTopmost();
         };
         StateChanged += (_, _) => RestoreFixedPlacementAfterStateChange();
         IsVisibleChanged += (_, _) =>
@@ -206,6 +211,7 @@ internal sealed class ScheduleWidgetWindow : Window
             }
             _clockTimer.Start();
             ApplyOpacityAndBackdrop();
+            EnsureNativeTopmost();
             RefreshClockAndCountdown();
             RefreshAutoHide();
             StartAutoContrastTimer();
@@ -381,7 +387,8 @@ internal sealed class ScheduleWidgetWindow : Window
 
     private void StartAutoContrastTimer()
     {
-        if (IsVisible && WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) == WidgetTextColorLogic.ModeAuto)
+        if (IsVisible && !_autoHidden &&
+            WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) == WidgetTextColorLogic.ModeAuto)
             _contrastTimer.Start();
         else
             _contrastTimer.Stop();
@@ -389,7 +396,7 @@ internal sealed class ScheduleWidgetWindow : Window
 
     private void QueueAutoContrastRefresh()
     {
-        if (_autoContrastRefreshPending || !IsVisible ||
+        if (_autoContrastRefreshPending || !IsVisible || _autoHidden ||
             WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) != WidgetTextColorLogic.ModeAuto) return;
         _autoContrastRefreshPending = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
@@ -431,10 +438,7 @@ internal sealed class ScheduleWidgetWindow : Window
     {
         if (!IsVisible || _autoHidden ||
             WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) != WidgetTextColorLogic.ModeAuto)
-        {
-            _contrastTimer.Stop();
             return;
-        }
         if (!reuseBackdrop || !_hasSampledBackdrop)
         {
             IntPtr handle = new WindowInteropHelper(this).Handle;
@@ -778,10 +782,15 @@ internal sealed class ScheduleWidgetWindow : Window
             _body.Children.Add(_schedule);
         }
 
-        _frame.Child = host;
-        Content = _taskbarDashboard
-            ? new ScrollViewer { Content = _frame, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
-            : _frame;
+        _frame.Child = IsDetailMode
+            ? new ScrollViewer
+            {
+                Content = host,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            }
+            : host;
+        Content = _frame;
         _frame.MouseLeftButtonDown += (_, e) =>
         {
             if (ClickThrough || _autoHidden) return;
@@ -795,6 +804,7 @@ internal sealed class ScheduleWidgetWindow : Window
         ApplyOpacityAndBackdrop();
         RefreshAutoHide();
         ApplyClickThrough();
+        EnsureNativeTopmost();
     }
 
     /// <summary>Starts or stops cursor polling based on the effective auto-hide option.</summary>
@@ -839,6 +849,10 @@ internal sealed class ScheduleWidgetWindow : Window
         if (_autoHidden == hidden) return;
         _autoHidden = hidden;
         ApplyAutoHideVisualState();
+        StartAutoContrastTimer();
+        if (hidden) return;
+        QueueAutoContrastRefresh();
+        EnsureNativeTopmost();
     }
 
     /// <summary>Applies the configured background opacity without changing window-wide auto-hide opacity.</summary>
@@ -883,10 +897,12 @@ internal sealed class ScheduleWidgetWindow : Window
         ApplyDwmCornerPreference(handle);
     }
 
-    /// <summary>Applies the DWM corner preference that matches the current theme radius.</summary>
+    /// <summary>Applies the DWM frame attributes that match the current theme: clears the
+    /// DWM-drawn border so only the WPF frame is visible, then matches the corner rounding.</summary>
     private void ApplyDwmCornerPreference(IntPtr handle)
     {
         if (!_dwmRoundedGlass || handle == IntPtr.Zero) return;
+        WidgetGlassBackdrop.TryClearDwmBorder(handle);
         WidgetGlassBackdrop.TrySetDwmCornerPreference(handle,
             WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius));
     }
@@ -977,6 +993,20 @@ internal sealed class ScheduleWidgetWindow : Window
         long updated = passThrough ? style | WsExTransparent : style & ~WsExTransparent;
         if (updated == style) return;
         SetWindowLongPtr(handle, GwlExStyle, new IntPtr(updated));
+    }
+
+    /// <summary>Reasserts the native WS_EX_TOPMOST flag when Windows removed it while the widget
+    /// should stay above other windows. The WPF Topmost property alone does not restore the flag.</summary>
+    private void EnsureNativeTopmost()
+    {
+        if (_taskbarDashboard || !IsVisible || _autoHidden || _nativeHidden || !Topmost) return;
+        bool alwaysOnTop = _previewAlwaysOnTop ?? _settings.WidgetAlwaysOnTop;
+        if (!alwaysOnTop) return;
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        long style = GetWindowLongPtr(handle, GwlExStyle).ToInt64();
+        if ((style & WsExTopmost) != 0) return;
+        SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
     /// <summary>Reads a window-long attribute, using the 64-bit or 32-bit entry point as appropriate.</summary>
@@ -1097,6 +1127,7 @@ internal sealed class ScheduleWidgetWindow : Window
         Height = placement.Height;
         Left = placement.Left;
         Top = placement.Top;
+        EnsureNativeTopmost();
     }
 
     /// <summary>Places a secondary-monitor widget window with its monitor's physical work-area coordinates.</summary>
@@ -1107,6 +1138,7 @@ internal sealed class ScheduleWidgetWindow : Window
         if (handle == IntPtr.Zero) return;
         SetWindowPos(handle, IntPtr.Zero, _targetLeft, _targetTop, _targetWidth, _targetHeight,
             SwpNoZOrder | SwpNoActivate);
+        EnsureNativeTopmost();
     }
 
     /// <summary>Builds a flat, bevel-free close button template that stays flat in every theme, including Classic.</summary>
@@ -1408,6 +1440,7 @@ internal sealed class ScheduleWidgetWindow : Window
     /// <summary>Per-second tick: refreshes clock, date, countdown, and marquee as applicable.</summary>
     private void RefreshClockAndCountdown()
     {
+        EnsureNativeTopmost();
         DateTime now = GetLocationNow();
         if (now.Date != _lastScheduleDate)
         {

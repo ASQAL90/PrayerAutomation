@@ -156,6 +156,13 @@ internal sealed class TaskbarPanelContentVisual
         ApplyTheme(ThemeManager.Current, force: true);
     }
 
+    /// <summary>Reapplies the active theme palette after a runtime theme change.</summary>
+    internal void RefreshTheme()
+    {
+        ApplyTheme(ThemeManager.Current, force: true);
+        QueueAutoContrastSample();
+    }
+
     /// <summary>Applies shared countdown content to the visual when the displayed content changed.</summary>
     /// <param name="content">Shared countdown content.</param>
     internal void ApplyContent(TaskbarPanelContent content)

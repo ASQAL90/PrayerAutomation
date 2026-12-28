@@ -1000,8 +1000,11 @@ Assert(glassBackdropSource.Contains("SetWindowCompositionAttribute", StringCompa
        glassBackdropSource.Contains("DwmSetWindowAttribute", StringComparison.Ordinal) &&
        glassBackdropSource.Contains("TrySetDwmCornerPreference", StringComparison.Ordinal) &&
        !glassBackdropSource.Contains("ApplyRoundedRegion", StringComparison.Ordinal) &&
-       !glassBackdropSource.Contains("SetWindowRgn", StringComparison.Ordinal),
-    "The Acrylic backdrop helper must call SetWindowCompositionAttribute, respect Windows transparency, clip rounded corners through DWM rounding, and support clearing; SetWindowRgn does not clip Acrylic.");
+       !glassBackdropSource.Contains("SetWindowRgn", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("DwmWindowBorderColor", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("DwmColorNone", StringComparison.Ordinal) &&
+       glassBackdropSource.Contains("TryClearDwmBorder", StringComparison.Ordinal),
+    "The Acrylic backdrop helper must call SetWindowCompositionAttribute, respect Windows transparency, clip rounded corners through DWM rounding, clear the DWM border around taskbar glass, and support clearing; SetWindowRgn does not clip Acrylic.");
 Assert(widgetSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Ordinal) &&
        widgetSource.Contains("WidgetGlassBackdrop.Clear", StringComparison.Ordinal) &&
        widgetSource.Contains("WidgetGlassBackdrop.TrySetDwmCornerPreference", StringComparison.Ordinal) &&
@@ -1017,9 +1020,18 @@ Assert(widgetSource.Contains("WidgetGlassBackdrop.TryApply", StringComparison.Or
        widgetSource.Contains("ApplyTaskbarOpacityPreview", StringComparison.Ordinal) &&
        widgetSource.Contains("Opacity = _autoHidden && !_dwmRoundedGlass ? 0 : 1;", StringComparison.Ordinal) &&
        !widgetSource.Contains("_textBacking", StringComparison.Ordinal) &&
-       widgetSource.Contains("_frame.Child = host;", StringComparison.Ordinal) &&
+       widgetSource.Contains("_frame.Child = IsDetailMode", StringComparison.Ordinal) &&
+       widgetSource.Contains("Content = _frame;", StringComparison.Ordinal) &&
+       !widgetSource.Contains("new ScrollViewer { Content = _frame", StringComparison.Ordinal) &&
        !widgetSource.Contains("WidgetSettingsLogic.OpacityFromPercent(WidgetOpacityPercent)", StringComparison.Ordinal),
     "Desktop widgets must use DWM-rounded Acrylic on Windows 11, fall back to the WPF rounded translucent frame elsewhere, keep text and window opaque, and fade a single background layer without a second box.");
+Assert(widgetSource.Contains("_frame.Child = IsDetailMode\n            ? new ScrollViewer", StringComparison.Ordinal) &&
+       widgetSource.Contains("Content = host,", StringComparison.Ordinal) &&
+       widgetSource.Contains("Content = _frame;", StringComparison.Ordinal),
+    "Desktop detail widgets and the taskbar dashboard must share the same framed ScrollViewer scaffold, so their layout matches and the bottom border stays on the window edge.");
+Assert(widgetSource.Contains("WidgetGlassBackdrop.TryClearDwmBorder(handle);", StringComparison.Ordinal) &&
+       widgetSource.Contains("private void ApplyDwmCornerPreference(IntPtr handle)\n    {\n        if (!_dwmRoundedGlass || handle == IntPtr.Zero) return;\n        WidgetGlassBackdrop.TryClearDwmBorder(handle);", StringComparison.Ordinal),
+    "Both desktop widgets and the taskbar dashboard must clear the DWM-drawn border whenever DWM-rounded Acrylic frame attributes are applied.");
 Assert(widgetSource.Contains("IsVisible && !_autoHidden && handle != IntPtr.Zero", StringComparison.Ordinal) &&
        widgetSource.Contains("ApplyAutoHideVisualState()\n    {\n        ApplyOpacityAndBackdrop();", StringComparison.Ordinal) &&
        widgetSource.Contains("ShowWindow(handle, SwHide);", StringComparison.Ordinal) &&
@@ -1049,6 +1061,27 @@ Assert(panelVisualSource.Contains("EffectiveCornerRadiusDip", StringComparison.O
        panelVisualSource.Contains("_dwmRoundedGlass", StringComparison.Ordinal) &&
        taskbarPanelSource.Contains("SetBackdropActive(active, dwmRoundedGlass)", StringComparison.Ordinal),
     "Taskbar Acrylic overlay must match the WPF border radius to the DWM rounded clip so the border stays the same thickness around corners.");
+Assert(panelVisualSource.Contains("RefreshTheme", StringComparison.Ordinal) &&
+       embeddedSource.Contains("RefreshTheme", StringComparison.Ordinal) &&
+       embeddedSource.Contains("WidgetGlassBackdrop.TrySetDwmCornerPreference", StringComparison.Ordinal) &&
+       taskbarPanelSource.Contains("TryClearDwmBorder", StringComparison.Ordinal) &&
+       taskbarPanelSource.Contains("_backdropCornerPreference", StringComparison.Ordinal) &&
+       taskbarPanelSource.Contains("void RefreshTheme()", StringComparison.Ordinal) &&
+       glassAppSource.Contains("_taskbarPanel?.RefreshTheme();", StringComparison.Ordinal),
+    "Taskbar theme refresh must reapply WPF theme colors, DWM corner preference, and the DWM border state on both renderers.");
+Assert(glassAppSource.Contains("_taskbarPanel?.RefreshTheme();", StringComparison.Ordinal) &&
+       glassAppSource.Contains("_taskbarPanel.RefreshTheme();", StringComparison.Ordinal),
+    "Theme preview and widget synchronization must explicitly refresh the taskbar renderer theme.");
+Assert(widgetSource.Contains("WsExTopmost", StringComparison.Ordinal) &&
+       widgetSource.Contains("EnsureNativeTopmost", StringComparison.Ordinal) &&
+       widgetSource.Contains("SwpNoMove", StringComparison.Ordinal) &&
+       widgetSource.Contains("SwpNoSize", StringComparison.Ordinal) &&
+       widgetSource.Contains("RefreshClockAndCountdown();", StringComparison.Ordinal) &&
+       widgetSource.Contains("SetAutoHidden(bool hidden)", StringComparison.Ordinal),
+    "The desktop widget must reassert native WS_EX_TOPMOST when Windows drops it and restart auto-contrast sampling after reveal.");
+Assert(!widgetSource.Contains("if (!IsVisible || _autoHidden ||\n            WidgetTextColorLogic.NormalizeMode(EffectiveTextMode) != WidgetTextColorLogic.ModeAuto)\n        {\n            _contrastTimer.Stop();", StringComparison.Ordinal) &&
+       widgetSource.Contains("if (IsVisible && !_autoHidden &&", StringComparison.Ordinal),
+    "Auto-contrast refresh must not stop its timer solely because the widget is auto-hidden; the timer must restart when the widget is revealed.");
 string taskbarHostRendererSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TaskbarHostRenderer.cs"));
 Assert(!taskbarHostRendererSource.Contains("TaskbarStructureWatch", StringComparison.Ordinal) &&
        !taskbarPanelSource.Contains("TaskbarStructureWatch", StringComparison.Ordinal) &&

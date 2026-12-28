@@ -938,6 +938,7 @@ public partial class App : Application
         _taskbarWidget?.RefreshSchedule();
         _mainWindow?.RefreshThemeDependentViews();
         _taskbarPanel?.RefreshSchedule();
+        _taskbarPanel?.RefreshTheme();
         ThemeChanged?.Invoke();
     }
 
@@ -1073,6 +1074,7 @@ public partial class App : Application
                     _taskbarPanel.SetBackgroundColor(EffectiveTaskbarBackgroundMode, EffectiveTaskbarBackgroundColor);
                     _taskbarPanel.SetBackgroundEffect(EffectiveTaskbarBackgroundEffect);
                     _taskbarPanel.RefreshSchedule();
+                    _taskbarPanel.RefreshTheme();
                 }
                 EnsureTaskbarDashboardSurface();
                 _taskbarWidget?.RefreshSchedule();
