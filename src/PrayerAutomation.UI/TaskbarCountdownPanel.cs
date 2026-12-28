@@ -54,6 +54,7 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
     private string _backgroundEffect = WidgetColorSettingsLogic.BackgroundEffectAuto;
     private int _backdropPercent = -1;
     private Color _backdropColor;
+    private int _backdropCornerPreference = int.MinValue;
     /// <summary>Gets the renderer kind.</summary>
     public TaskbarRendererKind Kind => TaskbarRendererKind.Overlay;
     /// <summary>Gets the handle of the owned popup window, or zero when not installed.</summary>
@@ -285,6 +286,14 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         ApplyBackdrop();
     }
 
+    /// <summary>Reapplies the active theme palette and DWM frame attributes.</summary>
+    public void RefreshTheme()
+    {
+        if (_disposed) return;
+        _visual.RefreshTheme();
+        ApplyBackdrop(force: true);
+    }
+
     /// <summary>Applies Acrylic to the overlay popup and falls back to the plain brush when rejected.</summary>
     private void ApplyBackdrop(bool force = false)
     {
@@ -292,20 +301,27 @@ internal sealed class TaskbarOverlayHostRenderer : ITaskbarHostRenderer
         int percent = _visual.OpacityPercent;
         Color color = _visual.BackgroundTintColor;
         bool wantsAcrylic = WidgetTextColorLogic.WantsAcrylic(_backgroundEffect);
+        int cornerPreference = WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius);
         if (!force && _backdropPercent == percent && _backdropColor == color &&
-            _backdropWantsAcrylic == wantsAcrylic) return;
+            _backdropWantsAcrylic == wantsAcrylic && _backdropCornerPreference == cornerPreference) return;
         _backdropPercent = percent;
         _backdropColor = color;
         _backdropWantsAcrylic = wantsAcrylic;
+        _backdropCornerPreference = cornerPreference;
         bool active = wantsAcrylic && WidgetGlassBackdrop.TryApply(_source.Handle, color, percent);
         if (!active && _glassActive) WidgetGlassBackdrop.Clear(_source.Handle);
         _glassActive = active;
         Version version = Environment.OSVersion.Version;
-        bool dwmRoundedGlass = active && WidgetGlassLogic.SupportsDwmRoundedGlass(
+        bool supportsDwmRounded = WidgetGlassLogic.SupportsDwmRoundedGlass(
             version.Major, version.Minor, version.Build);
+        bool dwmRoundedGlass = active && supportsDwmRounded;
         _visual.SetBackdropActive(active, dwmRoundedGlass);
-        WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
-            dwmRoundedGlass ? WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius) : 1);
+        if (supportsDwmRounded)
+        {
+            WidgetGlassBackdrop.TryClearDwmBorder(_source.Handle);
+            WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
+                dwmRoundedGlass ? cornerPreference : WidgetGlassLogic.DwmCornerDoNotRound);
+        }
         WidgetGlassBackdrop.FlushComposition();
     }
 
@@ -1116,6 +1132,14 @@ internal sealed class TaskbarCountdownPanel : IDisposable
         _settings.TaskbarWidgetBackgroundColor = normalizedColor;
         foreach (TaskbarHostRenderer renderer in _renderers.Renderers)
             renderer.ApplyBackgroundAppearance(normalizedMode, normalizedColor);
+    }
+
+    /// <summary>Reapplies the active theme palette to every retained host renderer.</summary>
+    internal void RefreshTheme()
+    {
+        if (_disposed) return;
+        foreach (TaskbarHostRenderer renderer in _renderers.Renderers)
+            renderer.RefreshTheme();
     }
 
     /// <summary>Applies a new taskbar background effect without recreating retained host renderers.</summary>

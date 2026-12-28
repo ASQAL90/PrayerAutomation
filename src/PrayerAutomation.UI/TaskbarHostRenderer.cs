@@ -119,6 +119,13 @@ internal sealed class TaskbarHostRenderer : IDisposable
         _renderer?.ApplyBackgroundEffect(_backgroundEffect);
     }
 
+    /// <summary>Reapplies the active theme palette and window frame attributes.</summary>
+    internal void RefreshTheme()
+    {
+        if (_disposed) return;
+        _renderer?.RefreshTheme();
+    }
+
     /// <summary>Processes capture scheduling/completion for the active renderer.</summary>
     internal void Tick()
     {

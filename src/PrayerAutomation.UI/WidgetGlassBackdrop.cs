@@ -11,6 +11,8 @@ internal static class WidgetGlassBackdrop
     private const int AccentEnableAcrylicBlurBehind = 4;
     private const int WcaAccentPolicy = 19;
     private const int DwmWindowCornerPreference = 33;
+    private const int DwmWindowBorderColor = 34;
+    private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private const string TransparencyValue = "EnableTransparency";
 
@@ -80,6 +82,24 @@ internal static class WidgetGlassBackdrop
         try
         {
             return DwmSetWindowAttribute(window, DwmWindowCornerPreference, ref value, sizeof(int)) == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Removes the DWM-drawn window border on Windows 11 so the WPF frame is the only
+    /// visible border around rounded Acrylic taskbar panels and does not thicken at the corners.</summary>
+    /// <param name="window">Target top-level window handle.</param>
+    /// <returns>True when DWM accepted the border color.</returns>
+    internal static bool TryClearDwmBorder(IntPtr window)
+    {
+        if (window == IntPtr.Zero || !OperatingSystem.IsWindows()) return false;
+        int value = DwmColorNone;
+        try
+        {
+            return DwmSetWindowAttribute(window, DwmWindowBorderColor, ref value, sizeof(int)) == 0;
         }
         catch
         {
