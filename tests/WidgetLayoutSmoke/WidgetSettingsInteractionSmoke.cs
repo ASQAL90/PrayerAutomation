@@ -1329,20 +1329,23 @@ internal static class WidgetSettingsInteractionSmoke
         Assert(frame.Background is SolidColorBrush plainBrush && Math.Abs(plainBrush.Opacity - 0.3) < 0.02,
             "Plain transparent at 30% must apply 30% alpha to the widget frame background immediately.");
         MethodInfo setAutoHidden = plainWidget.GetType().GetMethod("SetAutoHidden", I)!;
+        var contrastTimer = (DispatcherTimer)plainWidget.GetType().GetField("_contrastTimer", I)!.GetValue(plainWidget)!;
         for (int cycle = 0; cycle < 4; cycle++)
         {
             setAutoHidden.Invoke(plainWidget, [true]);
             Pump();
             Assert((bool)plainWidget.GetType().GetField("_autoHidden", I)!.GetValue(plainWidget)! &&
                    !(bool)plainWidget.GetType().GetField("_nativeHidden", I)!.GetValue(plainWidget)! &&
-                   frame.Background is SolidColorBrush hiddenBrush && Math.Abs(hiddenBrush.Opacity - 0.3) < 0.02,
-                "Authiding the plain layered widget must stay on the WPF surface without native HWND hiding and keep the frame alpha.");
+                   frame.Background is SolidColorBrush hiddenBrush && Math.Abs(hiddenBrush.Opacity - 0.3) < 0.02 &&
+                   !contrastTimer.IsEnabled,
+                "Authiding the plain layered widget must stay on the WPF surface without native HWND hiding, keep the frame alpha, and pause auto-contrast sampling.");
             setAutoHidden.Invoke(plainWidget, [false]);
             Pump();
             Assert(!(bool)plainWidget.GetType().GetField("_autoHidden", I)!.GetValue(plainWidget)! &&
                    !(bool)plainWidget.GetType().GetField("_nativeHidden", I)!.GetValue(plainWidget)! &&
-                   frame.Background is SolidColorBrush afterBrush && Math.Abs(afterBrush.Opacity - 0.3) < 0.02,
-                "Revealing the plain widget repeatedly must restore the WPF visible state and keep the 30% frame alpha.");
+                   frame.Background is SolidColorBrush afterBrush && Math.Abs(afterBrush.Opacity - 0.3) < 0.02 &&
+                   contrastTimer.IsEnabled,
+                "Revealing the plain widget repeatedly must restore the WPF visible state, keep the 30% frame alpha, and restart auto-contrast sampling.");
         }
         fixture.Select("OverlayEffectBox", "auto");
         Pump();
@@ -1365,11 +1368,43 @@ internal static class WidgetSettingsInteractionSmoke
             dashboard.Show();
             Pump();
             Border dashboardFrame = (Border)dashboard.GetType().GetField("_frame", I)!.GetValue(dashboard)!;
+            Assert(ReferenceEquals(dashboard.Content, dashboardFrame) &&
+                   dashboardFrame.Child is ScrollViewer { Content: Grid },
+                "The taskbar dashboard must use its bordered frame as the root content and keep scrolling inside that frame so the bottom border stays on the window edge.");
+            ScrollViewer dashboardScroll = (ScrollViewer)dashboardFrame.Child;
+            Assert(dashboardScroll.VerticalScrollBarVisibility == ScrollBarVisibility.Auto &&
+                   dashboardScroll.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled,
+                "The taskbar dashboard scroll area must allow vertical scrolling only.");
             Assert(dashboard.AllowsTransparency && dashboardFrame.Background is SolidColorBrush dashboardBrush &&
                    Math.Abs(dashboardBrush.Opacity - 0.3) < 0.02,
                 "Plain transparent taskbar dashboard must use the layered WPF surface and apply the 30% taskbar opacity immediately.");
             Assert(FindWidgetCloseButton(dashboard).Visibility == Visibility.Visible,
                 "The taskbar dashboard must keep its close button visible even when desktop click-through or hover auto-hide is enabled.");
+
+            object detailSettings = JsonSerializer.Deserialize(
+                JsonSerializer.Serialize(dashboardSettings, fixture.SettingsType), fixture.SettingsType)!;
+            fixture.SettingsType.GetProperty("WidgetMode")!.SetValue(detailSettings, "detail");
+            fixture.SettingsType.GetProperty("WidgetBackgroundEffect")!.SetValue(detailSettings, "plain");
+            var detailWidget = (Window)productWidgetType.GetConstructor(I, null,
+                [fixture.SettingsType, typeof(string)], null)!.Invoke([detailSettings, "plain"]);
+            try
+            {
+                detailWidget.Show();
+                Pump();
+                Border detailFrame = (Border)detailWidget.GetType().GetField("_frame", I)!.GetValue(detailWidget)!;
+                Assert(ReferenceEquals(detailWidget.Content, detailFrame) &&
+                       detailFrame.Child is ScrollViewer { Content: Grid } detailScroll &&
+                       detailScroll.VerticalScrollBarVisibility == dashboardScroll.VerticalScrollBarVisibility &&
+                       detailScroll.HorizontalScrollBarVisibility == dashboardScroll.HorizontalScrollBarVisibility &&
+                       detailFrame.Padding == dashboardFrame.Padding,
+                    "Desktop detail mode and the taskbar dashboard must use the same framed ScrollViewer scaffold, scroll settings, and padding.");
+            }
+            finally
+            {
+                productWidgetType.GetMethod("ClosePermanently", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                    .Invoke(detailWidget, null);
+                Pump();
+            }
         }
         finally
         {

@@ -31,6 +31,8 @@ internal interface ITaskbarHostRenderer : IDisposable
     /// <summary>Applies the configured taskbar background effect (auto, acrylic, or plain).</summary>
     /// <param name="effect">Background effect token.</param>
     void ApplyBackgroundEffect(string effect);
+    /// <summary>Reapplies the active theme palette and window frame attributes.</summary>
+    void RefreshTheme();
     /// <summary>Processes capture scheduling/completion for this host.</summary>
     void Tick();
     /// <summary>Applies a capture snapshot and returns false only when a window operation failed.</summary>
@@ -75,6 +77,7 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
     private string _backgroundEffect = WidgetColorSettingsLogic.BackgroundEffectAuto;
     private int _backdropPercent = -1;
     private Color _backdropColor;
+    private int _backdropCornerPreference = int.MinValue;
     private readonly TaskbarPanelLayout.Native.WinEvent _layoutChanged;
     private readonly TaskbarPanelLayout.Native.WinEvent _menuChanged;
     private readonly TaskbarMenuState _menuState = new();
@@ -328,6 +331,14 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         ApplyBackdrop();
     }
 
+    /// <summary>Reapplies the active theme palette and DWM frame attributes.</summary>
+    public void RefreshTheme()
+    {
+        if (_disposed) return;
+        _visual.RefreshTheme();
+        ApplyBackdrop(force: true);
+    }
+
     /// <summary>Applies Acrylic to the embedded child and falls back to the plain brush when rejected.</summary>
     private void ApplyBackdrop(bool force = false)
     {
@@ -335,15 +346,24 @@ internal sealed class TaskbarEmbeddedHostRenderer : ITaskbarHostRenderer
         int percent = _visual.OpacityPercent;
         Color color = _visual.BackgroundTintColor;
         bool wantsAcrylic = WidgetTextColorLogic.WantsAcrylic(_backgroundEffect);
+        int cornerPreference = WidgetGlassLogic.DwmCornerPreferenceFor(ThemeManager.Current.CornerRadius);
         if (!force && _backdropPercent == percent && _backdropColor == color &&
-            _backdropWantsAcrylic == wantsAcrylic) return;
+            _backdropWantsAcrylic == wantsAcrylic && _backdropCornerPreference == cornerPreference) return;
         _backdropPercent = percent;
         _backdropColor = color;
         _backdropWantsAcrylic = wantsAcrylic;
+        _backdropCornerPreference = cornerPreference;
         bool active = wantsAcrylic && WidgetGlassBackdrop.TryApply(_source.Handle, color, percent);
         if (!active && _glassActive) WidgetGlassBackdrop.Clear(_source.Handle);
         _glassActive = active;
-        _visual.SetBackdropActive(active);
+        Version version = Environment.OSVersion.Version;
+        bool supportsDwmRounded = WidgetGlassLogic.SupportsDwmRoundedGlass(
+            version.Major, version.Minor, version.Build);
+        bool dwmRoundedGlass = active && supportsDwmRounded;
+        _visual.SetBackdropActive(active, dwmRoundedGlass);
+        if (supportsDwmRounded)
+            WidgetGlassBackdrop.TrySetDwmCornerPreference(_source.Handle,
+                dwmRoundedGlass ? cornerPreference : WidgetGlassLogic.DwmCornerDoNotRound);
         WidgetGlassBackdrop.FlushComposition();
     }
 
