@@ -208,6 +208,14 @@ Check(parsedNotes.Count == 2 && parsedNotes[0].Heading == "Fitur baru" &&
     "Parser harus membersihkan Markdown, membuang noise Full Changelog, dan hanya membaca bagian dikenali.");
 Check(ReleaseNotesParser.Parse(null).Count == 0 && ReleaseNotesParser.Parse("- tanpa heading").Count == 0,
     "Catatan kosong atau tanpa heading tidak boleh menampilkan panel.");
+var aliasNotes = ReleaseNotesParser.Parse(
+    "## Peningkatan keamanan\n- Informasi keamanan tetap tampil\n" +
+    "## Perbaikan bug\n- Informasi perbaikan tetap tampil\n");
+Check(aliasNotes.Count == 2 && aliasNotes[0].Heading == "Peningkatan keamanan" &&
+      aliasNotes[0].Items.Count == 1 && aliasNotes[0].Items[0] == "Informasi keamanan tetap tampil" &&
+      aliasNotes[1].Heading == "Perbaikan" &&
+      aliasNotes[1].Items.Count == 1 && aliasNotes[1].Items[0] == "Informasi perbaikan tetap tampil",
+    "Parser harus mengenali heading Peningkatan keamanan dan Perbaikan bug.");
 
 // Regex NonBacktracking: input yang berulang dan panjang tetap selesai cepat,
 // dan pemotongan body menjaga biaya parsing linear.
