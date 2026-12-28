@@ -1,4 +1,4 @@
-# Ayo Jama'ah! Translation Guide (v3.0.1)
+# Ayo Jama'ah! Translation Guide (v3.0.2)
 
 Thank you for helping translate Ayo Jama'ah! into your language. Indonesian is the source text. Indonesian and English are built into the app and installer; other languages are published as **language packs** for the app and may also include an installer translation.
 

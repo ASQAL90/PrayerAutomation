@@ -1,5 +1,13 @@
 ﻿# Riwayat perubahan
 
+## v3.0.2
+
+### Pembersihan repositori
+
+- **Dokumentasi internal dan aset pengembangan dibersihkan dari repositori dan arsip source.** Berkas yang tidak diperlukan untuk membangun atau menjalankan aplikasi tidak lagi disertakan dalam source zip rilis.
+- **Teks bantuan pengembangan di jendela Tentang dirapikan.** Identitas pembuat, kontak, lisensi, dan tautan terjemahan tetap tersedia.
+- Versi aplikasi dinaikkan ke **3.0.2**; perilaku aplikasi, installer, dan format data tetap sama dengan 3.0.1.
+
 ## v3.0.1
 
 ### Widget desktop dan panel taskbar

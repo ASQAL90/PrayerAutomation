@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.0.2
+
+### Repository cleanup
+
+- **Internal documentation and development assets were removed from the repository and source archives.** Files not needed to build or run the application are no longer included in release source zips.
+- **Development credit text in the About window was trimmed.** The author identity, contact details, license, and translation links remain available.
+- Application version raised to **3.0.2**; application behavior, installer, and data format remain the same as 3.0.1.
+
 ## v3.0.1
 
 ### Desktop widget and taskbar panel
