@@ -75,7 +75,7 @@ Archive sumber juga dapat diperoleh gratis dari URL pinned berikut:
 
 - [GeoTimeZoneData.zip](https://raw.githubusercontent.com/mattjohnsonpint/GeoTimeZone/4d6c52d7bc9e4e3bcf3ee1cb698ce1de372981c3/src/GeoTimeZone/GeoTimeZoneData.zip) — 26.348.089 byte, SHA-256 `0a243525473e8b436b06e12e72c5d9ea009e012ce5a09be0373106bf920a5759`. Archive repo ini bukan salinan byte-identik dengan resource DLL; gunakan salinan embedded di atas untuk data yang benar-benar dikirim.
 
-**Batas:** ini pemenuhan teknis salinan/notice, bukan opini bahwa seluruh kewajiban ODbL selesai. Notice yang memadai pada output/UI publik belum diverifikasi; hak lain pada data/binary pihak ketiga tetap perlu ditutup; source aplikasi sendiri memakai MIT (lihat [`../LICENSE`](../LICENSE)). Installer/final portable sebelumnya tidak berubah dan tidak memperoleh notice baru secara retroaktif. Lihat [inventaris third-party](THIRD_PARTY_NOTICES.md) dan [metadata publisher](PUBLISHER_METADATA_ID.md).
+**Batas:** ini pemenuhan teknis salinan/notice, bukan opini bahwa seluruh kewajiban ODbL selesai. Notice yang memadai pada output/UI publik belum diverifikasi; hak lain pada data/binary pihak ketiga tetap perlu ditutup; source aplikasi sendiri memakai MIT (lihat [`../LICENSE`](../LICENSE)). Installer/final portable sebelumnya tidak berubah dan tidak memperoleh notice baru secara retroaktif. Lihat [inventaris third-party](THIRD_PARTY_NOTICES.md).
 
 ## Sources
 

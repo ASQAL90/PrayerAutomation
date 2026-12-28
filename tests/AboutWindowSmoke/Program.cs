@@ -30,10 +30,7 @@ internal static class Program
         "Dibuat oleh Muhammad Nashiruddin Al-Asqalani sebagai proyek hobi.",
         "Email: madinalani@gmail.com",
         "LinkedIn: https://linkedin.com/in/madinalani",
-        "GitHub: github.com/ASQAL90",
-        "Terima kasih.",
-        "Terima kasih atas bantuannya.",
-        "Terima kasih atas masukannya."
+        "GitHub: github.com/ASQAL90"
     ];
     private static Application? Host;
     private static Assembly Product = null!;
@@ -174,7 +171,7 @@ internal static class Program
     private static void VerifyCopyLayoutThemes(Window window)
     {
         TextBlock[] blocks = Descendants(window).OfType<TextBlock>().Where(t => AutomationProperties.GetAutomationId(t).StartsWith("AboutCredit", StringComparison.Ordinal)).ToArray();
-        Check(blocks.Length == ExpectedCopy.Length, "All seven credit lines/paragraphs are realized; no empty selector passes.");
+        Check(blocks.Length == ExpectedCopy.Length, "All four credit lines/paragraphs are realized; no empty selector passes.");
         for (int i = 0; i < ExpectedCopy.Length; i++)
         {
             Check(InlineText(blocks[i].Inlines) == ExpectedCopy[i], "Verbatim credit text " + i + "; actual=" + JsonSerializer.Serialize(InlineText(blocks[i].Inlines)) + "; expected=" + JsonSerializer.Serialize(ExpectedCopy[i]));
@@ -216,10 +213,12 @@ internal static class Program
                         id + "/" + width + ": actual link glyph layout realized.");
                 }
                 scroll.ScrollToBottom(); Pump();
-                TextBlock last = blocks.Last();
+                TextBlock last = Descendants(scroll).OfType<TextBlock>().Last();
                 Rect lastBounds = last.TransformToAncestor(scroll).TransformBounds(new Rect(last.RenderSize));
                 Check(last.IsVisible && lastBounds.Bottom <= scroll.ActualHeight + 1 && lastBounds.Bottom > 0,
-                    id + "/" + width + ": final credits reachable by scrolling.");
+                    id + "/" + width + ": final credits reachable by scrolling (visible=" + last.IsVisible
+                    + ", bottom=" + lastBounds.Bottom + ", viewport=" + scroll.ActualHeight + ", extent=" + scroll.ExtentHeight
+                    + ", offset=" + scroll.VerticalOffset + ").");
                 Check(ById<Button>(window, "AboutClose").IsVisible, id + "/" + width + ": close remains reachable.");
                 Layouts.Add(new { theme = id, width = window.ActualWidth, height = window.ActualHeight,
                     viewport_width = scroll.ViewportWidth, extent_height = scroll.ExtentHeight, final_bottom = lastBounds.Bottom });

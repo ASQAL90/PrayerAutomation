@@ -29,3 +29,15 @@ Cargo.lock text eol=lf
 
 # Berkas sumber Windows: LF juga aman untuk dotnet/VS 2022 dan CI,
 # jadi tidak dipaksa CRLF agar checkout di Termux tidak menghasilkan noise.
+
+# File non-source tidak ikut arsip source zip/tarball GitHub.
+/.github/               export-ignore
+/site/                  export-ignore
+/tools/                 export-ignore
+/docs/release-notes/    export-ignore
+/docs/translations/     export-ignore
+/docs/TRANSLATION_ID.md export-ignore
+/docs/TRANSLATION_EN.md export-ignore
+/docs/README.md         export-ignore
+/docs/CHANGELOG.md      export-ignore
+/docs/CHANGELOG_EN.md   export-ignore

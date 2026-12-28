@@ -1,5 +1,4 @@
 # Build uji embedded projection di Windows. Hanya manual; tidak membuat tag/release.
-# Lihat docs/EMBEDDED_PROJECTION_ID.md untuk status uji Windows.
 name: Embedded build test
 
 on:

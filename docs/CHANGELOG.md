@@ -92,7 +92,7 @@
 - Decode `TaskListRect` StartAllBack dibetulkan: nilai mentahnya menyimpan `left`, `top`, `right`, `bottom` dalam urutan kata terbalik dan memakai koordinat layar. Token `sab=` kini menampilkan rect klien yang valid, ditambah nilai mentah `CenterShift`.
 - Log diagnostik penuh untuk pengujian bisa dinyalakan dengan variabel lingkungan `AYOJAMAAH_TRACE=1` sebelum aplikasi dijalankan. Mode ini menulis semua event taskbar tanpa pembatasan laju dan sekaligus menyalakan `taskbar.slot-probe`.
 - Keterbatasan yang masih berlaku: alat taskbar yang tidak mengekspos tombol lewat UI Automation, MSAA, toolbar, atau jendela native, taskbar auto-hide, DPI campuran, dan perubahan Windows dapat membuat panel menunggu atau bersembunyi. Cakupan yang dituju mendekati semua kombinasi, tetapi hasil visual tetap harus diuji di Windows.
-- Verifikasi visual dilakukan di Windows 11; Windows 10, taskbar auto-hide, DPI campuran, dan shell replacement penuh belum diverifikasi. Lihat [TASKBAR_COMPATIBILITY_ID.md](TASKBAR_COMPATIBILITY_ID.md).
+- Verifikasi visual dilakukan di Windows 11; Windows 10, taskbar auto-hide, DPI campuran, dan shell replacement penuh belum diverifikasi.
 
 ### Pengaturan tambahan
 
@@ -103,7 +103,7 @@
 - Versi aplikasi dinaikkan ke **3.0.0**.
 - Tes baru `tests/LocalizationSmoke`: paritas kunci ID/EN dan placeholder, fallback, format/pattern dinamis, 45 arti doa/dzikir dengan Arab/latin identik, normalisasi dan persistensi `AppSettings.Language`, validasi/instalasi/penghapusan paket bahasa, penolakan SHA-256 salah, versi aplikasi terlalu lama, path traversal, serta assertion integrasi title bar/About/installer/dokumen.
 - Tes baru `tests/LockScreenRepairLanguageSmoke`: memastikan jendela Perbaiki mode layar kunci tidak pernah menampilkan teks Indonesia sesaat saat berpindah kategori Picture, Slideshow, dan Spotlight. `tests/LocalizationSmoke` juga memeriksa tidak ada pemisah `?` yang rusak di berkas terjemahan dan menguji cache terjemahan. `tests/WidgetLayoutSmoke` memeriksa target pratinjau warna, batas 7 karakter kode warna, keseragaman jarak kolom, serta responsivitas UI saat diam; `tests/PrayerUiLogicSmoke` memeriksa pilihan layar taskbar berbentuk checkbox, posisi bantuan taskbar, dan deskripsi pengaturan tambahan yang ringkas.
-- Build rilis 3.0.0 mencakup x64, x86, dan installer universal; rilis dibangun dan diunggah oleh workflow `Release`. Detail verifikasi ada di `docs/VERIFICATION_ID.md`.
+- Build rilis 3.0.0 mencakup x64, x86, dan installer universal; rilis dibangun dan diunggah oleh workflow `Release`.
 
 ## v2.9.8
 

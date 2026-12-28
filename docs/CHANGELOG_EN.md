@@ -76,7 +76,7 @@
 - Application version raised to **3.0.0**.
 - New `tests/LocalizationSmoke` suite: ID/EN key and placeholder parity, fallback, dynamic formatting/pattern translation, 45 supplication meanings with identical Arabic/Latin, `AppSettings.Language` normalization and persistence, language pack validation/install/removal, invalid SHA-256 rejection, newer-app requirement, path traversal rejection, and title bar/About/installer/documentation integration assertions.
 - New `tests/LockScreenRepairLanguageSmoke` suite: proves the Fix lock screen mode window never shows a brief Indonesian text frame while switching between Picture, Slideshow, and Spotlight. `tests/LocalizationSmoke` also guards localization resources against corrupted `?` separators, and checks repeated translation caching. `tests/WidgetLayoutSmoke` checks color preview targets, the 7-character hex limit, uniform column spacing, and idle UI responsiveness; `tests/PrayerUiLogicSmoke` checks the taskbar screen checkbox, taskbar help placement, and concise additional-settings descriptions.
-- Release builds cover x64, x86, and the universal installer, built and uploaded by the `Release` workflow; see `docs/VERIFICATION_ID.md` for full verification details.
+- Release builds cover x64, x86, and the universal installer, built and uploaded by the `Release` workflow.
 
 ### Windows localized in English
 

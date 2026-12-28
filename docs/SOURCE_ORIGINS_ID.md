@@ -21,7 +21,7 @@ LICENSE GeoTimeZone 7.0.0 masih memuat kredit Geohash-net (Sharon Lourduraj) dan
 
 ## Konten dzikir dan doa — Rumaysho.Com
 
-- Teks dzikir pagi, dzikir petang, dan kumpulan doa di `src/PrayerAutomation.UI/Data/dzikir-doa.json` diekstrak otomatis dari halaman publik [Rumaysho.Com](https://rumaysho.com/) memakai `tools/extract_rumaysho.py`; hasil ekstraksi divalidasi terhadap teks Arab, transliterasi Latin, arti, dan URL sumber.
+- Teks dzikir pagi, dzikir petang, dan kumpulan doa di `src/PrayerAutomation.UI/Data/dzikir-doa.json` diekstrak dari halaman publik [Rumaysho.Com](https://rumaysho.com/); hasil ekstraksi divalidasi terhadap teks Arab, transliterasi Latin, arti, dan URL sumber.
 - Kredit tampil di bagian atas tiap tab: **Rumaysho.Com — Muhammad Abduh Tuasikal**. Setiap entri menautkan halaman asal, dan teks Arab, transliterasi Latin, arti, serta URL tidak diubah. Hak atas konten tetap milik sumber; aplikasi menampilkan kutipan dengan kredit.
 - Snapshot ekstraksi tercatat pada `generated_at` di berkas data (25 November 2026 UTC).
 

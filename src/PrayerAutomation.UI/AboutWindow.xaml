@@ -99,12 +99,6 @@
                         <Run Text="Masjid Selimiye, Edirne — Hamdigumus — CC0" /><LineBreak />
                         <Run Text="Sumber: Wikimedia Commons. Detail lisensi dan perubahan ada di dokumentasi aplikasi." />
                     </TextBlock>
-                    <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditCoAuthor" Margin="0,12,0,10"
-                               Text="Terima kasih." />
-                    <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditLuna"
-                               Text="Terima kasih atas bantuannya." />
-                    <TextBlock Style="{StaticResource CreditText}" AutomationProperties.AutomationId="AboutCreditSol"
-                               Text="Terima kasih atas masukannya." />
                 </StackPanel>
             </ScrollViewer>
             <TextBlock x:Name="LinkStatus" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0"
