@@ -1,4 +1,4 @@
-# Panduan Terjemahan Ayo Jama'ah! (v3.0.0)
+# Panduan Terjemahan Ayo Jama'ah! (v3.0.1)
 
 Terima kasih sudah ingin membantu menerjemahkan Ayo Jama'ah! ke bahasa Anda. Aplikasi memakai bahasa Indonesia sebagai teks sumber. Bahasa Indonesia dan Inggris sudah tersimpan di dalam aplikasi dan installer; bahasa lain diterbitkan sebagai **paket bahasa** untuk aplikasi dan dapat sekaligus membawa terjemahan installer.
 

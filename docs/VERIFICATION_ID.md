@@ -1,5 +1,17 @@
 ﻿# Verifikasi Portable C# WPF + Rust
 
+### Perbaikan desain widget desktop dan border Acrylic 3.0.1 - 28 Desember 2026
+
+- **Perubahan:** Widget desktop mode Rinci dan dashboard taskbar memakai bingkai serta area gulir yang sama; border bawaan DWM dihapus saat Acrylic atau Otomatis aktif pada widget desktop dan dashboard taskbar; perubahan tema menyegarkan warna teks, latar, dan atribut sudut panel taskbar; opsi **Selalu di atas jendela lain** memasang ulang `WS_EX_TOPMOST` bila Windows melepasnya; sampling kontras teks otomatis berhenti saat widget auto-hide tersembunyi dan mengambil sampel baru saat widget muncul. Regression test ditambahkan di `PrayerUiLogicSmoke` dan `WidgetSettingsInteractionSmoke`.
+- **Build kandidat:** Workflow `Embedded build test` run [52222571988](https://github.com/ASQAL90/PrayerAutomation/actions/runs/52222571988) untuk commit `7b8dde3` selesai-sukses. Artefak yang diunduh dan diverifikasi:
+  - `AyoJamaah-embedded-win-x64.zip` **239 berkas, 133,1 MiB**, SHA-256 `4dbc01bb9b5c64e7a93e98d50dd1d691a895c6f2ede0aac7dea5af5ebeef77d0`.
+  - `AyoJamaah-embedded-win-x86.zip` **238 berkas, 125,3 MiB**, SHA-256 `a04186006d7468272c21776a43330011328d8fc4a9bfa04c394c5573e098023f`.
+  - `AyoJamaah.Setup-3.0.0.exe` (nama berkas build kandidat sebelum versi dinaikkan) SHA-256 `623e39fd9c20ea9aac4e87bbb8e03fbd5afbed652ff885f31e75a6fb05d6d467`.
+  - Ketiga checksum cocok dengan `EMBEDDED-SHA256SUMS.txt`; kedua ZIP lolos uji integritas, tidak membawa `Microsoft.Windows.SDK.NET.dll` atau `WinRT.Runtime.dll`, serta menyertakan `CsWinRT-LICENSE.txt` dan `CsWinRT-NOTICE.txt`. Daftar berkas payload x64 sama dengan rilis 3.0.0; hanya `AyoJamaah.dll` yang berbeda (+12.800 byte).
+- **Uji PC:** Pengguna melaporkan uji PC build kandidat lulus.
+- **Versi:** `<Version>` di `src/PrayerAutomation.UI/PrayerAutomation.UI.csproj` dinaikkan dari 3.0.0 ke **3.0.1**; `docs/release-notes/3.0.1.md`, `docs/CHANGELOG.md`, `docs/CHANGELOG_EN.md`, README, dan situs disinkronkan.
+- **Rilis:** Aset resmi `v3.0.1` dibangun oleh workflow `Release` pada tag `v3.0.1`. Verifikasi aset dan checksum dilakukan setelah workflow selesai.
+
 ### Perbaikan transparansi widget, auto-hide, dan tombol tutup - 27 Desember 2026
 
 - **Permukaan widget mengikuti efek yang berlaku.** `ScheduleWidgetWindow` kini memilih permukaan secara eksplisit: efek `plain`/tanpa Acrylic memakai jendela layered WPF (`AllowsTransparency=true`) di semua monitor dan Dashboard taskbar; efek `auto`/`acrylic` pada Windows 11 tetap memakai DWM Acrylic non-layered dengan sudut membulat. Saat efek berganti di overlay, `App` membuat ulang surface widget (dan dashboard taskbar) sambil mempertahankan posisi, mode, kepekatan, visibilitas, dan state preview.

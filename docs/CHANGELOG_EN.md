@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.1
+
+### Desktop widget and taskbar panel
+
+- **The Detailed desktop widget now uses the same frame and scroll area as the taskbar dashboard**, so the bottom border stays on the window edge while a long schedule scrolls.
+- **The DWM border is cleared when Acrylic or Auto is active** on the desktop widget and taskbar dashboard, so the theme border no longer appears twice. Square-corner themes stay square.
+- **The taskbar panel follows a new theme while the app is running**, including text colors, background, and corner attributes.
+- **The Always on top of other windows option is reapplied** when Windows drops the native `WS_EX_TOPMOST` flag, including when the widget is shown, moved, or revealed after auto-hide.
+- **Automatic contrast sampling pauses while the widget is hidden by auto-hide and samples again when the widget reappears.**
+- Application version raised to **3.0.1**.
+
 ## v3.0.0
 
 ### Languages and translation

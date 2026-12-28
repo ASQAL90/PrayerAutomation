@@ -69,3 +69,10 @@ diperiksa di Windows.
 - Aplikasi hasil prune dijalankan dari folder portable dan uji warna teks/widget otomatis serta latar kustom memberikan hasil yang sama dengan build pengembangan. Installer x64 final 54.754.073 byte (SHA-256 `797a15e55988f0a7b62dcc048a05aabee6d6d15f18344ad14582496874bdddc8`).
 - Rebuild 26 Desember 2026 (overlay warna dan efek kaca): `prune_publish.py --arch x64 --embedded` PASS, 16 berkas dihapus, payload final **239 berkas, 139.940.741 byte (133,46 MiB)**; `AyoJamaah.dll` 8.042.496 byte SHA-256 `3c26bdb1e43364781751cf1dfc18a2ae21cd6f5aa7ebca4246737b1dace8d9ba`; receipt `D:\AyoJamaah-work\receipt-x64.json` PASS; installer x64 54.752.463 byte SHA-256 `4987f9d8f635bbb4557f3192962d2f61de354ee2a552cb96e5a9136a7d4fc337`, 2 language tables. Payload tetap tanpa `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll`, dan entri keduanya di `AyoJamaah.deps.json`.
 - Build embedded x86 belum dijalankan ulang di PC ini; workflow rilis memakai langkah embedded untuk kedua arsitektur.
+
+## Hasil 3.0.1 - 28 Desember 2026
+
+- Workflow `Embedded build test` run [52222571988](https://github.com/ASQAL90/PrayerAutomation/actions/runs/52222571988) untuk commit `7b8dde3` selesai-sukses untuk x64 dan x86.
+- Payload x64: 239 berkas, 133,1 MiB, SHA-256 ZIP `4dbc01bb9b5c64e7a93e98d50dd1d691a895c6f2ede0aac7dea5af5ebeef77d0`. Payload x86: 238 berkas, 125,3 MiB, SHA-256 ZIP `a04186006d7468272c21776a43330011328d8fc4a9bfa04c394c5573e098023f`.
+- Kedua ZIP tidak memuat `Microsoft.Windows.SDK.NET.dll` maupun `WinRT.Runtime.dll`, menyertakan `CsWinRT-LICENSE.txt` dan `CsWinRT-NOTICE.txt`, dan lolos uji integritas. Installer kandidat memakai nama `AyoJamaah.Setup-3.0.0.exe` dengan SHA-256 `623e39fd9c20ea9aac4e87bbb8e03fbd5afbed652ff885f31e75a6fb05d6d467`.
+- Pengguna melaporkan uji PC build kandidat lulus. Build resmi `v3.0.1` memakai proyeksi tertanam dan `prune_publish.py --embedded` untuk kedua arsitektur lewat workflow `Release`.
