@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=latest%20release)](https://github.com/asqal90/PrayerAutomation/releases/latest)
 [![Download](https://img.shields.io/badge/download-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.2/AyoJamaah.Setup-3.0.2.exe)
-[![App package downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ASQAL90/PrayerAutomation/badges/app-downloads-en.json)](https://github.com/asqal90/PrayerAutomation/releases)
+[![App package downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ASQAL90/PrayerAutomation/badges/app-downloads-en.json&cacheSeconds=3600)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Website](https://img.shields.io/badge/website-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/en/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](https://github.com/asqal90/PrayerAutomation/releases)
