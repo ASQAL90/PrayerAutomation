@@ -106,7 +106,7 @@ Rilis ini membersihkan dokumentasi internal dan aset pengembangan dari repositor
 
 Aset pembaruan delta (`AyoJamaah-update-3.0.2-*.json`, `.sig`, dan `AyoJamaah-delta-3.0.2-*.zip`) juga tersedia di [rilis v3.0.2](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.2) untuk pembaruan otomatis.
 
-Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan. Pilih **Info selengkapnya**, lalu **Jalankan saja** (di Windows berbahasa Inggris: **More info**, lalu **Run anyway**). Langkah lengkapnya ada di [bagian cara memasang situs](https://asqal90.github.io/PrayerAutomation/#pasang).
+Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan. Pilih **Info selengkapnya**, lalu **Jalankan saja** (di Windows berbahasa Inggris: **More info**, lalu **Run anyway**). Langkah lengkapnya ada di [bagian cara memasang situs](https://asqal90.github.io/PrayerAutomation/#pasang). Kalau ada kendala, lihat [panduan kendala Ayo Jama'ah!](https://asqal90.github.io/PrayerAutomation/panduan.html).
 
 ## Lisensi
 
@@ -114,7 +114,13 @@ MIT, lihat [LICENSE](LICENSE). Komponen pihak ketiga mengikuti lisensinya masing
 
 ## Terjemahan / Translations
 
-Ayo Jama'ah! 3.0.2 mendukung Bahasa Indonesia dan English di dalam aplikasi dan installer, dengan paket bahasa tambahan yang dapat diunduh dari menu bendera di title bar. Panduan kontribusi ada di [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) dan [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); template paket ada di [`docs/translations/template/`](docs/translations/template/) dan dapat diperiksa dengan `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+Ayo Jama'ah! 3.0.2 mendukung Bahasa Indonesia dan English di dalam aplikasi dan installer. Paket bahasa tambahan bisa diunduh dari menu bendera di title bar. Panduan kontribusi ada di [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) dan [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md), sedangkan template paket ada di [docs/translations/template/](docs/translations/template/).
+
+Untuk memeriksa template paket sebelum dikirim, jalankan:
+
+```bash
+dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>
+```
 
 ## Dokumentasi
 

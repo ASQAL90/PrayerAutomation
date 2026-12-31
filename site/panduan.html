@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panduan kendala — Ayo Jama&#x27;ah!</title>
+<meta name="description" content="Perbaiki masalah umum Ayo Jama&#x27;ah!: peringatan SmartScreen, jadwal sholat yang meleset, tanggal Hijriyah, pengingat yang tidak muncul, layar kunci, widget yang hilang, peta kosong, bahasa, dan pembaruan.">
+<meta name="author" content="ASQAL90">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1116">
+<link rel="canonical" href="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<link rel="alternate" hreflang="id" href="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<link rel="alternate" hreflang="en" href="https://asqal90.github.io/PrayerAutomation/en/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<link rel="icon" type="image/png" href="icon-256.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="Panduan kendala — Ayo Jama&#x27;ah!">
+<meta property="og:description" content="Perbaiki masalah umum Ayo Jama&#x27;ah!: peringatan SmartScreen, jadwal sholat yang meleset, tanggal Hijriyah, pengingat yang tidak muncul, layar kunci, widget yang hilang, peta kosong, bahasa, dan pembaruan.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<meta property="og:site_name" content="ASQAL90">
+<meta property="og:locale" content="id_ID">
+<meta property="og:image" content="https://asqal90.github.io/PrayerAutomation/og-image-3.0.1.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Panduan kendala — Ayo Jama&#x27;ah!">
+<meta name="twitter:description" content="Perbaiki masalah umum Ayo Jama&#x27;ah!: peringatan SmartScreen, jadwal sholat yang meleset, tanggal Hijriyah, pengingat yang tidak muncul, layar kunci, widget yang hilang, peta kosong, bahasa, dan pembaruan.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#0e1116; --card:#171c24; --card-alt:#202733;
+    --fg:#f1f5f9; --muted:#b6c0ce;
+    --border:#394453; --border-strong:#5a6678;
+    --accent:#5ea2ff; --link:#5ea2ff; --btn:#5ea2ff; --btn-fg:#0e1116;
+    --brand:#7be0b0; --gold:#e2af4a;
+    --hover:rgba(241,245,249,.08); --focus:#5ea2ff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#f3f5f7; --card:#ffffff; --card-alt:#edf1f5;
+      --fg:#1c2430; --muted:#586779;
+      --border:#cbd3dc; --border-strong:#9aa8b8;
+      --accent:#1d4ed8; --link:#1d4ed8; --btn:#1d4ed8; --btn-fg:#ffffff;
+      --brand:#0f5c47; --gold:#e2af4a;
+      --hover:rgba(28,36,48,.06); --focus:#1d4ed8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.65; border-top: 4px solid var(--brand); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 22px 20px 64px; }
+  .topbar { display:flex; justify-content:flex-end; margin-bottom: 6px; }
+  .lang-switch { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--border); border-radius:999px; background:var(--card); font-size:.8rem; font-weight:700; letter-spacing:.03em; }
+  .lang-switch a, .lang-switch span { display:inline-block; padding:3px 10px; border-radius:999px; text-decoration:none; color:var(--muted); }
+  .lang-switch a:hover { background:var(--hover); color:var(--fg); }
+  .lang-switch .active { background:var(--btn); color:var(--btn-fg); }
+  .lang-switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  header { text-align: center; }
+  h1 { font-size: 2.5rem; margin: 0 0 8px; letter-spacing: -.02em; }
+  .tagline { color: var(--muted); font-size: 1.08rem; margin: 0 auto 28px; max-width: 720px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--fg); background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
+  .btn:hover { background: var(--card-alt); border-color: var(--border-strong); }
+  .btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+  .btn.primary:hover { opacity: .9; }
+  .meta { margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  .notice { margin: 18px auto 0; max-width: 720px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  img.hero { display: block; width: 100%; max-width: 960px; height: auto; margin: 18px auto 0; border-radius: 8px; border: 1px solid var(--border); }
+  img { max-width: 100%; }
+  .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+  @media (max-width: 700px) { .shots { grid-template-columns: minmax(0, 1fr); } }
+  .shots figure { margin: 0; min-width: 0; }
+  .shots img { width: 100%; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); display: block; }
+  .shots figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .shots figcaption strong { color: var(--fg); }
+  .shots figure.wide { grid-column: 1 / -1; }
+  .shots-meta { margin-top: 8px; color: var(--muted); font-size: .9rem; }
+  .tag { display: inline-block; vertical-align: middle; margin-top: 16px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: .82rem; font-weight: 600; }
+  section { margin-top: 48px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  h3 { font-size: 1.02rem; margin: 26px 0 6px; color: var(--fg); }
+  ul { padding-left: 1.2rem; color: var(--muted); }
+  li { margin: 4px 0; }
+  li::marker { color: var(--accent); }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
+  footer a { color: inherit; }
+  ol.steps { padding-left: 1.2rem; color: var(--muted); }
+  ol.steps li { margin: 6px 0; }
+  details { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+  details p { margin: 8px 0 0; color: var(--muted); }
+  .share-text { display: block; width: 100%; min-height: 6.5em; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; font-size: .92rem; resize: vertical; }
+  .copy-btn { cursor: pointer; font-family: inherit; }
+  .share-status { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: .88rem; }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+  .topbar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+  .lang-switch { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--card); font-size: .8rem; font-weight: 700; letter-spacing: .03em; }
+  .lang-switch a { display: inline-block; padding: 3px 10px; border-radius: 999px; text-decoration: none; color: var(--muted); }
+  .lang-switch a:hover { background: var(--hover); color: var(--fg); }
+  .lang-switch .active { background: var(--btn); color: var(--btn-fg); }
+  .guide-head { text-align: left; }
+  .guide-head .tagline { margin-left: 0; margin-right: 0; max-width: 760px; }
+  .guide-head .buttons { justify-content: flex-start; }
+  .symptoms { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .symptoms li { margin: 0; }
+  .symptoms li::marker { content: none; }
+  .symptoms a { display: block; height: 100%; padding: 13px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); text-decoration: none; }
+  .symptoms a:hover { border-color: var(--border-strong); }
+  .symptoms a strong { display: block; }
+  .symptoms a span { display: block; margin-top: 3px; color: var(--muted); font-size: .9rem; }
+  @media (max-width: 700px) { .symptoms { grid-template-columns: 1fr; } }
+  .issue { border-top: 1px solid var(--border); padding-top: 6px; }
+  .symptom { color: var(--fg); }
+  .guide code { background: rgba(127,127,127,.16); padding: 1px 6px; border-radius: 4px; font-size: .92em; word-break: break-word; }
+  .guide-figures { display: grid; gap: 16px; margin-top: 16px; }
+  .guide-figure { margin: 0; }
+  .guide-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .guide-figure.shot img { max-width: 640px; }
+  .guide-figure figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .guide-figure figcaption strong { color: var(--fg); }
+  .stop { margin-top: 18px; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--card); color: var(--muted); font-size: .94rem; }
+  .stop strong { color: var(--fg); }
+  .backtop { margin: 10px 0 0; font-size: .86rem; }
+  .backtop a { color: var(--muted); }
+  .issue-title { display: flex; gap: 10px; align-items: baseline; }
+  .issue-title .num { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .guide-locate { margin-top: 22px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  .guide-locate a { font-weight: 600; }
+
+</style>
+</head>
+<body class="guide">
+<main class="wrap">
+  <div class="topbar">
+    <nav class="lang-switch" aria-label="Pilih bahasa">
+      <a href="panduan.html" hreflang="id" lang="id" class="active" aria-current="page">ID</a>
+      <a href="en/guide.html" hreflang="en" lang="en">EN</a>
+    </nav>
+  </div>
+  <header class="guide-head">
+    <h1>Panduan kendala Ayo Jama&#x27;ah!</h1>
+    <p class="tagline">Jadwal tidak sesuai, pengingat tidak muncul, atau widget hilang dari desktop? Cari keluhan yang paling mirip, lalu ikuti langkahnya. Nama tombol dan pengaturan di sini sama dengan yang ada di aplikasi.</p>
+    <div class="buttons">
+      <a class="btn primary" href="index.html">Kembali ke beranda</a>
+      <a class="btn" href="#gejala">Ke daftar gejala</a>
+    </div>
+  </header>
+
+  <section id="gejala">
+    <h2>Kenali gejalanya</h2>
+    <p>Pilih keluhan yang paling dekat. Tiap bagian berisi gejala, sebab singkat, langkah bernomor, gambar penunjuk, dan kapan sebaiknya minta bantuan.</p>
+    <ul class="symptoms">
+      <li><a href="#smart-screen"><strong>Peringatan Windows melindungi PC Anda</strong><span>SmartScreen muncul saat memasang installer atau membuka versi portable.</span></a></li>
+      <li><a href="#schedule-off"><strong>Jadwal sholat tidak sesuai atau belum bisa dihitung</strong><span>Waktu sholat terasa meleset dari masjid setempat, atau muncul pesan Jadwal belum bisa dihitung.</span></a></li>
+      <li><a href="#hijri-date"><strong>Tanggal Hijriyah atau pengingat puasa meleset</strong><span>Tanggal Hijriyah, awal puasa, atau hari besar terasa bergeser satu-dua hari.</span></a></li>
+      <li><a href="#reminder-not-shown"><strong>Pengingat tidak muncul atau tidak berbunyi</strong><span>Popup pengingat tidak tampil, atau tampil tetapi tidak ada suara adzan.</span></a></li>
+      <li><a href="#screen-not-locked"><strong>Windows tidak terkunci saat waktu sholat tiba</strong><span>Opsi kunci aktif, tetapi sesi Windows tetap terbuka ketika waktu sholat masuk.</span></a></li>
+      <li><a href="#lock-screen-image"><strong>Gambar sholat di layar kunci tidak kembali atau gagal dipasang</strong><span>Gambar sementara tertinggal setelah durasi habis, atau muncul pesan bahwa gambar tidak diubah.</span></a></li>
+      <li><a href="#widget-missing"><strong>Widget jadwal hilang dari desktop atau taskbar</strong><span>Jadwal tidak muncul di desktop atau taskbar, termasuk di monitor kedua.</span></a></li>
+      <li><a href="#empty-map"><strong>Peta kosong atau gagal memuat</strong><span>Peta lokasi tidak menampilkan gambar jalan saat memilih titik.</span></a></li>
+      <li><a href="#language"><strong>Bahasa aplikasi tidak berganti atau paket bahasa gagal diunduh</strong><span>Memilih bahasa tidak mengubah teks, atau paket bahasa baru tidak muncul.</span></a></li>
+      <li><a href="#updates"><strong>Pembaruan gagal atau versi baru tidak ditemukan</strong><span>Periksa pembaruan gagal, atau aplikasi bilang sudah versi terbaru padahal ada rilis baru.</span></a></li>
+    </ul>
+  </section>
+  <section class="issue" id="smart-screen">
+    <h2 class="issue-title"><span class="num">1.</span> <span>Peringatan Windows melindungi PC Anda</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> installer atau aplikasi portable memicu jendela <strong>Windows melindungi PC Anda</strong> dengan tombol <strong>Jangan jalankan</strong>.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> installer dan versi portable belum ditandatangani secara digital, jadi SmartScreen meminta konfirmasi saat pertama dijalankan.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Unduh hanya dari <a href="https://github.com/asqal90/PrayerAutomation/releases">halaman rilis Ayo Jama'ah!</a> atau dari situs ini.</li>
+      <li>Di jendela peringatan, klik <strong>Info selengkapnya</strong> (di Windows berbahasa Inggris: <strong>More info</strong>).</li>
+      <li>Klik <strong>Jalankan saja</strong> (<strong>Run anyway</strong>), lalu ikuti langkah installer.</li>
+      <li>Kalau perlu, cocokkan berkas dengan <code>SHA256SUMS.txt</code> di rilis yang sama.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure"><img src="guide/smartscreen-id.svg" width="960" height="430" alt="Ilustrasi dialog SmartScreen: klik Info selengkapnya lalu Jalankan saja" loading="lazy" decoding="async"><figcaption><strong>Ilustrasi.</strong> Klik Info selengkapnya (1), lalu Jalankan saja (2).</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau installer diblokir kebijakan kantor, hubungi admin IT. Versi portable tidak perlu installer, tetapi peringatan yang sama bisa muncul saat pertama dibuka.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="schedule-off">
+    <h2 class="issue-title"><span class="num">2.</span> <span>Jadwal sholat tidak sesuai atau belum bisa dihitung</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> jadwal di aplikasi berbeda beberapa menit dari jadwal setempat, atau muncul <strong>Jadwal belum bisa dihitung. Periksa lokasi, zona waktu, dan metode perhitungan.</strong></p>
+    <p><strong>Kenapa bisa terjadi:</strong> jadwal dihitung di komputer dari koordinat, ketinggian tempat, zona waktu, metode perhitungan, dan koreksi menit. Satu masukan yang keliru membuat hasilnya bergeser.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan</strong> bagian lokasi. Pastikan nama, koordinat, dan ketinggian (mdpl) sesuai tempat tinggalmu. Pilih titik lewat peta atau cari nama tempat.</li>
+      <li>Periksa <strong>Zona waktu</strong>. Saat koordinat diubah, zona waktu dicocokkan otomatis. Kalau muncul pesan bahwa zona belum bisa dicocokkan, isi manual.</li>
+      <li>Periksa metode perhitungan dan koreksi menit dari masjid atau lembaga setempat, lalu klik <strong>Simpan pengaturan</strong>.</li>
+      <li>Kalau peta tidak bisa dibuka, titik lokasi tetap bisa dipilih tanpa peta dasar; lihat bagian peta kosong.</li>
+      <li>Ingat bahwa jadwal ini perkiraan aplikasi, bukan pengumuman resmi. Bandingkan dengan jadwal resmi setempat.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-pengaturan-lokasi.webp" width="1600" height="1000" alt="Pengaturan lokasi, koordinat, ketinggian, zona waktu, dan metode perhitungan di Ayo Jama&#x27;ah!" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pengaturan lokasi: nama tempat, koordinat, ketinggian, zona waktu, dan metode perhitungan.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-peta.webp" width="1600" height="1000" alt="Pemilih titik lokasi dengan peta OpenStreetMap dan pin merah" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Memilih titik lokasi lewat peta dengan pin merah dan pencarian lokal.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau pesan belum bisa dihitung tetap muncul, pastikan lokasi dan zona waktu sudah terisi lalu simpan. Kalau hanya berbeda 1–2 menit dari jadwal setempat, gunakan koreksi menit.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="hijri-date">
+    <h2 class="issue-title"><span class="num">3.</span> <span>Tanggal Hijriyah atau pengingat puasa meleset</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> tanggal Hijriyah di aplikasi berbeda dengan kalender setempat, atau pengingat puasa sunnah dan hari besar muncul di hari yang salah.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> aplikasi memakai perkiraan kalender Hijriyah, dan pergantian bulan bisa berbeda satu-dua hari tergantung rujukan setempat.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan</strong> dan cari <strong>Geser tanggal Hijriyah (±7 hari)</strong> di dekat tanggal Hijriyah.</li>
+      <li>Geser sesuai selisih yang terlihat. Tanggal Hijriyah, pengingat hari Islam, dan pengingat puasa ikut bergeser.</li>
+      <li>Jadwal sholat tidak ikut berubah oleh koreksi ini. Untuk jadwal, gunakan koreksi menit dan metode perhitungan.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-koreksi-kalender.webp" width="1600" height="1000" alt="Kontrol Geser tanggal Hijriyah di samping tanggal pada kartu estimasi waktu sholat hari ini" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Kontrol Geser tanggal Hijriyah berada di samping tanggal Hijriyah; contoh ini digeser satu hari.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau selisihnya lebih dari tujuh hari, periksa tahun dan bulan di kalender Hijriyah. Untuk rujukan resmi, ikuti pengumuman lembaga atau masjid setempat.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="reminder-not-shown">
+    <h2 class="issue-title"><span class="num">4.</span> <span>Pengingat tidak muncul atau tidak berbunyi</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> menjelang waktu sholat tidak ada popup di pojok layar, atau popup muncul tanpa bunyi.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> Ayo Jama'ah! mengirim pengingat teks tanpa suara. Pengingat harus diaktifkan, disimpan, dan aplikasinya harus berjalan.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan</strong> bagian <strong>Pengingat waktu sholat</strong>, lalu centang <strong>Aktifkan pengingat waktu sholat (tanpa suara)</strong>. Pengingat ini memang tanpa suara, jadi tidak ada adzan.</li>
+      <li>Atur <strong>Menit sebelum waktu sholat</strong>, lalu klik <strong>Simpan pengaturan</strong>.</li>
+      <li>Kalau muncul dialog <strong>Perubahan belum disimpan</strong>, pilih <strong>Simpan</strong>. Pilihan lainnya <strong>Buang perubahan</strong> dan <strong>Kembali mengedit</strong>.</li>
+      <li>Pastikan aplikasi masih berjalan. Saat Windows terkunci, pengingat ditunda dan baru muncul setelah dibuka dengan jam sholat aslinya. Popup tampil di pojok kanan bawah, hilang sendiri setelah 12 detik, dan paling banyak tiga jendela.</li>
+      <li>Untuk mencoba tampilannya, klik <strong>Tampilkan contoh popup</strong> di bagian pengingat. Pengingat puasa, hari besar, dan dzikir diatur di bagian <strong>Pengingat tambahan</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-pengingat.webp" width="1600" height="1000" alt="Pengaturan pengingat waktu sholat dan pengingat tambahan" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pengaturan pengingat waktu sholat dan pengingat tambahan.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-pengingat-popup.webp" width="1600" height="1000" alt="Contoh popup pengingat waktu sholat di pojok kanan bawah layar" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Popup pengingat tampil di pojok kanan bawah, teks saja, dan hilang sendiri setelah 12 detik.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> pastikan jam dan zona waktu Windows sudah benar, dan aplikasi tidak ditutup. Setelah pengingat tampil, <strong>Tutup</strong> menghentikan pengingat hari itu dan <strong>Ingatkan lagi</strong> mengulangnya.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="screen-not-locked">
+    <h2 class="issue-title"><span class="num">5.</span> <span>Windows tidak terkunci saat waktu sholat tiba</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> waktu sholat sudah lewat, tetapi layar tidak mengunci.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> penguncian otomatis memakai opsi <strong>Kunci Windows saat lima waktu sholat</strong> dan hanya berjalan selama aplikasi hidup serta jadwal berhasil dihitung.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan tambahan</strong> dan centang <strong>Kunci Windows saat lima waktu sholat</strong>.</li>
+      <li>Klik <strong>Simpan pengaturan</strong>. Perubahan yang belum disimpan tidak dipakai.</li>
+      <li>Pastikan Ayo Jama'ah! masih berjalan, termasuk saat tersembunyi di area notifikasi. Kalau kamu memilih <strong>Keluar</strong> dari menu ikon, penguncian tidak berjalan.</li>
+      <li>Pastikan jadwal sudah benar; penguncian hanya dicoba saat jadwal berhasil dihitung.</li>
+      <li>Mengunci sesi tidak mengubah gambar layar kunci. Mengganti gambar saat sholat adalah izin terpisah lewat <strong>Izinkan aplikasi mengganti sementara gambar layar kunci</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-pengaturan-tambahan.webp" width="1600" height="1000" alt="Pengaturan tambahan dengan opsi kunci Windows, gambar layar kunci, dan pembaruan" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pengaturan tambahan: kunci Windows, gambar layar kunci, dan pembaruan.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> coba kunci manual dengan <strong>Win + L</strong> untuk memastikan akun Windows bisa dikunci. Kalau komputer dikelola kantor atau sekolah, kebijakan organisasi bisa membatasi penguncian atau penggantian gambar layar kunci; hubungi admin IT.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="lock-screen-image">
+    <h2 class="issue-title"><span class="num">6.</span> <span>Gambar sholat di layar kunci tidak kembali atau gagal dipasang</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> setelah waktu sholat lewat gambar layar kunci masih gambar sholat, atau muncul <strong>Perangkat ini dikelola kebijakan organisasi; gambar lock screen tidak diubah. Hubungi admin IT.</strong></p>
+    <p><strong>Kenapa bisa terjadi:</strong> mode layar kunci Windows (Picture, Slideshow, atau Spotlight) bisa tidak sesuai dengan gambar sementara. Kebijakan organisasi juga bisa melarang gambar diganti.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan tambahan</strong>, centang <strong>Izinkan aplikasi mengganti sementara gambar layar kunci</strong>, lalu klik <strong>Simpan pengaturan</strong>. Windows bisa meminta izin administrator.</li>
+      <li>Untuk memulihkan sekarang tanpa menunggu durasi habis, klik <strong>Kembalikan gambar semula</strong>.</li>
+      <li>Kalau gambar atau mode layar kunci tidak berganti, klik <strong>Perbaiki mode layar kunci…</strong>. Panduan itu berisi langkah untuk Picture, Slideshow, dan Spotlight.</li>
+      <li>Buka <strong>Riwayat gambar layar kunci</strong> untuk melihat salinan gambar yang pernah dipakai. Slot P adalah gambar dari kebijakan kantor dan hanya bisa dibaca.</li>
+      <li>Atur <strong>Lama tampil gambar (menit)</strong> kalau gambar sementara terasa terlalu cepat hilang atau terlalu lama. Durasi dibatasi oleh waktu sholat berikutnya.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-gambar-sholat.webp" width="1600" height="1000" alt="Pratinjau gambar sholat sementara dan durasi tampil di layar kunci" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pratinjau gambar sholat sementara dan durasi tampilnya.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-perbaiki-mode.webp" width="1600" height="1000" alt="Jendela Perbaiki mode layar kunci dengan panduan Picture, Slideshow, dan Spotlight" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Jendela Perbaiki mode layar kunci dengan langkah untuk tiap mode.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau pesan kebijakan organisasi muncul, aplikasi tidak boleh mengubah gambar layar kunci; hubungi admin IT. Jangan mengubah berkas di folder Windows secara manual, gunakan tombol di aplikasi.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="widget-missing">
+    <h2 class="issue-title"><span class="num">7.</span> <span>Widget jadwal hilang dari desktop atau taskbar</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> widget desktop atau panel taskbar tidak terlihat padahal aplikasi berjalan, termasuk di layar kedua.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> widget diatur terpisah untuk desktop dan taskbar, dan perubahan baru berlaku setelah disimpan. Menu ikon juga hanya menampilkan widget jadwal kalau fiturnya diaktifkan.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan</strong> bagian <strong>Tema dan widget</strong>, lalu centang <strong>Tampilkan widget jadwal di desktop</strong> atau <strong>Tampilkan jadwal di taskbar</strong> sesuai yang diinginkan.</li>
+      <li>Centang <strong>Tampilkan di semua layar</strong> kalau widget harus muncul di monitor lain.</li>
+      <li>Pilih <strong>Mode widget</strong>, <strong>Mode panel taskbar</strong>, posisi, warna, dan kepekatan sesuai kebutuhan.</li>
+      <li>Klik <strong>Simpan pengaturan</strong>. Kalau muncul dialog <strong>Perubahan belum disimpan</strong>, pilih <strong>Simpan</strong>.</li>
+      <li>Kamu juga bisa menampilkan atau menyembunyikan widget dari menu ikon di area notifikasi: <strong>Tampilkan widget jadwal</strong> atau <strong>Sembunyikan widget jadwal</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-tema-widget.webp" width="1600" height="1000" alt="Pengaturan tema dan widget desktop serta taskbar" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pengaturan Tema dan widget: mode widget, posisi, kepekatan, dan tombol warna.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-taskbar-widget.webp" width="1600" height="1000" alt="Ringkasan jadwal sholat berikutnya di taskbar Windows 11" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Widget taskbar menampilkan ringkasan waktu sholat berikutnya.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau widget hanya muncul di monitor utama, centang <strong>Tampilkan di semua layar</strong> lalu simpan. Kalau tetap tidak terlihat, naikkan <strong>Kepekatan widget</strong> atau atur ulang warna lewat <strong>Atur warna...</strong> supaya teks tidak hilang di latar.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="empty-map">
+    <h2 class="issue-title"><span class="num">8.</span> <span>Peta kosong atau gagal memuat</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> saat memilih lokasi, peta hanya latar kosong atau muncul <strong>Tile peta online gagal dimuat. Titik tetap bisa dipilih tanpa peta dasar.</strong></p>
+    <p><strong>Kenapa bisa terjadi:</strong> gambar peta OpenStreetMap diunduh lewat internet. Tanpa koneksi, peta dasar tidak tampil, tetapi titik lokasi tetap bisa dipilih.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Pastikan centang <strong>Muat peta OpenStreetMap lewat internet</strong> aktif.</li>
+      <li>Kalau muncul pesan <strong>Peta dibuka offline</strong>, cari nama tempat dari data lokal atau klik langsung pada bidang peta untuk menetapkan titik sementara.</li>
+      <li>Isi nama lokasi, koordinat, ketinggian, dan zona waktu secara manual kalau perlu. Pencarian online Nominatim adalah opsi terpisah dari peta OpenStreetMap.</li>
+      <li>Kalau deteksi lokasi jaringan gagal, isi lokasi manual atau pilih titik di peta.</li>
+      <li>Klik <strong>Simpan pengaturan</strong> setelah titik dipilih.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-peta.webp" width="1600" height="1000" alt="Pemilih titik lokasi di peta saat peta dasar tampil" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Pemilih titik lokasi dengan peta dan pin merah saat peta berhasil dimuat.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau peta tetap kosong di jaringan kantor, minta admin membuka akses ke tile OpenStreetMap atau isi lokasi manual. Titik sendiri tetap bisa dipakai tanpa peta dasar.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="language">
+    <h2 class="issue-title"><span class="num">9.</span> <span>Bahasa aplikasi tidak berganti atau paket bahasa gagal diunduh</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> teks aplikasi masih sama setelah memilih bahasa, atau muncul <strong>Gagal memuat katalog paket bahasa.</strong> saat mengunduh bahasa baru.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> Bahasa Indonesia dan English sudah termasuk. Bahasa lain diunduh dari katalog resmi lalu diverifikasi sebelum dipakai.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Klik tombol bendera di title bar untuk membuka menu bahasa. Perubahan bahasa langsung berlaku tanpa restart.</li>
+      <li>Pilih bahasa yang diinginkan, lalu klik <strong>Gunakan bahasa ini</strong>.</li>
+      <li>Untuk bahasa lain, buka <strong>Kelola bahasa terpasang…</strong> lalu <strong>Unduh bahasa baru…</strong>. Kalau katalog gagal dimuat, periksa koneksi internet lalu coba lagi.</li>
+      <li>Paket yang sudah terpasang bisa dihapus dari menu yang sama. Setelah dihapus, akan muncul <strong>Paket bahasa dihapus.</strong>; pasang ulang dari katalog bila masih diperlukan.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-menu-bahasa.webp" width="1600" height="1000" alt="Menu bahasa di title bar dengan bendera Indonesia dan English" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Menu bahasa di title bar: pilih bahasa, unduh, atau kelola bahasa terpasang.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-kelola-bahasa.webp" width="1600" height="1000" alt="Dialog Kelola paket bahasa dengan Bahasa Indonesia dan English" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Kelola paket bahasa: bahasa terpasang dan katalog paket.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau hanya sebagian teks yang berbeda bahasa, itu bisa berasal dari paket terjemahan yang belum lengkap. Laporkan di <a href="https://github.com/asqal90/PrayerAutomation/issues">halaman issue</a> dengan menyebut nama bahasa dan teksnya. Panduan kontribusi ada di <a href="translation.html">halaman terjemahan</a>.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+
+  <section class="issue" id="updates">
+    <h2 class="issue-title"><span class="num">10.</span> <span>Pembaruan gagal atau versi baru tidak ditemukan</span></h2>
+    <p class="symptom"><strong>Gejala:</strong> muncul <strong>Pemeriksaan pembaruan gagal. Coba lagi nanti.</strong> atau pembaruan tidak kunjung terpasang.</p>
+    <p><strong>Kenapa bisa terjadi:</strong> pemeriksaan membutuhkan koneksi ke GitHub. Pembaruan bisa diperiksa dari Pengaturan tambahan atau dari menu ikon.</p>
+    <p><strong>Langkahnya:</strong></p>
+    <ol class="steps">
+      <li>Buka <strong>Pengaturan tambahan</strong>, lalu klik <strong>Periksa sekarang</strong> di bagian pembaruan. Bisa juga lewat menu ikon di area notifikasi → <strong>Periksa pembaruan</strong>.</li>
+      <li>Centang <strong>Periksa pembaruan otomatis</strong> kalau ingin dicek saat aplikasi dibuka.</li>
+      <li>Kalau pemeriksaan gagal, periksa koneksi internet lalu coba lagi nanti.</li>
+      <li>Untuk memasang versi baru, jalankan installer versi terbaru dari halaman rilis. Pengaturan, jadwal, dan data yang tersimpan tidak hilang.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="screenshot-3.0.0-pengaturan-tambahan.webp" width="1600" height="1000" alt="Bagian pembaruan pada Pengaturan tambahan" loading="lazy" decoding="async"><figcaption><strong>Tangkapan layar asli.</strong> Bagian pembaruan di Pengaturan tambahan, dengan tombol Periksa sekarang.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>Kalau belum berhasil:</strong> kalau jaringan kantor memblokir GitHub, unduh installer dari jaringan lain lalu jalankan. Minta bantuan admin IT bila pemasangan diblokir.</p>
+    <p class="backtop"><a href="#gejala">↑ Kembali ke daftar gejala</a></p>
+  </section>
+  <section id="faq">
+    <h2>Pertanyaan umum lainnya</h2>
+    <p>Pertanyaan yang sering muncul seputar pengingat, jadwal, dan data.</p>
+    <details>
+      <summary>Apakah pengingat Ayo Jama'ah! berbunyi?</summary>
+      <p>Tidak. Pengingatnya berupa teks tanpa suara atau adzan, muncul di pojok kanan bawah, dan hilang sendiri setelah 12 detik. Saat Windows terkunci, pengingat ditunda sampai layar dibuka kembali.</p>
+    </details>
+    <details>
+      <summary>Versi mana yang sebaiknya diunduh, installer atau portable?</summary>
+      <p>Installer universal paling mudah: satu berkas untuk Windows 64-bit dan 32-bit. Versi portable ZIP hanya untuk yang tidak ingin memasang aplikasi.</p>
+    </details>
+    <details>
+      <summary>Apakah aplikasi butuh akun atau internet?</summary>
+      <p>Tidak ada akun. Jadwal sholat dihitung di komputer tanpa internet. Internet dipakai untuk peta OpenStreetMap, paket bahasa tambahan, dan pemeriksaan pembaruan.</p>
+    </details>
+    <details>
+      <summary>Kenapa lokasi saya tidak ditemukan saat mencari nama tempat?</summary>
+      <p>Data bawaan tidak memuat semua desa atau jalan. Pilih dari daftar, ketik nama lokasi sendiri, atau klik titiknya langsung di peta. Koordinat tetap bisa diisi manual.</p>
+    </details>
+    <details>
+      <summary>Windows apa saja yang didukung?</summary>
+      <p>Windows 10 build 19041 ke atas dan Windows 11, baik 64-bit maupun 32-bit sesuai installer yang dipilih.</p>
+    </details>
+    <details>
+      <summary>Kenapa layar tidak terkunci?</summary>
+      <p>Pastikan opsi <strong>Kunci Windows saat lima waktu sholat</strong> dicentang dan disimpan, aplikasi masih berjalan di area notifikasi, dan jadwal sudah benar. Bagian layar terkunci di atas memuat langkah lengkapnya.</p>
+    </details>
+    <details>
+      <summary>Bagaimana cara mengembalikan gambar layar kunci semula?</summary>
+      <p>Buka <strong>Pengaturan tambahan</strong> lalu klik <strong>Kembalikan gambar semula</strong>. Kalau mode layar kunci bermasalah, gunakan <strong>Perbaiki mode layar kunci…</strong>.</p>
+    </details>
+    <details>
+      <summary>Apakah widget muncul di monitor kedua?</summary>
+      <p>Bisa. Centang <strong>Tampilkan di semua layar</strong> di bagian <strong>Tema dan widget</strong>, lalu simpan pengaturan.</p>
+    </details>
+    <details>
+      <summary>Bisakah pengingat dihentikan untuk hari ini?</summary>
+      <p>Bisa. Tombol <strong>Tutup</strong> di popup menghentikan pengingat hari itu, dan <strong>Ingatkan lagi</strong> mengulangnya sesuai pengaturan.</p>
+    </details>
+    <details>
+      <summary>Apakah jadwal di aplikasi ini resmi?</summary>
+      <p>Jadwal dihitung oleh aplikasi dan hanya perkiraan, bukan pengumuman resmi. Bandingkan dengan jadwal masjid atau lembaga setempat dan gunakan koreksi menit bila perlu.</p>
+    </details>
+    <details>
+      <summary>Bagaimana cara mengoreksi tanggal Hijriyah?</summary>
+      <p>Gunakan <strong>Geser tanggal Hijriyah (±7 hari)</strong> di Pengaturan. Koreksi ini hanya menggeser tanggal Hijriyah dan pengingat hari Islam atau puasa; jadwal sholat tidak berubah.</p>
+    </details>
+    <details>
+      <summary>Di mana data aplikasi disimpan?</summary>
+      <p>Di folder <code>%APPDATA%\PrayerAutomation</code> pada komputer sendiri. Tidak ada akun dan tidak ada telemetri.</p>
+    </details>
+  </section>
+
+  <section id="bantuan">
+    <h2>Masih butuh bantuan?</h2>
+    <p>Kalau langkah di atas belum menyelesaikan masalah, buka <a href="https://github.com/asqal90/PrayerAutomation/issues">halaman issue Ayo Jama'ah!</a>. Sertakan versi aplikasi, versi Windows, lokasi atau zona waktu yang dipakai, pesan yang muncul, dan langkah yang sudah dicoba.</p>
+    <p>Dokumentasi lain: <a href="https://github.com/asqal90/PrayerAutomation/blob/master/README.md">README</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">dokumentasi teknis</a> · <a href="https://github.com/asqal90/PrayerAutomation/releases">halaman rilis</a>.</p>
+  </section>
+
+  <footer>
+    <span>Ayo Jama'ah! — pengingat sholat untuk Windows.</span>
+    <a href="index.html">Beranda</a> ·
+    <a href="https://asqal90.github.io/">ASQAL90</a> ·
+    <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> ·
+    <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>
+  </footer>
+</main>
+</body>
+</html>

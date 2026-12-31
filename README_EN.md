@@ -106,7 +106,7 @@ This release removes internal documentation and development assets from the repo
 
 Delta update assets (`AyoJamaah-update-3.0.2-*.json`, `.sig`, and `AyoJamaah-delta-3.0.2-*.zip`) are also attached to the [v3.0.2 release](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.2) for automatic updates.
 
-Installers and portable builds are not code-signed yet, so SmartScreen may warn on first launch. Choose **More info**, then **Run anyway** (on Indonesian Windows: **Info selengkapnya**, then **Jalankan saja**). Full steps are in the [install section of the site](https://asqal90.github.io/PrayerAutomation/en/#pasang).
+Installers and portable builds are not code-signed yet, so SmartScreen may warn on first launch. Choose **More info**, then **Run anyway** (on Indonesian Windows: **Info selengkapnya**, then **Jalankan saja**). Full steps are in the [install section of the site](https://asqal90.github.io/PrayerAutomation/en/#pasang). If something goes wrong, see the [Ayo Jama'ah! troubleshooting guide](https://asqal90.github.io/PrayerAutomation/en/guide.html).
 
 ## License
 
@@ -114,7 +114,13 @@ MIT, see [LICENSE](LICENSE). Third-party components follow their own licenses (G
 
 ## Translations
 
-Ayo Jama'ah! 3.0.2 ships Indonesian and English in the app and installer, with additional language packs downloadable from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); the pack template lives in [`docs/translations/template/`](docs/translations/template/) and can be validated with `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+Ayo Jama'ah! 3.0.2 ships Indonesian and English in the app and installer. Additional language packs can be downloaded from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md), and the pack template is in [docs/translations/template/](docs/translations/template/).
+
+To validate a pack before submitting it, run:
+
+```bash
+dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>
+```
 
 ## Documentation
 
