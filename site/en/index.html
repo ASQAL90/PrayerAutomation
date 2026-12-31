@@ -90,6 +90,14 @@
   a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
   footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
   footer a { color: inherit; }
+  ol.steps { padding-left: 1.2rem; color: var(--muted); }
+  ol.steps li { margin: 6px 0; }
+  details { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+  details p { margin: 8px 0 0; color: var(--muted); }
+  .share-text { display: block; width: 100%; min-height: 6.5em; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; font-size: .92rem; resize: vertical; }
+  .copy-btn { cursor: pointer; font-family: inherit; }
+  .share-status { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: .88rem; }
   @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 </style>
 <script type="application/ld+json">
@@ -106,7 +114,7 @@
       "operatingSystem": "Windows 10, Windows 11",
       "softwareVersion": "3.0.2",
       "inLanguage": ["id-ID", "en-US"],
-      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.2.exe",
+      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest",
       "screenshot": "https://asqal90.github.io/PrayerAutomation/screenshot-3.0.0-halaman-depan.webp",
       "license": "https://github.com/asqal90/PrayerAutomation/blob/master/LICENSE",
       "sameAs": "https://github.com/ASQAL90/PrayerAutomation",
@@ -151,7 +159,7 @@
     <h1>Ayo Jama'ah!</h1>
     <p class="tagline">Prayer times, Hijri calendar, desktop and taskbar widgets, silent text reminders, and a map location picker for Windows. Prayer times are calculated locally by the Rust core; Indonesian and English switch instantly without a restart.</p>
     <div class="buttons">
-      <a class="btn primary" href="https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.2.exe">Download latest version</a>
+      <a class="btn primary" data-latest-asset="installer" href="https://github.com/asqal90/PrayerAutomation/releases/latest">Download latest version</a>
       <a class="btn" href="https://github.com/asqal90/PrayerAutomation/releases/latest">All releases</a>
     </div>
     <p class="meta">Windows 10 (19041+) / 11 · universal x64 + x86 installer · portable ZIP also available</p>
@@ -160,6 +168,45 @@
 
   <p class="tag">Ayo Jama'ah! — prayer times, calendar, dhikr, reminders, OS themes, and widget color settings for Windows. Latest version 3.0.2.</p>
   <img class="hero" src="../screenshot-3.0.0-halaman-depan-en.webp" srcset="../screenshot-3.0.0-halaman-depan-en-800.webp 800w, ../screenshot-3.0.0-halaman-depan-en.webp 1600w" sizes="(max-width: 1000px) 100vw, 960px" width="1600" height="1000" alt="Ayo Jama&#x27;ah! home page in English" fetchpriority="high" decoding="async">
+
+  <section id="pasang">
+    <h2>How to install</h2>
+    <p><strong>Which file?</strong> If you are not sure, use the universal installer. It already covers both 64-bit and 32-bit Windows, so you do not have to pick a version. The portable ZIP is only for running the app without installing it; pick <code>win-x64</code> for 64-bit Windows or <code>win-x86</code> for 32-bit.</p>
+    <ol class="steps">
+      <li>Click <strong>Download latest version</strong> to get the universal x64 + x86 installer. Portable builds are on the releases page.</li>
+      <li>Run the installer, follow the steps, then open the app.</li>
+      <li>If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. Once it opens, check your location, time zone, and calculation method in Settings.</li>
+    </ol>
+    <p>Still stuck? The <a href="guide.html">Ayo Jama'ah! troubleshooting guide</a> has illustrated fixes for common problems.</p>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <details>
+      <summary>Does it need internet?</summary>
+      <p>Prayer times are calculated on your computer. OpenStreetMap tiles can be turned off; the internet is used for those tiles and update checks.</p>
+    </details>
+    <details>
+      <summary>What happens when prayer time arrives?</summary>
+      <p>A text reminder appears before prayer time, with no sound or adhan. Then Windows locks temporarily so you stop working; you can turn locking off in <strong>Additional settings</strong>.</p>
+    </details>
+    <details>
+      <summary>Why does SmartScreen show a warning?</summary>
+      <p>The installer and portable builds are not signed yet. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+    </details>
+    <details>
+      <summary>Is there a portable version?</summary>
+      <p>Yes, as x64 and x86 ZIP files on the releases page. The main button uses the universal installer.</p>
+    </details>
+    <details>
+      <summary>How do I update?</summary>
+      <p>Check from the tray menu or <strong>Additional settings</strong>.</p>
+    </details>
+    <details>
+      <summary>Can I change the language?</summary>
+      <p>Indonesian and English are built in; switch from the flag button in the title bar without restarting.</p>
+    </details>
+  </section>
 
   <section>
     <h2>Screenshots</h2>
@@ -238,7 +285,63 @@
     <p><a href="https://github.com/asqal90/PrayerAutomation/blob/master/README_EN.md">README (English)</a> · <a href="https://github.com/asqal90/PrayerAutomation/blob/master/README.md">README (Indonesia)</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">Technical docs</a> · <a href="../translation.html#english">Translation guide</a> · <a href="https://github.com/asqal90/PrayerAutomation">Source code</a></p>
   </section>
 
+  <section id="bagikan">
+    <h2>Share</h2>
+    <p>Copy this text and send it on WhatsApp or Telegram.</p>
+    <textarea class="share-text" id="share-ayojamaah" rows="4" readonly>Ayo Jama'ah! is a Windows prayer reminder: a text reminder appears before prayer time, then the screen locks for a while so you stop working and head to the mosque. Prayer times are calculated on your computer. Free. Download at https://asqal90.github.io/PrayerAutomation/en/</textarea>
+    <button type="button" class="btn copy-btn" data-copy-target="share-ayojamaah" data-status-target="share-ayojamaah-status" data-copied-label="Text copied." data-fallback-label="Text selected. Press Ctrl+C to copy.">Copy text</button>
+    <p class="share-status" id="share-ayojamaah-status" role="status"></p>
+    <p><a href="../poster-ayo-jamaah-en.svg" download>Download the poster for offices and prayer rooms (SVG, English)</a> · <a href="../poster-ayo-jamaah.svg" download>Indonesian version</a></p>
+  </section>
+
   <footer>Installers and portable builds are on the <a href="https://github.com/asqal90/PrayerAutomation/releases/latest">releases page</a>. Other projects: <a href="https://asqal90.github.io/">ASQAL90</a> · <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> · <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>.<br><a href="../translation.html#english">Translation guide / Kontribusi terjemahan</a></footer>
 </main>
+<script>
+(function () {
+  var buttons = document.querySelectorAll('[data-latest-asset]');
+  if (buttons.length && typeof fetch === 'function') {
+    fetch('https://api.github.com/repos/ASQAL90/PrayerAutomation/releases/latest')
+      .then(function (response) {
+        if (!response.ok) throw new Error('GitHub API ' + response.status);
+        return response.json();
+      })
+      .then(function (release) {
+        if (!release || !Array.isArray(release.assets)) return;
+        var installer = release.assets.find(function (item) {
+          return item && typeof item.name === 'string' && /^AyoJamaah\.Setup-\d+(?:\.\d+)*\.exe$/.test(item.name);
+        });
+        if (!installer || !installer.browser_download_url) return;
+        buttons.forEach(function (button) {
+          if (button.getAttribute('data-latest-asset') === 'installer') button.href = installer.browser_download_url;
+        });
+      })
+      .catch(function () {});
+  }
+
+  var copyButtons = document.querySelectorAll('[data-copy-target]');
+  copyButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var target = document.getElementById(button.getAttribute('data-copy-target'));
+      if (!target) return;
+      var status = document.getElementById(button.getAttribute('data-status-target'));
+      var copiedLabel = button.getAttribute('data-copied-label') || button.textContent;
+      var fallbackLabel = button.getAttribute('data-fallback-label') || button.textContent;
+      function fallback() {
+        target.focus();
+        target.select();
+        button.textContent = fallbackLabel;
+        if (status) status.textContent = fallbackLabel;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(target.value).then(function () {
+          if (status) status.textContent = copiedLabel;
+        }).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
+  });
+})();
+</script>
 </body>
 </html>

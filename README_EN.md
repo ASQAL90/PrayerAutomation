@@ -3,7 +3,7 @@
 [Bahasa Indonesia](README.md) | **English**
 
 [![Latest release](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=latest%20release)](https://github.com/asqal90/PrayerAutomation/releases/latest)
-[![Download](https://img.shields.io/badge/download-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.2/AyoJamaah.Setup-3.0.2.exe)
+[![Download](https://img.shields.io/badge/download-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://asqal90.github.io/PrayerAutomation/en/#pasang)
 [![App package downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ASQAL90/PrayerAutomation/badges/app-downloads-en.json&cacheSeconds=3600)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Website](https://img.shields.io/badge/website-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/en/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -33,8 +33,8 @@ So I built my own: a notification before prayer time, then the Windows screen lo
 
 ## How to use
 
-1. Download the installer or portable build below, then run/install it.
-2. Open Settings and verify your location, time zone, and calculation method.
+1. If you are not sure which file to pick, use the universal installer under Download: one file covers 64-bit and 32-bit Windows. The portable ZIP is only for running the app without installing it.
+2. Run the installer, follow the steps, then open Settings and verify your location, time zone, and calculation method.
 3. Set language, theme, widgets, and reminders as needed, then save.
 4. When prayer time arrives, leave the screen and head to the mosque.
 
@@ -106,7 +106,7 @@ This release removes internal documentation and development assets from the repo
 
 Delta update assets (`AyoJamaah-update-3.0.2-*.json`, `.sig`, and `AyoJamaah-delta-3.0.2-*.zip`) are also attached to the [v3.0.2 release](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.2) for automatic updates.
 
-Installers and portable builds are not code-signed yet, so SmartScreen may warn on first launch.
+Installers and portable builds are not code-signed yet, so SmartScreen may warn on first launch. Choose **More info**, then **Run anyway** (on Indonesian Windows: **Info selengkapnya**, then **Jalankan saja**). Full steps are in the [install section of the site](https://asqal90.github.io/PrayerAutomation/en/#pasang). If something goes wrong, see the [Ayo Jama'ah! troubleshooting guide](https://asqal90.github.io/PrayerAutomation/en/guide.html).
 
 ## License
 
@@ -114,7 +114,13 @@ MIT, see [LICENSE](LICENSE). Third-party components follow their own licenses (G
 
 ## Translations
 
-Ayo Jama'ah! 3.0.2 ships Indonesian and English in the app and installer, with additional language packs downloadable from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); the pack template lives in [`docs/translations/template/`](docs/translations/template/) and can be validated with `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+Ayo Jama'ah! 3.0.2 ships Indonesian and English in the app and installer. Additional language packs can be downloaded from the flag menu in the title bar. Contribution guides are in [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) and [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md), and the pack template is in [docs/translations/template/](docs/translations/template/).
+
+To validate a pack before submitting it, run:
+
+```bash
+dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>
+```
 
 ## Documentation
 

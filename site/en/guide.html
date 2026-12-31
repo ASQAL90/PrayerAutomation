@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting guide — Ayo Jama&#x27;ah!</title>
+<meta name="description" content="Fix common Ayo Jama&#x27;ah! problems: the SmartScreen warning, prayer times that are off, the Hijri date, reminders that do not show up, the lock screen, missing widgets, an empty map, language, and updates.">
+<meta name="author" content="ASQAL90">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1116">
+<link rel="canonical" href="https://asqal90.github.io/PrayerAutomation/en/guide.html">
+<link rel="alternate" hreflang="id" href="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<link rel="alternate" hreflang="en" href="https://asqal90.github.io/PrayerAutomation/en/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://asqal90.github.io/PrayerAutomation/panduan.html">
+<link rel="icon" type="image/png" href="../icon-256.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta property="og:title" content="Troubleshooting guide — Ayo Jama&#x27;ah!">
+<meta property="og:description" content="Fix common Ayo Jama&#x27;ah! problems: the SmartScreen warning, prayer times that are off, the Hijri date, reminders that do not show up, the lock screen, missing widgets, an empty map, language, and updates.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://asqal90.github.io/PrayerAutomation/en/guide.html">
+<meta property="og:site_name" content="ASQAL90">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://asqal90.github.io/PrayerAutomation/og-image-3.0.1.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Troubleshooting guide — Ayo Jama&#x27;ah!">
+<meta name="twitter:description" content="Fix common Ayo Jama&#x27;ah! problems: the SmartScreen warning, prayer times that are off, the Hijri date, reminders that do not show up, the lock screen, missing widgets, an empty map, language, and updates.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#0e1116; --card:#171c24; --card-alt:#202733;
+    --fg:#f1f5f9; --muted:#b6c0ce;
+    --border:#394453; --border-strong:#5a6678;
+    --accent:#5ea2ff; --link:#5ea2ff; --btn:#5ea2ff; --btn-fg:#0e1116;
+    --brand:#7be0b0; --gold:#e2af4a;
+    --hover:rgba(241,245,249,.08); --focus:#5ea2ff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg:#f3f5f7; --card:#ffffff; --card-alt:#edf1f5;
+      --fg:#1c2430; --muted:#586779;
+      --border:#cbd3dc; --border-strong:#9aa8b8;
+      --accent:#1d4ed8; --link:#1d4ed8; --btn:#1d4ed8; --btn-fg:#ffffff;
+      --brand:#0f5c47; --gold:#e2af4a;
+      --hover:rgba(28,36,48,.06); --focus:#1d4ed8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); line-height:1.65; border-top: 4px solid var(--brand); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 22px 20px 64px; }
+  .topbar { display:flex; justify-content:flex-end; margin-bottom: 6px; }
+  .lang-switch { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--border); border-radius:999px; background:var(--card); font-size:.8rem; font-weight:700; letter-spacing:.03em; }
+  .lang-switch a, .lang-switch span { display:inline-block; padding:3px 10px; border-radius:999px; text-decoration:none; color:var(--muted); }
+  .lang-switch a:hover { background:var(--hover); color:var(--fg); }
+  .lang-switch .active { background:var(--btn); color:var(--btn-fg); }
+  .lang-switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  header { text-align: center; }
+  h1 { font-size: 2.5rem; margin: 0 0 8px; letter-spacing: -.02em; }
+  .tagline { color: var(--muted); font-size: 1.08rem; margin: 0 auto 28px; max-width: 720px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--fg); background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
+  .btn:hover { background: var(--card-alt); border-color: var(--border-strong); }
+  .btn.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+  .btn.primary:hover { opacity: .9; }
+  .meta { margin-top: 14px; color: var(--muted); font-size: .9rem; }
+  .notice { margin: 18px auto 0; max-width: 720px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  img.hero { display: block; width: 100%; max-width: 960px; height: auto; margin: 18px auto 0; border-radius: 8px; border: 1px solid var(--border); }
+  img { max-width: 100%; }
+  .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+  @media (max-width: 700px) { .shots { grid-template-columns: minmax(0, 1fr); } }
+  .shots figure { margin: 0; min-width: 0; }
+  .shots img { width: 100%; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); display: block; }
+  .shots figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .shots figcaption strong { color: var(--fg); }
+  .shots figure.wide { grid-column: 1 / -1; }
+  .shots-meta { margin-top: 8px; color: var(--muted); font-size: .9rem; }
+  .tag { display: inline-block; vertical-align: middle; margin-top: 16px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-size: .82rem; font-weight: 600; }
+  section { margin-top: 48px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; }
+  h3 { font-size: 1.02rem; margin: 26px 0 6px; color: var(--fg); }
+  ul { padding-left: 1.2rem; color: var(--muted); }
+  li { margin: 4px 0; }
+  li::marker { color: var(--accent); }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
+  footer a { color: inherit; }
+  ol.steps { padding-left: 1.2rem; color: var(--muted); }
+  ol.steps li { margin: 6px 0; }
+  details { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+  details p { margin: 8px 0 0; color: var(--muted); }
+  .share-text { display: block; width: 100%; min-height: 6.5em; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; font-size: .92rem; resize: vertical; }
+  .copy-btn { cursor: pointer; font-family: inherit; }
+  .share-status { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: .88rem; }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+  .topbar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+  .lang-switch { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--card); font-size: .8rem; font-weight: 700; letter-spacing: .03em; }
+  .lang-switch a { display: inline-block; padding: 3px 10px; border-radius: 999px; text-decoration: none; color: var(--muted); }
+  .lang-switch a:hover { background: var(--hover); color: var(--fg); }
+  .lang-switch .active { background: var(--btn); color: var(--btn-fg); }
+  .guide-head { text-align: left; }
+  .guide-head .tagline { margin-left: 0; margin-right: 0; max-width: 760px; }
+  .guide-head .buttons { justify-content: flex-start; }
+  .symptoms { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .symptoms li { margin: 0; }
+  .symptoms li::marker { content: none; }
+  .symptoms a { display: block; height: 100%; padding: 13px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); text-decoration: none; }
+  .symptoms a:hover { border-color: var(--border-strong); }
+  .symptoms a strong { display: block; }
+  .symptoms a span { display: block; margin-top: 3px; color: var(--muted); font-size: .9rem; }
+  @media (max-width: 700px) { .symptoms { grid-template-columns: 1fr; } }
+  .issue { border-top: 1px solid var(--border); padding-top: 6px; }
+  .symptom { color: var(--fg); }
+  .guide code { background: rgba(127,127,127,.16); padding: 1px 6px; border-radius: 4px; font-size: .92em; word-break: break-word; }
+  .guide-figures { display: grid; gap: 16px; margin-top: 16px; }
+  .guide-figure { margin: 0; }
+  .guide-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .guide-figure.shot img { max-width: 640px; }
+  .guide-figure figcaption { margin-top: 6px; color: var(--muted); font-size: .88rem; }
+  .guide-figure figcaption strong { color: var(--fg); }
+  .stop { margin-top: 18px; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--card); color: var(--muted); font-size: .94rem; }
+  .stop strong { color: var(--fg); }
+  .backtop { margin: 10px 0 0; font-size: .86rem; }
+  .backtop a { color: var(--muted); }
+  .issue-title { display: flex; gap: 10px; align-items: baseline; }
+  .issue-title .num { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .guide-locate { margin-top: 22px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--muted); font-size: .92rem; }
+  .guide-locate a { font-weight: 600; }
+
+</style>
+</head>
+<body class="guide">
+<main class="wrap">
+  <div class="topbar">
+    <nav class="lang-switch" aria-label="Choose language">
+      <a href="../panduan.html" hreflang="id" lang="id">ID</a>
+      <a href="guide.html" hreflang="en" lang="en" class="active" aria-current="page">EN</a>
+    </nav>
+  </div>
+  <header class="guide-head">
+    <h1>Ayo Jama&#x27;ah! troubleshooting guide</h1>
+    <p class="tagline">Prayer times are off, reminders do not appear, or the widget left your desktop? Find the closest symptom and follow the steps. Button and setting names here match the ones in the app.</p>
+    <div class="buttons">
+      <a class="btn primary" href="../index.html">Back to home</a>
+      <a class="btn" href="#symptoms">Jump to the symptom list</a>
+    </div>
+  </header>
+
+  <section id="symptoms">
+    <h2>Find your symptom</h2>
+    <p>Pick the closest complaint. Each section gives the symptom, a short cause, numbered steps, a pointer image, and when to ask for help.</p>
+    <ul class="symptoms">
+      <li><a href="#smart-screen"><strong>The Windows protected your PC warning</strong><span>SmartScreen appears when installing or opening the portable build.</span></a></li>
+      <li><a href="#schedule-off"><strong>Prayer times are off or cannot be calculated yet</strong><span>Prayer times differ from your local mosque, or a message says the schedule cannot be calculated.</span></a></li>
+      <li><a href="#hijri-date"><strong>The Hijri date or fasting reminders are off</strong><span>The Hijri date, start of a fast, or an Islamic holiday seems one or two days off.</span></a></li>
+      <li><a href="#reminder-not-shown"><strong>Reminders do not appear or make no sound</strong><span>The reminder popup does not show, or it shows without an adhan.</span></a></li>
+      <li><a href="#screen-not-locked"><strong>Windows does not lock at prayer time</strong><span>The lock option is on, but the Windows session stays open when prayer time arrives.</span></a></li>
+      <li><a href="#lock-screen-image"><strong>The prayer image on the lock screen sticks or fails to apply</strong><span>The temporary image stays after its duration, or a message says the image was not changed.</span></a></li>
+      <li><a href="#widget-missing"><strong>The schedule widget is missing from the desktop or taskbar</strong><span>The schedule does not show on the desktop or taskbar, including on a second monitor.</span></a></li>
+      <li><a href="#empty-map"><strong>The map is blank or fails to load</strong><span>The location map shows no streets when choosing a point.</span></a></li>
+      <li><a href="#language"><strong>The app language does not change or a language pack fails to download</strong><span>Choosing a language does not change the text, or a new language pack never appears.</span></a></li>
+      <li><a href="#updates"><strong>Updates fail or a new version is not found</strong><span>The update check fails, or the app says it is up to date while a new release exists.</span></a></li>
+    </ul>
+  </section>
+  <section class="issue" id="smart-screen">
+    <h2 class="issue-title"><span class="num">1.</span> <span>The Windows protected your PC warning</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> the installer or portable app shows a <strong>Windows protected your PC</strong> window with a <strong>Don't run</strong> button.</p>
+    <p><strong>Why it happens:</strong> the installer and portable build are not code-signed yet, so SmartScreen asks for confirmation the first time they run.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Download only from the <a href="https://github.com/asqal90/PrayerAutomation/releases">Ayo Jama'ah! releases page</a> or from this site.</li>
+      <li>In the warning window, click <strong>More info</strong> (on Indonesian Windows: <strong>Info selengkapnya</strong>).</li>
+      <li>Click <strong>Run anyway</strong> (<strong>Jalankan saja</strong>), then follow the installer steps.</li>
+      <li>If you want to check, compare the file with <code>SHA256SUMS.txt</code> in the same release.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure"><img src="../guide/smartscreen-en.svg" width="960" height="430" alt="Illustration of the SmartScreen dialog: click More info, then Run anyway" loading="lazy" decoding="async"><figcaption><strong>Illustration.</strong> Click More info (1), then Run anyway (2).</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the installer is blocked by a work policy, ask your IT admin. The portable build needs no installer, but the same warning can appear the first time it opens.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="schedule-off">
+    <h2 class="issue-title"><span class="num">2.</span> <span>Prayer times are off or cannot be calculated yet</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> app times differ by a few minutes from the local schedule, or you see <strong>The schedule cannot be calculated yet. Check the location, time zone, and calculation method.</strong></p>
+    <p><strong>Why it happens:</strong> the schedule is calculated on your computer from coordinates, elevation, time zone, calculation method, and minute corrections. One wrong input shifts the result.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Settings</strong> and go to the location section. Check that the name, coordinates, and elevation (mdpl) match where you live. Pick a point on the map or search for a place name.</li>
+      <li>Check the <strong>Time zone</strong>. Changing coordinates matches the time zone automatically. If a message says the time zone could not be matched, fill it in by hand.</li>
+      <li>Check the calculation method and minute corrections used by your mosque or local authority, then click <strong>Save settings</strong>.</li>
+      <li>If the map does not open, a point can still be chosen without a base map; see the empty map section.</li>
+      <li>Remember that this schedule is the app's estimate, not an official announcement. Compare it with the official local schedule.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-pengaturan-lokasi.webp" width="1600" height="1000" alt="Location, coordinates, elevation, time zone, and calculation method settings in Ayo Jama&#x27;ah!" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Location settings: place name, coordinates, elevation, time zone, and calculation method.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-peta.webp" width="1600" height="1000" alt="Location point picker with an OpenStreetMap map and a red pin" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Choosing a location point on the map with a red pin and local search.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the cannot-be-calculated message stays, make sure location and time zone are filled in and save. If the difference from the local schedule is only 1–2 minutes, use minute corrections.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="hijri-date">
+    <h2 class="issue-title"><span class="num">3.</span> <span>The Hijri date or fasting reminders are off</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> the Hijri date in the app differs from the local calendar, or voluntary fasting and holiday reminders appear on the wrong day.</p>
+    <p><strong>Why it happens:</strong> the app estimates the Hijri calendar, and the month change can differ by a day or two depending on the local reference.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Settings</strong> and find <strong>Shift Hijri date (±7 days)</strong> next to the Hijri date.</li>
+      <li>Shift it by the difference you see. The Hijri date, Islamic day reminders, and fasting reminders move with it.</li>
+      <li>Prayer times do not change with this correction. Adjust prayer times with minute corrections and the calculation method.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-koreksi-kalender.webp" width="1600" height="1000" alt="The Shift Hijri date control next to the date on today&#x27;s prayer estimate card" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The Shift Hijri date control sits next to the Hijri date; this example is shifted by one day.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the difference is more than seven days, check the year and month in the Hijri calendar. For an official reference, follow the announcement from your local mosque or authority.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="reminder-not-shown">
+    <h2 class="issue-title"><span class="num">4.</span> <span>Reminders do not appear or make no sound</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> no popup appears before prayer time, or a popup appears without any sound.</p>
+    <p><strong>Why it happens:</strong> Ayo Jama'ah! sends silent text reminders. Reminders must be enabled, saved, and the app must be running.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Settings</strong> → <strong>Prayer time reminders</strong>, then tick <strong>Enable prayer time reminders (silent)</strong>. These reminders are silent on purpose; there is no adhan.</li>
+      <li>Set <strong>Minutes before prayer time</strong>, then click <strong>Save settings</strong>.</li>
+      <li>If an <strong>Unsaved changes</strong> dialog appears, choose <strong>Save</strong>. The other choices are <strong>Discard changes</strong> and <strong>Back to editing</strong>.</li>
+      <li>Make sure the app is still running. While Windows is locked, reminders are postponed and appear after you unlock with their original prayer time. The popup appears at the bottom right, closes itself after 12 seconds, and there are at most three windows.</li>
+      <li>To preview the look, click <strong>Show sample popup</strong> in the reminders section. Fasting, holiday, and dhikr reminders are under <strong>Additional reminders</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-pengingat.webp" width="1600" height="1000" alt="Prayer time reminder and additional reminder settings" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Prayer time reminder and additional reminder settings.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-pengingat-popup.webp" width="1600" height="1000" alt="Sample prayer time reminder popup at the bottom right of the screen" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The reminder popup appears at the bottom right, text only, and closes after 12 seconds.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> make sure the Windows clock and time zone are right and the app is not closed. Once a reminder shows, <strong>Close</strong> stops reminders for that day and <strong>Remind again</strong> repeats it.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="screen-not-locked">
+    <h2 class="issue-title"><span class="num">5.</span> <span>Windows does not lock at prayer time</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> prayer time has passed and the screen never locks.</p>
+    <p><strong>Why it happens:</strong> automatic locking uses <strong>Lock Windows at the five prayer times</strong> and only runs while the app is alive and the schedule can be calculated.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Additional settings</strong> and tick <strong>Lock Windows at the five prayer times</strong>.</li>
+      <li>Click <strong>Save settings</strong>. Unsaved changes are not applied.</li>
+      <li>Make sure Ayo Jama'ah! is still running, including while hidden in the notification area. If you choose <strong>Exit</strong> from the icon menu, locking stops.</li>
+      <li>Make sure the schedule is correct; locking is only attempted when the schedule can be calculated.</li>
+      <li>Locking the session does not change the lock screen image. Replacing the image at prayer time is a separate permission under <strong>Allow the app to temporarily replace the lock screen image</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-pengaturan-tambahan.webp" width="1600" height="1000" alt="Additional settings with the Windows lock, lock screen image, and update options" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Additional settings: Windows lock, lock screen image, and updates.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> try locking manually with <strong>Win + L</strong> to make sure your Windows account can be locked. On a work or school computer, organization policy may restrict locking or lock screen image changes; ask your IT admin.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="lock-screen-image">
+    <h2 class="issue-title"><span class="num">6.</span> <span>The prayer image on the lock screen sticks or fails to apply</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> after prayer time the lock screen still shows the prayer image, or you see <strong>This device is managed by an organization policy; the lock screen image was not changed. Contact your IT admin.</strong></p>
+    <p><strong>Why it happens:</strong> the Windows lock screen mode (Picture, Slideshow, or Spotlight) may not match the temporary image. Organization policy can also forbid image changes.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Additional settings</strong>, tick <strong>Allow the app to temporarily replace the lock screen image</strong>, then click <strong>Save settings</strong>. Windows may ask for administrator permission.</li>
+      <li>To restore right now without waiting for the duration to end, click <strong>Restore original image</strong>.</li>
+      <li>If the image or lock screen mode does not change, click <strong>Fix lock screen mode…</strong>. That guide has steps for Picture, Slideshow, and Spotlight.</li>
+      <li>Open <strong>Lock screen image history</strong> to see copies of images that were used. Slot P is a policy image and is read-only.</li>
+      <li>Set <strong>Image duration (minutes)</strong> if the temporary image disappears too soon or stays too long. The duration is capped by the next prayer time.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-gambar-sholat.webp" width="1600" height="1000" alt="Preview of the temporary prayer image and its lock screen duration" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Preview of the temporary prayer image and how long it shows.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-perbaiki-mode.webp" width="1600" height="1000" alt="Fix lock screen mode window with Picture, Slideshow, and Spotlight steps" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The Fix lock screen mode window with steps for each mode.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the organization policy message appears, the app is not allowed to change the lock screen image; contact your IT admin. Do not edit files in the Windows folder by hand; use the buttons in the app.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="widget-missing">
+    <h2 class="issue-title"><span class="num">7.</span> <span>The schedule widget is missing from the desktop or taskbar</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> the desktop widget or taskbar panel is not visible even though the app runs, including on a second screen.</p>
+    <p><strong>Why it happens:</strong> desktop and taskbar widgets are configured separately, and changes only apply after saving. The icon menu also only shows the schedule widget when the feature is enabled.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Settings</strong> → <strong>Theme and widget</strong>, then tick <strong>Show schedule widget on the desktop</strong> or <strong>Show schedule in the taskbar</strong> as you prefer.</li>
+      <li>Tick <strong>Show on all screens</strong> if the widget should appear on other monitors.</li>
+      <li>Choose <strong>Widget mode</strong>, <strong>Taskbar panel mode</strong>, position, colours, and opacity as needed.</li>
+      <li>Click <strong>Save settings</strong>. If an <strong>Unsaved changes</strong> dialog appears, choose <strong>Save</strong>.</li>
+      <li>You can also show or hide the widget from the icon menu in the notification area: <strong>Show schedule widget</strong> or <strong>Hide schedule widget</strong>.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-tema-widget.webp" width="1600" height="1000" alt="Theme and widget settings for desktop and taskbar" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Theme and widget settings: widget mode, position, opacity, and colour buttons.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-taskbar-widget.webp" width="1600" height="1000" alt="Next prayer summary on the Windows 11 taskbar" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The taskbar widget shows a summary of the next prayer time.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the widget only appears on the primary monitor, tick <strong>Show on all screens</strong> and save. If it is still invisible, raise <strong>Desktop widget opacity</strong> or adjust colours under <strong>Set colors...</strong> so the text is not lost against the background.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="empty-map">
+    <h2 class="issue-title"><span class="num">8.</span> <span>The map is blank or fails to load</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> when choosing a location the map is only a blank background, or you see <strong>Online map tiles failed to load. A point can still be chosen without a base map.</strong></p>
+    <p><strong>Why it happens:</strong> OpenStreetMap images are downloaded over the internet. Without a connection the base map is blank, but a location point can still be picked.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Make sure <strong>Load OpenStreetMap maps via the internet</strong> is ticked.</li>
+      <li>If a message says <strong>Map opened offline</strong>, search for a place name from local data or click directly on the map area to set a temporary point.</li>
+      <li>Fill in location name, coordinates, elevation, and time zone by hand if needed. Online Nominatim search is an option separate from OpenStreetMap maps.</li>
+      <li>If network location detection fails, enter the location manually or pick a point on the map.</li>
+      <li>Click <strong>Save settings</strong> after choosing the point.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-peta.webp" width="1600" height="1000" alt="Location point picker on the map when the base map loads" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The location point picker with the map and red pin when the base map loads.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the map stays blank on an office network, ask your admin to allow OpenStreetMap tiles or enter the location by hand. Your own point still works without a base map.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="language">
+    <h2 class="issue-title"><span class="num">9.</span> <span>The app language does not change or a language pack fails to download</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> the app text stays the same after choosing a language, or <strong>Failed to load the language pack catalog.</strong> appears when downloading a new language.</p>
+    <p><strong>Why it happens:</strong> Indonesian and English are included. Other languages are downloaded from the official catalog and verified before use.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Click the flag button in the title bar to open the language menu. Language changes apply immediately without a restart.</li>
+      <li>Choose the language you want, then click <strong>Use this language</strong>.</li>
+      <li>For other languages, open <strong>Manage installed languages…</strong> then <strong>Download new language…</strong>. If the catalog fails to load, check the internet connection and try again.</li>
+      <li>Installed packs can be removed from the same menu. After removal you see <strong>Language pack removed.</strong>; reinstall from the catalog if you still need it.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-menu-bahasa.webp" width="1600" height="1000" alt="Language menu in the title bar with Indonesian and English flags" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The language menu in the title bar: choose a language, download, or manage installed ones.</figcaption></figure>
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-kelola-bahasa.webp" width="1600" height="1000" alt="Manage language packs dialog with Indonesian and English" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> Manage language packs: installed languages and the catalog.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if only some text stays in another language, that can come from an incomplete translation pack. Report it on the <a href="https://github.com/asqal90/PrayerAutomation/issues">issue page</a> with the language name and the text. The contribution guide is on the <a href="../translation.html#english">translation page</a>.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+
+  <section class="issue" id="updates">
+    <h2 class="issue-title"><span class="num">10.</span> <span>Updates fail or a new version is not found</span></h2>
+    <p class="symptom"><strong>Symptom:</strong> <strong>Update check failed. Try again later.</strong> appears, or the update never installs.</p>
+    <p><strong>Why it happens:</strong> the check needs a connection to GitHub. Updates can be checked from Additional settings or from the icon menu.</p>
+    <p><strong>Steps:</strong></p>
+    <ol class="steps">
+      <li>Open <strong>Additional settings</strong> and click <strong>Check now</strong> in the update section. You can also use the icon menu in the notification area → <strong>Check for updates</strong>.</li>
+      <li>Tick <strong>Check for updates automatically</strong> if you want a check when the app opens.</li>
+      <li>If the check fails, check the internet connection and try again later.</li>
+      <li>To install a new version, run the latest installer from the releases page. Saved settings, schedules, and data are kept.</li>
+    </ol>
+    <div class="guide-figures">
+    <figure class="guide-figure shot"><img src="../screenshot-3.0.0-pengaturan-tambahan.webp" width="1600" height="1000" alt="Update section in Additional settings" loading="lazy" decoding="async"><figcaption><strong>Real screenshot.</strong> The update section in Additional settings, with the Check now button.</figcaption></figure>
+    </div>
+    <p class="stop"><strong>If it still does not work:</strong> if the office network blocks GitHub, download the installer from another network and run it. Ask your IT admin if installation is blocked.</p>
+    <p class="backtop"><a href="#symptoms">↑ Back to the symptom list</a></p>
+  </section>
+  <section id="faq">
+    <h2>More questions</h2>
+    <p>Common questions about reminders, schedules, and data.</p>
+    <details>
+      <summary>Do Ayo Jama'ah! reminders make a sound?</summary>
+      <p>No. Reminders are text only, with no sound or adhan, appear at the bottom right, and close after 12 seconds. While Windows is locked, reminders are postponed until you unlock.</p>
+    </details>
+    <details>
+      <summary>Which download should I choose, installer or portable?</summary>
+      <p>The universal installer is easiest: one file for 64-bit and 32-bit Windows. The portable ZIP is only for people who prefer not to install the app.</p>
+    </details>
+    <details>
+      <summary>Does the app need an account or internet?</summary>
+      <p>There is no account. Prayer times are calculated on your computer without internet. Internet is used for OpenStreetMap, extra language packs, and update checks.</p>
+    </details>
+    <details>
+      <summary>Why is my place not found when searching for a name?</summary>
+      <p>Built-in data does not include every village or street. Pick from the list, type your own location name, or click the point directly on the map. Coordinates can also be entered by hand.</p>
+    </details>
+    <details>
+      <summary>Which Windows versions are supported?</summary>
+      <p>Windows 10 build 19041 and later and Windows 11, both 64-bit and 32-bit depending on the installer you choose.</p>
+    </details>
+    <details>
+      <summary>Why does the screen not lock?</summary>
+      <p>Make sure <strong>Lock Windows at the five prayer times</strong> is ticked and saved, the app is still running in the notification area, and the schedule is correct. The lock section above has the full steps.</p>
+    </details>
+    <details>
+      <summary>How do I restore the original lock screen image?</summary>
+      <p>Open <strong>Additional settings</strong> and click <strong>Restore original image</strong>. If the lock screen mode is the problem, use <strong>Fix lock screen mode…</strong>.</p>
+    </details>
+    <details>
+      <summary>Does the widget appear on a second monitor?</summary>
+      <p>Yes. Tick <strong>Show on all screens</strong> under <strong>Theme and widget</strong>, then save settings.</p>
+    </details>
+    <details>
+      <summary>Can I stop a reminder for today?</summary>
+      <p>Yes. The <strong>Close</strong> button on the popup stops reminders for that day, and <strong>Remind again</strong> repeats it according to your settings.</p>
+    </details>
+    <details>
+      <summary>Are the prayer times in this app official?</summary>
+      <p>The app calculates them, and they are an estimate, not an official announcement. Compare with your local mosque or authority and use minute corrections if needed.</p>
+    </details>
+    <details>
+      <summary>How do I correct the Hijri date?</summary>
+      <p>Use <strong>Shift Hijri date (±7 days)</strong> in Settings. This only shifts the Hijri date and Islamic day or fasting reminders; prayer times do not change.</p>
+    </details>
+    <details>
+      <summary>Where does the app store data?</summary>
+      <p>In <code>%APPDATA%\PrayerAutomation</code> on your own computer. There is no account and no telemetry.</p>
+    </details>
+  </section>
+
+  <section id="bantuan">
+    <h2>Still need help?</h2>
+    <p>If the steps above did not solve it, open the <a href="https://github.com/asqal90/PrayerAutomation/issues">Ayo Jama'ah! issue page</a>. Include the app version, Windows version, the location or time zone in use, the message you see, and what you already tried.</p>
+    <p>More documentation: <a href="https://github.com/asqal90/PrayerAutomation/blob/master/README_EN.md">README</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">technical docs</a> · <a href="https://github.com/asqal90/PrayerAutomation/releases">releases</a>.</p>
+  </section>
+
+  <footer>
+    <span>Ayo Jama'ah! — prayer reminders for Windows.</span>
+    <a href="../index.html">Home</a> ·
+    <a href="https://asqal90.github.io/">ASQAL90</a> ·
+    <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> ·
+    <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>
+  </footer>
+</main>
+</body>
+</html>

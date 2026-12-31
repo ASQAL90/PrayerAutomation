@@ -3,7 +3,7 @@
 **Bahasa Indonesia** | [English](README_EN.md)
 
 [![Rilis terbaru](https://img.shields.io/github/v/release/asqal90/PrayerAutomation?label=rilis%20terbaru)](https://github.com/asqal90/PrayerAutomation/releases/latest)
-[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/ASQAL90/PrayerAutomation/releases/download/v3.0.2/AyoJamaah.Setup-3.0.2.exe)
+[![Unduh](https://img.shields.io/badge/unduh-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://asqal90.github.io/PrayerAutomation/#pasang)
 [![Unduhan paket aplikasi](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ASQAL90/PrayerAutomation/badges/app-downloads.json&cacheSeconds=3600)](https://github.com/asqal90/PrayerAutomation/releases)
 [![Situs](https://img.shields.io/badge/situs-asqal90.github.io%2FPrayerAutomation-0e9f6e)](https://asqal90.github.io/PrayerAutomation/)
 [![Lisensi](https://img.shields.io/badge/lisensi-MIT-blue.svg)](LICENSE)
@@ -33,8 +33,8 @@ Akhirnya saya buat sendiri: cukup notifikasi sebelum waktu sholat, lalu layar Wi
 
 ## Cara pakai
 
-1. Unduh installer atau portable di bawah, lalu jalankan/pasang.
-2. Buka Pengaturan, cek lokasi, zona waktu, dan metode perhitungan.
+1. Kalau bingung, pakai installer universal di bagian Unduh: satu berkas untuk Windows 64-bit dan 32-bit. Versi portable ZIP hanya untuk yang ingin menjalankan aplikasi tanpa memasang.
+2. Jalankan installer, ikuti langkahnya, lalu buka Pengaturan dan cek lokasi, zona waktu, serta metode perhitungan.
 3. Atur bahasa, tema, widget, dan pengingat sesuai kebutuhan, lalu simpan.
 4. Kalau waktu sholat tiba, tinggalkan layar dan bersegera ke masjid.
 
@@ -106,7 +106,7 @@ Rilis ini membersihkan dokumentasi internal dan aset pengembangan dari repositor
 
 Aset pembaruan delta (`AyoJamaah-update-3.0.2-*.json`, `.sig`, dan `AyoJamaah-delta-3.0.2-*.zip`) juga tersedia di [rilis v3.0.2](https://github.com/ASQAL90/PrayerAutomation/releases/tag/v3.0.2) untuk pembaruan otomatis.
 
-Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan.
+Installer dan portable belum ditandatangani, jadi SmartScreen akan memberi peringatan pertama kali jalan. Pilih **Info selengkapnya**, lalu **Jalankan saja** (di Windows berbahasa Inggris: **More info**, lalu **Run anyway**). Langkah lengkapnya ada di [bagian cara memasang situs](https://asqal90.github.io/PrayerAutomation/#pasang). Kalau ada kendala, lihat [panduan kendala Ayo Jama'ah!](https://asqal90.github.io/PrayerAutomation/panduan.html).
 
 ## Lisensi
 
@@ -114,7 +114,13 @@ MIT, lihat [LICENSE](LICENSE). Komponen pihak ketiga mengikuti lisensinya masing
 
 ## Terjemahan / Translations
 
-Ayo Jama'ah! 3.0.2 mendukung Bahasa Indonesia dan English di dalam aplikasi dan installer, dengan paket bahasa tambahan yang dapat diunduh dari menu bendera di title bar. Panduan kontribusi ada di [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) dan [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md); template paket ada di [`docs/translations/template/`](docs/translations/template/) dan dapat diperiksa dengan `dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>`.
+Ayo Jama'ah! 3.0.2 mendukung Bahasa Indonesia dan English di dalam aplikasi dan installer. Paket bahasa tambahan bisa diunduh dari menu bendera di title bar. Panduan kontribusi ada di [docs/TRANSLATION_ID.md](docs/TRANSLATION_ID.md) dan [docs/TRANSLATION_EN.md](docs/TRANSLATION_EN.md), sedangkan template paket ada di [docs/translations/template/](docs/translations/template/).
+
+Untuk memeriksa template paket sebelum dikirim, jalankan:
+
+```bash
+dotnet run --project tests/LocalizationSmoke -c Release -- --check-pack <folder>
+```
 
 ## Dokumentasi
 
