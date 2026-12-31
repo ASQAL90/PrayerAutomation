@@ -90,6 +90,14 @@
   a:focus-visible, .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
   footer { margin-top: 56px; text-align: center; color: var(--muted); font-size: .9rem; }
   footer a { color: inherit; }
+  ol.steps { padding-left: 1.2rem; color: var(--muted); }
+  ol.steps li { margin: 6px 0; }
+  details { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+  details p { margin: 8px 0 0; color: var(--muted); }
+  .share-text { display: block; width: 100%; min-height: 6.5em; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; font-size: .92rem; resize: vertical; }
+  .copy-btn { cursor: pointer; font-family: inherit; }
+  .share-status { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: .88rem; }
   @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 </style>
 <script type="application/ld+json">
@@ -106,7 +114,7 @@
       "operatingSystem": "Windows 10, Windows 11",
       "softwareVersion": "3.0.2",
       "inLanguage": ["id-ID", "en-US"],
-      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.2.exe",
+      "downloadUrl": "https://github.com/asqal90/PrayerAutomation/releases/latest",
       "screenshot": "https://asqal90.github.io/PrayerAutomation/screenshot-3.0.0-halaman-depan.webp",
       "license": "https://github.com/asqal90/PrayerAutomation/blob/master/LICENSE",
       "sameAs": "https://github.com/ASQAL90/PrayerAutomation",
@@ -151,7 +159,7 @@
     <h1>Ayo Jama'ah!</h1>
     <p class="tagline">Jadwal sholat, kalender Hijriyah, widget desktop dan taskbar, pengingat teks tanpa suara, serta pemilih lokasi lewat peta untuk Windows. Perhitungan jadwal dilakukan lokal lewat core Rust; Bahasa Indonesia dan English dapat diganti tanpa restart.</p>
     <div class="buttons">
-      <a class="btn primary" href="https://github.com/asqal90/PrayerAutomation/releases/latest/download/AyoJamaah.Setup-3.0.2.exe">Unduh versi terbaru</a>
+      <a class="btn primary" data-latest-asset="installer" href="https://github.com/asqal90/PrayerAutomation/releases/latest">Unduh versi terbaru</a>
       <a class="btn" href="https://github.com/asqal90/PrayerAutomation/releases/latest">Semua rilis</a>
     </div>
     <p class="meta">Windows 10 (19041+) / 11 · installer universal x64 + x86 · juga tersedia portable ZIP</p>
@@ -160,6 +168,44 @@
 
   <p class="tag">Ayo Jama'ah! — jadwal sholat, kalender, dzikir, pengingat, tema OS, dan pengaturan warna widget untuk Windows. Versi terbaru 3.0.2.</p>
   <img class="hero" src="screenshot-3.0.0-halaman-depan.webp" srcset="screenshot-3.0.0-halaman-depan-800.webp 800w, screenshot-3.0.0-halaman-depan.webp 1600w" sizes="(max-width: 1000px) 100vw, 960px" width="1600" height="1000" alt="Halaman depan Ayo Jama&#x27;ah! dengan jadwal sholat hari ini, tanggal Hijriyah, dan informasi hari besar" fetchpriority="high" decoding="async">
+
+  <section id="pasang">
+    <h2>Cara memasang</h2>
+    <p><strong>Pilih yang mana?</strong> Kalau bingung, pilih installer universal. Berkas itu sudah berisi versi 64-bit dan 32-bit, jadi tidak perlu memilih. Versi portable ZIP hanya untuk yang ingin menjalankan aplikasi tanpa memasang; pilih <code>win-x64</code> untuk Windows 64-bit atau <code>win-x86</code> untuk 32-bit.</p>
+    <ol class="steps">
+      <li>Klik <strong>Unduh versi terbaru</strong> untuk mengambil installer universal x64 + x86. Versi portable tersedia di halaman rilis.</li>
+      <li>Jalankan installer, ikuti langkahnya, lalu buka aplikasinya.</li>
+      <li>Kalau muncul peringatan SmartScreen, pilih <strong>Info selengkapnya</strong>, lalu <strong>Jalankan saja</strong>. Di Windows berbahasa Inggris, pilih <strong>More info</strong>, lalu <strong>Run anyway</strong>. Setelah terbuka, periksa lokasi, zona waktu, dan metode perhitungan di Pengaturan.</li>
+    </ol>
+  </section>
+
+  <section id="faq">
+    <h2>Pertanyaan umum</h2>
+    <details>
+      <summary>Apakah perlu internet?</summary>
+      <p>Jadwal sholat dihitung di komputer. Internet dipakai untuk memuat tile peta OpenStreetMap (bisa dimatikan) dan memeriksa pembaruan.</p>
+    </details>
+    <details>
+      <summary>Apa yang terjadi saat waktu sholat tiba?</summary>
+      <p>Pengingat teks muncul sebelum waktu sholat tanpa suara atau adzan. Setelah itu Windows dikunci sementara supaya kamu berhenti kerja; kunci ini bisa dimatikan di <strong>Pengaturan tambahan</strong>.</p>
+    </details>
+    <details>
+      <summary>Kenapa muncul peringatan SmartScreen?</summary>
+      <p>Installer dan versi portable belum ditandatangani. Pilih <strong>Info selengkapnya</strong> (<strong>More info</strong>), lalu <strong>Jalankan saja</strong> (<strong>Run anyway</strong>).</p>
+    </details>
+    <details>
+      <summary>Apakah ada versi portable?</summary>
+      <p>Ada, dalam ZIP x64 dan x86 di halaman rilis. Tombol utama memakai installer universal.</p>
+    </details>
+    <details>
+      <summary>Bagaimana cara memperbarui?</summary>
+      <p>Periksa dari menu tray atau <strong>Pengaturan tambahan</strong>.</p>
+    </details>
+    <details>
+      <summary>Bisakah mengganti bahasa?</summary>
+      <p>Bahasa Indonesia dan English sudah ada; ganti lewat tombol bendera di title bar tanpa restart.</p>
+    </details>
+  </section>
 
   <section>
     <h2>Tangkapan layar</h2>
@@ -238,7 +284,62 @@
     <p><a href="https://github.com/asqal90/PrayerAutomation#readme">README</a> · <a href="https://github.com/asqal90/PrayerAutomation/tree/master/docs">Dokumentasi teknis</a> · <a href="translation.html">Kontribusi terjemahan</a> · <a href="https://github.com/asqal90/PrayerAutomation">Kode sumber</a></p>
   </section>
 
+  <section id="bagikan">
+    <h2>Bagikan</h2>
+    <p>Salin teks ini lalu kirim lewat WhatsApp atau Telegram.</p>
+    <textarea class="share-text" id="share-ayojamaah" rows="4" readonly>Ayo Jama'ah!: pengingat sholat untuk Windows. Pengingat teks muncul sebelum waktu sholat, lalu layar dikunci sementara supaya kita berhenti kerja dan berangkat ke masjid. Jadwal dihitung di komputer. Gratis. Unduh di https://asqal90.github.io/PrayerAutomation/</textarea>
+    <button type="button" class="btn copy-btn" data-copy-target="share-ayojamaah" data-status-target="share-ayojamaah-status" data-copied-label="Teks sudah disalin." data-fallback-label="Teks dipilih. Salin dengan Ctrl+C.">Salin teks</button>
+    <p class="share-status" id="share-ayojamaah-status" role="status"></p>
+  </section>
+
   <footer>Installer dan versi portable tersedia di <a href="https://github.com/asqal90/PrayerAutomation/releases/latest">halaman rilis</a>. Proyek lain: <a href="https://asqal90.github.io/">ASQAL90</a> · <a href="https://asqal90.github.io/Pungkas/">Pungkas</a> · <a href="https://asqal90.github.io/TileKeeper/">TileKeeper</a>.<br><a href="translation.html">Kontribusi terjemahan / Translation guide</a></footer>
 </main>
+<script>
+(function () {
+  var buttons = document.querySelectorAll('[data-latest-asset]');
+  if (buttons.length && typeof fetch === 'function') {
+    fetch('https://api.github.com/repos/ASQAL90/PrayerAutomation/releases/latest')
+      .then(function (response) {
+        if (!response.ok) throw new Error('GitHub API ' + response.status);
+        return response.json();
+      })
+      .then(function (release) {
+        if (!release || !Array.isArray(release.assets)) return;
+        var installer = release.assets.find(function (item) {
+          return item && typeof item.name === 'string' && /^AyoJamaah\.Setup-\d+(?:\.\d+)*\.exe$/.test(item.name);
+        });
+        if (!installer || !installer.browser_download_url) return;
+        buttons.forEach(function (button) {
+          if (button.getAttribute('data-latest-asset') === 'installer') button.href = installer.browser_download_url;
+        });
+      })
+      .catch(function () {});
+  }
+
+  var copyButtons = document.querySelectorAll('[data-copy-target]');
+  copyButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var target = document.getElementById(button.getAttribute('data-copy-target'));
+      if (!target) return;
+      var status = document.getElementById(button.getAttribute('data-status-target'));
+      var copiedLabel = button.getAttribute('data-copied-label') || button.textContent;
+      var fallbackLabel = button.getAttribute('data-fallback-label') || button.textContent;
+      function fallback() {
+        target.focus();
+        target.select();
+        button.textContent = fallbackLabel;
+        if (status) status.textContent = fallbackLabel;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(target.value).then(function () {
+          if (status) status.textContent = copiedLabel;
+        }).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
+  });
+})();
+</script>
 </body>
 </html>
